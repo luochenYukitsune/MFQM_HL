@@ -201,13 +201,9 @@ jobs:
           mkdir -p release-dist
           JAR="build/libs/MFQM-neoforge-${MC_VERSION}-${FULL_VERSION}.jar"
           cp "$JAR" "release-dist/MFQM-neoforge-${MC_VERSION}-${FULL_VERSION}.jar"
-          cp "src/main/resources/icon.png" "release-dist/MFQM-icon.png"
-          git archive --format=zip --prefix="MFQM_HL-${FULL_VERSION}/" HEAD -o "release-dist/MFQM_HL-${FULL_VERSION}-source.zip"
           python tools/release_helper.py checksums \
             --output "release-dist/SHA256SUMS-${FULL_VERSION}.txt" \
-            "release-dist/MFQM-neoforge-${MC_VERSION}-${FULL_VERSION}.jar" \
-            "release-dist/MFQM-icon.png" \
-            "release-dist/MFQM_HL-${FULL_VERSION}-source.zip"
+            "release-dist/MFQM-neoforge-${MC_VERSION}-${FULL_VERSION}.jar"
 
       - name: Publish GitHub Release
         if: ${{ !inputs.dry_run }}
@@ -234,10 +230,8 @@ jobs:
             args+=(--draft)
           fi
           args+=(
-            "release-dist/MFQM-neoforge-${MC_VERSION}-${FULL_VERSION}.jar#NeoForge ${MC_VERSION} 模组安装包"
-            "release-dist/MFQM-icon.png#方形模组图标"
-            "release-dist/MFQM_HL-${FULL_VERSION}-source.zip#完整源码（MIT）"
-            "release-dist/SHA256SUMS-${FULL_VERSION}.txt#SHA-256 校验清单"
+            "release-dist/MFQM-neoforge-${MC_VERSION}-${FULL_VERSION}.jar"
+            "release-dist/SHA256SUMS-${FULL_VERSION}.txt"
           )
           gh "${args[@]}"
 

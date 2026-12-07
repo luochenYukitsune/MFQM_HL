@@ -164,6 +164,9 @@ class ReleaseHelperTests(unittest.TestCase):
             self.assertLess(notes.index("修复粘着贴图路径分隔符兼容问题"), notes.index("normalize linux manifest path"))
             self.assertLess(notes.index("新增自动发版工作流"), notes.index("add workflow"))
             self.assertIn("### 文档与说明\n\n- docs: 修正玩法文档说明 (`6666666`)", notes)
+            self.assertIn("SHA256SUMS-0.7.7-inside.txt", notes)
+            self.assertNotIn("MFQM-icon.png", notes)
+            self.assertNotIn("-source.zip", notes)
             self.assertIn("[`v0.7.6...v0.7.7-inside`](https://github.com/example/repo/compare/v0.7.6...v0.7.7-inside)", notes)
 
             # Handwritten Chinese notes take precedence when present.
