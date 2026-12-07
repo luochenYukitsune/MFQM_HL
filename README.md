@@ -126,7 +126,7 @@ python tools/smoke_shader_client.py --instance <path-to-instance> --all
 | [docs/adhesive-gameplay.md](docs/adhesive-gameplay.md) | 胶水、粘鼠板、挣扎与救援玩法手册 |
 | [docs/shader-compatibility.md](docs/shader-compatibility.md) | Iris / Sodium / ITT / ITPR 光影兼容范围与限制 |
 | [docs/texture-refresh/README.md](docs/texture-refresh/README.md) | 100 张重制贴图的烘焙流程与校验规范 |
-| [docs/ci-automation.md](docs/ci-automation.md) | GitHub Actions CI 工作流设计、校验项与本地边界 |
+| [docs/ci-automation.md](docs/ci-automation.md) | GitHub Actions CI、手动服务端冒烟与手动发 Release 工作流说明 |
 
 <details>
 <summary>历史版本更新日志与各阶段设计/验收归档（0.6.0 ～ 0.7.6-inside）</summary>
