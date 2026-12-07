@@ -30,6 +30,17 @@ def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def matches_sha(path, expected):
+    raw = path.read_bytes()
+    if hashlib.sha256(raw).hexdigest() == expected:
+        return True
+    if path.suffix != '.mcmeta':
+        return False
+    lf = raw.replace(b'\r\n', b'\n')
+    crlf = lf.replace(b'\n', b'\r\n')
+    return expected in (hashlib.sha256(lf).hexdigest(), hashlib.sha256(crlf).hexdigest())
+
+
 def rgba(path):
     return np.array(Image.open(path).convert('RGBA'))
 
@@ -170,7 +181,7 @@ def verify():
             assert differences[-1] <= max(differences[:-1]) + .01, f'Animation wrap: {name}'
             assert max(differences) > 0, f'Animation not moving: {name}'
             meta_path = TEX / (name + '.mcmeta')
-            assert sha(meta_path) == record['metadata_sha256'], f'Animation metadata changed: {name}'
+            assert matches_sha(meta_path, record['metadata_sha256']), f'Animation metadata changed: {name}'
             assert json.loads(meta_path.read_text()) == {'animation': {'frametime': 3, 'interpolate': False}}
         else:
             assert a.shape == ((64, 128, 4) if 'glueoverlay' in name else (32, 32, 4)), name
@@ -199,7 +210,7 @@ def verify():
     for relative, expected in protected.items():
         relative = relative.replace('\\', '/')
         assert relative not in FILES, f'New output incorrectly marked protected: {relative}'
-        assert sha(TEX / relative) == expected_hash(relative, expected), f'Existing texture changed: {relative}'
+        assert matches_sha(TEX / relative, expected_hash(relative, expected)), f'Existing texture changed: {relative}'
     print(f'PASS: {len(FILES)} adhesive textures; 64 animation frames/seams/alpha/loop; flowing repeat; 10 UV masks and coverage; bucket silhouette; source/output hashes; {len(protected)} protected assets match originals or exact approved alpha revision')
 
 

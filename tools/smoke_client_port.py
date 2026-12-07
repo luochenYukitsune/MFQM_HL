@@ -20,10 +20,22 @@ saved_options = options.read_text(encoding="utf-8") if options.exists() else ""
 lines = [line for line in saved_options.splitlines() if not line.startswith(("onboardAccessibility:", "pauseOnLostFocus:"))]
 options.write_text("\n".join(lines + ["onboardAccessibility:false", "pauseOnLostFocus:false"]) + "\n", encoding="utf-8")
 environment = os.environ.copy()
-environment["JAVA_HOME"] = os.environ.get("JAVA_HOME", "D:/download/jdk21/jdk-21.0.9+10")
-process = subprocess.Popen([str(ROOT / "gradlew.bat"), "runClient", "-PmfqmClientChecks", "-PmfqmTextureChecks", "--console=plain", "--max-workers=2"],
-    cwd=ROOT, env=environment, shell=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-    text=True, encoding="utf-8", errors="replace", creationflags=subprocess.CREATE_NO_WINDOW)
+command = ([str(ROOT / "gradlew.bat")] if os.name == "nt" else ["sh", str(ROOT / "gradlew")]) + [
+    "runClient", "-PmfqmClientChecks", "-PmfqmTextureChecks", "--console=plain", "--max-workers=2"
+]
+popen_kwargs = dict(
+    cwd=ROOT,
+    env=environment,
+    stdout=subprocess.PIPE,
+    stderr=subprocess.STDOUT,
+    text=True,
+    encoding="utf-8",
+    errors="replace",
+)
+if os.name == "nt":
+    popen_kwargs["shell"] = True
+    popen_kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
+process = subprocess.Popen(command, **popen_kwargs)
 output = queue.Queue()
 def read():
     for line in process.stdout: output.put(line)
@@ -50,6 +62,13 @@ try:
     print("PASS: client world, creative category, all baked item/block models, fluids and entity renderers", flush=True)
 finally:
     if process.poll() is None:
-        subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"], capture_output=True)
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"], capture_output=True)
+        else:
+            process.terminate()
+            try:
+                process.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                process.kill()
         process.wait(timeout=20)
     if saved_options: options.write_text(saved_options, encoding="utf-8")

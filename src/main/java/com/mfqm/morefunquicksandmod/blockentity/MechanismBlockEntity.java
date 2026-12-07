@@ -1,7 +1,5 @@
 package com.mfqm.morefunquicksandmod.blockentity;
 
-import com.mfqm.morefunquicksandmod.block.LegacyStateBlock;
-import com.mfqm.morefunquicksandmod.gameplay.MediumReactions;
 import com.mfqm.morefunquicksandmod.registry.ModBlockEntities;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;

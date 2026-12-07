@@ -7,13 +7,13 @@ import com.mfqm.morefunquicksandmod.registry.ModBlocks;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.FluidTags;
+import net.minecraft.tags.TagKey;
 import net.minecraft.util.RandomSource;
-import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -29,6 +29,28 @@ import java.util.HashSet;
 
 /** Bounded, loaded-chunk-only environment reactions and legacy hidden block lifecycles. */
 public final class MediumReactions {
+    private record ConversionTarget(TagKey<Block> tag, BlockState defaultState, String id, int variant) {
+        private ConversionTarget(String id, int variant) {
+            this(TagKey.create(Registries.BLOCK, Identifier.fromNamespaceAndPath(MFQM.MOD_ID, "convertible_to_" + id)), null, id, variant);
+        }
+        private BlockState result() { return block(id, variant); }
+    }
+    private static final ConversionTarget[] CONVERSION_TARGETS = {
+        new ConversionTarget("mud", 3),
+        new ConversionTarget("moor", 0),
+        new ConversionTarget("mire", 0),
+        new ConversionTarget("quicksand", 0),
+        new ConversionTarget("soft_quicksand", 0),
+        new ConversionTarget("jungle_quicksand", 0),
+        new ConversionTarget("brown_clay", 0),
+        new ConversionTarget("sinking_clay", 0),
+        new ConversionTarget("tar", 0),
+        new ConversionTarget("wax", 0),
+        new ConversionTarget("dense_web", 0),
+        new ConversionTarget("bog", 0),
+        new ConversionTarget("slurry", 0),
+        new ConversionTarget("sinking_slime", 0)
+    };
     private MediumReactions() {}
     public static boolean nearSolidEdge(BlockGetter level, BlockPos pos) {
         for (var direction : Direction.Plane.HORIZONTAL) {
@@ -60,12 +82,12 @@ public final class MediumReactions {
         }
         return false;
     }
+    private static boolean isWet(ServerLevel level, BlockPos pos) {
+        return level.isRainingAt(pos.above()) || nearFluid(level, pos, FluidTags.WATER);
+    }
     public static void tick(String id, BlockState state, ServerLevel level, BlockPos pos, RandomSource random) {
         if (!level.hasChunkAt(pos)) return;
         int variant = variant(state);
-        boolean water = nearFluid(level, pos, FluidTags.WATER);
-        boolean wet = level.isRainingAt(pos.above()) || water;
-        boolean hot = hot(level, pos);
         switch (id) {
             case "mud" -> {
                 if (level.getBlockState(pos.below()).is(ModBlocks.byId("mud")) && !nearSolidEdge(level, pos)) {
@@ -73,6 +95,8 @@ public final class MediumReactions {
                 } else if (variant > 0 && nearSolidEdge(level, pos) && random.nextInt(8) == 0) level.setBlock(pos, block(id, variant - 1), 3);
             }
             case "wax" -> {
+                boolean hot = hot(level, pos);
+                boolean wet = isWet(level, pos);
                 int target = variant;
                 if (hot || (level.getMaxLocalRawBrightness(pos.above()) > 12 && random.nextInt(3) == 0)) target++;
                 if (wet || level.getBlockState(pos.above()).is(Blocks.ICE) || level.getBlockState(pos.above()).is(Blocks.SNOW)) target--;
@@ -80,20 +104,24 @@ public final class MediumReactions {
                 if (target != variant) level.setBlock(pos, block(id, target), 3);
             }
             case "sinking_clay" -> {
-                if (hot) level.setBlock(pos, block("hardened_clay", variant > 3 ? 1 : 0), 3);
-                else if (wet && variant < 7) soften(level, pos, id, Math.max(4, variant + 1));
-                else if (!wet && variant > 0 && random.nextInt(12) == 0) level.setBlock(pos, block(id, variant - 1), 3);
+                if (hot(level, pos)) level.setBlock(pos, block("hardened_clay", variant > 3 ? 1 : 0), 3);
+                else {
+                    boolean wet = isWet(level, pos);
+                    if (wet && variant < 7) soften(level, pos, id, Math.max(4, variant + 1));
+                    else if (!wet && variant > 0 && random.nextInt(12) == 0) level.setBlock(pos, block(id, variant - 1), 3);
+                }
             }
             case "mire" -> {
+                boolean wet = isWet(level, pos);
                 if (wet && variant < 7) soften(level, pos, id, Math.max(4, variant + 1));
                 else if (!wet && variant > 0 && random.nextInt(16) == 0) level.setBlock(pos, block(id, variant - 1), 3);
             }
-            case "morass" -> { if (wet && variant > 1) level.setBlock(pos, block("mire", 5), 3); }
+            case "morass" -> { if (variant > 1 && isWet(level, pos)) level.setBlock(pos, block("mire", 5), 3); }
             case "quicksand" -> { if (nearFluid(level, pos, FluidTags.LAVA)) level.setBlock(pos, block("dry_quicksand", 0), 3); }
-            case "dry_quicksand" -> { if (wet) level.setBlock(pos, block("quicksand", 0), 3); }
-            case "honey" -> { if (water) level.setBlock(pos, block("solid_honey", 0), 3); }
+            case "dry_quicksand" -> { if (isWet(level, pos)) level.setBlock(pos, block("quicksand", 0), 3); }
+            case "honey" -> { if (nearFluid(level, pos, FluidTags.WATER)) level.setBlock(pos, block("solid_honey", 0), 3); }
             case "solid_honey" -> {
-                if (hot) level.setBlock(pos, block("honey", 0), 3);
+                if (hot(level, pos)) level.setBlock(pos, block("honey", 0), 3);
                 else if (variant > 0) {
                     if (variant > 1) for (var direction : Direction.values()) {
                         if (direction == Direction.UP) continue;
@@ -111,9 +139,12 @@ public final class MediumReactions {
             case "liquid_mire", "stable_liquid_mire", "bog", "wet_peat" -> {
                 if (nearFluid(level, pos, FluidTags.LAVA)) level.setBlock(pos, Blocks.DIRT.defaultBlockState(), 3);
             }
-            case "chocolate" -> { if (hot) level.setBlock(pos, block("liquid_chocolate", 0), 3); }
-            case "liquid_chocolate" -> { if (water || (!hot && level.getBiome(pos).value().coldEnoughToSnow(pos, level.getSeaLevel()))) level.setBlock(pos, block("chocolate", 0), 3); }
-            case "soft_snow" -> { if (hot) level.removeBlock(pos, false); }
+            case "chocolate" -> { if (hot(level, pos)) level.setBlock(pos, block("liquid_chocolate", 0), 3); }
+            case "liquid_chocolate" -> {
+                if (nearFluid(level, pos, FluidTags.WATER) || (!hot(level, pos) && level.getBiome(pos).value().coldEnoughToSnow(pos, level.getSeaLevel())))
+                    level.setBlock(pos, block("chocolate", 0), 3);
+            }
+            case "soft_snow" -> { if (hot(level, pos)) level.removeBlock(pos, false); }
             case "gas" -> diffuseGas(level, pos, state, random);
             case "slurry" -> {
                 if (ModConfig.SERVER.gasSlurry.get() && level.isEmptyBlock(pos.above()) && random.nextInt(8) == 0)
@@ -128,7 +159,7 @@ public final class MediumReactions {
             case "vore_hole", "meat_hole" -> validateHole(id, level, pos);
             case "blossom", "meat_wall" -> wallMouth(level, pos, id, variant);
             case "larvae" -> {
-                if (hot) { level.removeBlock(pos, false); Block.popResource(level, pos, new ItemStack(Items.ROTTEN_FLESH)); }
+                if (hot(level, pos)) { level.removeBlock(pos, false); Block.popResource(level, pos, new ItemStack(Items.ROTTEN_FLESH)); }
                 else if (random.nextInt(4) == 0) {
                     for (var item : level.getEntitiesOfClass(ItemEntity.class, new AABB(pos).inflate(.5), e -> e.getItem().has(net.minecraft.core.component.DataComponents.FOOD))) {
                         item.getItem().shrink(1);
@@ -227,8 +258,8 @@ public final class MediumReactions {
         if (state.is(ModBlocks.byId("meat_wall")) && variant(state) == 0) return block("swallowing_flesh", 0);
         if (state.hasBlockEntity()) return null;
         // Optional modded material bindings are supplied through tags, rather than obsolete numeric IDs.
-        for (String target : new String[]{"mud", "moor", "mire", "quicksand", "soft_quicksand", "jungle_quicksand", "brown_clay", "sinking_clay", "tar", "wax", "dense_web", "bog", "slurry", "sinking_slime"}) {
-            if (state.is(net.minecraft.tags.TagKey.create(net.minecraft.core.registries.Registries.BLOCK, Identifier.fromNamespaceAndPath(MFQM.MOD_ID, "convertible_to_" + target)))) return block(target, target.equals("mud") ? 3 : 0);
+        for (ConversionTarget entry : CONVERSION_TARGETS) {
+            if (state.is(entry.tag())) return entry.result();
         }
         if (state.is(BlockTags.WOOL)) {
             String color = BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath().replace("_wool", "");

@@ -2,7 +2,6 @@ package com.mfqm.morefunquicksandmod.worldgen;
 
 import com.mfqm.morefunquicksandmod.ModConfig;
 import com.mfqm.morefunquicksandmod.registry.ModBlocks;
-import com.mfqm.morefunquicksandmod.registry.ModEntities;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.core.BlockPos;

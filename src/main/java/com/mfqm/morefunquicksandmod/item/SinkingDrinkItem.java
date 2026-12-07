@@ -1,6 +1,5 @@
 package com.mfqm.morefunquicksandmod.item;
 
-import com.mfqm.morefunquicksandmod.registry.ModBlocks;
 import com.mfqm.morefunquicksandmod.worldgen.LegacyStructures;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;

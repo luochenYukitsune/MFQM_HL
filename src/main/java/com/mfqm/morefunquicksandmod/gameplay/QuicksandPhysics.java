@@ -6,7 +6,6 @@ import com.mfqm.morefunquicksandmod.block.LegacyStateBlock;
 import com.mfqm.morefunquicksandmod.fluid.SinkingLiquidBlock;
 import com.mfqm.morefunquicksandmod.entity.BlobEntity;
 import com.mfqm.morefunquicksandmod.registry.ModAttachmentTypes;
-import com.mfqm.morefunquicksandmod.registry.ModBlocks;
 import com.mfqm.morefunquicksandmod.registry.ModDamageTypes;
 import com.mfqm.morefunquicksandmod.registry.ModEntities;
 import net.minecraft.core.BlockPos;
@@ -318,17 +317,21 @@ public final class QuicksandPhysics {
             double localSurface = surface(level, cursor, block);
             if (box.minY >= localSurface || box.maxY <= bottom) continue;
             var top = cursor.immutable();
+            var topState = block;
+            double topSurface = localSurface;
             // Find the actual connected surface. Full cubes below a fluid/other medium are immersed too.
             for (int up = 0; up < 8 && top.getY() < level.getMaxY(); up++) {
                 var next = top.above();
-                if (!level.hasChunkAt(next) || SinkingMaterial.byId(id(level.getBlockState(next))) != material
-                        || next.getY() + solidBottom(level.getBlockState(next)) > surface(level, top, level.getBlockState(top)) + .015) break;
+                if (!level.hasChunkAt(next)) break;
+                var nextState = level.getBlockState(next);
+                if (SinkingMaterial.byId(id(nextState)) != material
+                        || next.getY() + solidBottom(nextState) > topSurface + .015) break;
                 top = next;
+                topState = nextState;
+                topSurface = surface(level, top, topState);
             }
-            var topState = level.getBlockState(top);
-            double surface = surface(level, top, topState);
-            double depth = Math.max(0, surface - entity.getY());
-            if (best == null || depth > best.depth) best = new Contact(material, cursor.immutable(), block, surface, depth, eyeCovered, eyeCovered && eyeMaterial.usesAir);
+            double depth = Math.max(0, topSurface - entity.getY());
+            if (best == null || depth > best.depth) best = new Contact(material, cursor.immutable(), block, topSurface, depth, eyeCovered, eyeCovered && eyeMaterial.usesAir);
         }
         return best;
     }

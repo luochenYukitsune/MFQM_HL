@@ -1,6 +1,5 @@
 package com.mfqm.morefunquicksandmod.entity;
 
-import com.mfqm.morefunquicksandmod.gameplay.QuicksandPhysics;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.BlockParticleOption;
 import net.minecraft.core.particles.ParticleTypes;
@@ -19,7 +18,6 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
-import net.minecraft.world.phys.Vec3;
 
 /** Synced, bounded surface effects; probing is evaluated once on the server. */
 public final class SurfaceEffectEntity extends Entity {

@@ -10,7 +10,6 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
-import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -38,6 +37,25 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 /** The 1.7 metadata remains explicit state, including internal/non-creative mechanism stages. */
 public class LegacyStateBlock extends Block {
     public static final IntegerProperty VARIANT = IntegerProperty.create("variant", 0, 15);
+    private static final VoxelShape MUD_DEPTH_0_SHAPE = Block.box(0, 0, 0, 16, 11.2, 16);
+    private static final VoxelShape MUD_DEPTH_1_SHAPE = Block.box(0, 0, 0, 16, 8, 16);
+    private static final VoxelShape MUD_DEPTH_2_SHAPE = Block.box(0, 0, 0, 16, 4, 16);
+    private static final VoxelShape[] WAX_SHAPES = {
+        Block.box(0, 0, 0, 16, 15.84, 16),
+        Block.box(0, 0, 0, 16, 14.4, 16),
+        Block.box(0, 0, 0, 16, 12, 16)
+    };
+    private static final VoxelShape MORASS_EDGE_SHAPE = Block.box(0, 0, 0, 16, 8.16, 16);
+    private static final VoxelShape SOFT_GRAVEL_SHAPE = Block.box(0, 0, 0, 16, 12.8, 16);
+    private static final VoxelShape LILY_PAD_SHAPE = Block.box(1, 0, 1, 15, 1.5, 15);
+    private static final VoxelShape SOLID_HONEY_SHAPE = Block.box(.4, .4, .4, 15.6, 15.6, 15.6);
+    private static final VoxelShape BLOSSOM_SLAB_TOP_SHAPE = Block.box(0, 8, 0, 16, 16, 16);
+    private static final VoxelShape BLOSSOM_SLAB_BOTTOM_SHAPE = Block.box(0, 0, 0, 16, 8, 16);
+    private static final VoxelShape BLOSSOM_SHAPE = Block.box(0, 0, 0, 16, 14, 16);
+    private static final VoxelShape LEAVES_PILE_SHAPE = Block.box(0, 0, 0, 16, .25, 16);
+    private static final VoxelShape MOOR_GRASS_TALL_SHAPE = Block.box(2, 0, 2, 14, 14, 14);
+    private static final VoxelShape MOOR_GRASS_SHORT_SHAPE = Block.box(2, 0, 2, 14, 6, 14);
+    private static final VoxelShape TENDRILS_SHAPE = Block.box(2, 0, 2, 14, 14, 14);
     public final String legacyId;
     public LegacyStateBlock(String id, BlockBehaviour.Properties properties) {
         super(properties);
@@ -50,21 +68,21 @@ public class LegacyStateBlock extends Block {
         int variant = state.getValue(VARIANT);
         return switch (legacyId) {
             case "mud" -> switch (mudDepth(state, level, pos)) {
-                case 0 -> Block.box(0, 0, 0, 16, 11.2, 16);
-                case 1 -> Block.box(0, 0, 0, 16, 8, 16);
-                case 2 -> Block.box(0, 0, 0, 16, 4, 16);
+                case 0 -> MUD_DEPTH_0_SHAPE;
+                case 1 -> MUD_DEPTH_1_SHAPE;
+                case 2 -> MUD_DEPTH_2_SHAPE;
                 default -> Shapes.empty();
             };
-            case "wax" -> variant < 3 ? Block.box(0, 0, 0, 16, variant == 0 ? 15.84 : variant == 1 ? 14.4 : 12, 16) : Shapes.empty();
+            case "wax" -> variant < 3 ? WAX_SHAPES[variant] : Shapes.empty();
             case "morass" -> variant == 0 && MediumReactions.nearSolidEdge(level, pos)
-                    ? Block.box(0, 0, 0, 16, 8.16, 16) : Shapes.empty();
-            case "soft_gravel" -> variant == 0 ? Block.box(0, 0, 0, 16, 12.8, 16) : Shapes.empty();
+                    ? MORASS_EDGE_SHAPE : Shapes.empty();
+            case "soft_gravel" -> variant == 0 ? SOFT_GRAVEL_SHAPE : Shapes.empty();
             case "tangleroot_moss" -> Shapes.empty();
-            case "custom_lily_pad" -> Block.box(1, 0, 1, 15, 1.5, 15);
-            case "solid_honey" -> Block.box(.4, .4, .4, 15.6, 15.6, 15.6);
+            case "custom_lily_pad" -> LILY_PAD_SHAPE;
+            case "solid_honey" -> SOLID_HONEY_SHAPE;
             case "moor_grass", "tendrils", "leaves_pile", "gas", "vore_hole", "meat_hole" -> Shapes.empty();
-            case "blossom_slab" -> variant == 0 ? Block.box(0, 8, 0, 16, 16, 16) : Block.box(0, 0, 0, 16, 8, 16);
-            case "blossom", "meat_wall" -> Block.box(0, 0, 0, 16, 14, 16);
+            case "blossom_slab" -> variant == 0 ? BLOSSOM_SLAB_TOP_SHAPE : BLOSSOM_SLAB_BOTTOM_SHAPE;
+            case "blossom", "meat_wall" -> BLOSSOM_SHAPE;
             default -> SinkingMaterial.byId(legacyId) != null ? Shapes.empty() : Shapes.block();
         };
     }
@@ -103,10 +121,10 @@ public class LegacyStateBlock extends Block {
 
     @Override protected VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
         return switch (legacyId) {
-            case "leaves_pile" -> Block.box(0, 0, 0, 16, .25, 16);
-            case "custom_lily_pad" -> Block.box(1, 0, 1, 15, 1.5, 15);
-            case "moor_grass" -> Block.box(2, 0, 2, 14, state.getValue(VARIANT) < 3 ? 14 : 6, 14);
-            case "tendrils" -> Block.box(2, 0, 2, 14, 14, 14);
+            case "leaves_pile" -> LEAVES_PILE_SHAPE;
+            case "custom_lily_pad" -> LILY_PAD_SHAPE;
+            case "moor_grass" -> state.getValue(VARIANT) < 3 ? MOOR_GRASS_TALL_SHAPE : MOOR_GRASS_SHORT_SHAPE;
+            case "tendrils" -> TENDRILS_SHAPE;
             case "blossom_slab", "meat_wall", "blossom" -> getCollisionShape(state, level, pos, context);
             case "tangleroot_moss" -> Block.box(0, mossBottom(state) * 16, 0, 16, mossTop(state) * 16, 16);
             default -> Shapes.block();
