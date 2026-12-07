@@ -157,6 +157,7 @@ public final class AdhesionController {
     }
     public static StruggleRules.Medium medium(String id){return id.equals("glue")?StruggleRules.Medium.GLUE:id.equals("sticky_board")?StruggleRules.Medium.BOARD:StruggleRules.Medium.OTHER;}
     public static double activityRadius(String id) {
+        if (!ModConfig.SERVER_SPEC.isLoaded()) return AdhesiveMotion.defaultRadius(id);
         return switch(id) {
             case "glue" -> ModConfig.SERVER.glueActivityRadius.get();
             case "honey" -> ModConfig.SERVER.honeyActivityRadius.get();
@@ -168,7 +169,8 @@ public final class AdhesionController {
     }
     public static AdhesiveRules.Profile profile(String id) {
         var base=AdhesiveRules.profileFor(id);if(base==null)return null;
-        double distance=switch(id) {
+        boolean loaded=ModConfig.SERVER_SPEC.isLoaded();
+        double distance=!loaded?base.maxDistance():switch(id) {
             case "glue"->ModConfig.SERVER.glueBondDistance.get();
             case "sticky_board"->base.maxDistance();
             case "tar"->ModConfig.SERVER.tarBondDistance.get();
@@ -177,7 +179,11 @@ public final class AdhesionController {
             default->ModConfig.SERVER.mudBondDistance.get();
         };
         double radius=activityRadius(id);
-        double vertical=switch(id) {
+        double vertical=!loaded?switch(id){
+            case "glue"->4.;
+            case "tar","sticky_board"->2.;
+            default->2.7;
+        }:switch(id) {
             case "glue"->ModConfig.SERVER.glueVerticalDistance.get();
             case "sticky_board"->ModConfig.SERVER.boardVerticalDistance.get();
             case "tar"->ModConfig.SERVER.tarVerticalDistance.get();

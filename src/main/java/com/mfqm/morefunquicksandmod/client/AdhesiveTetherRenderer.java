@@ -37,6 +37,8 @@ public final class AdhesiveTetherRenderer extends EntityRenderer<AdhesiveTetherE
         if(target==null || !target.isAlive() || target.isInvisible() || target.isSpectator() || !ModConfig.CLIENT.adhesiveTethers.get()
                 || entity.material().equals("tar") && !ModConfig.CLIENT.tarTreadsEffect.get())return;
         int density=AdhesiveDisplayBudget.density(entity);if(density==0)return;
+        var profile=com.mfqm.morefunquicksandmod.gameplay.AdhesionController.profile(entity.material());
+        if(profile==null)return;
         var original=entity.position();
         var cell=net.minecraft.core.BlockPos.containing(original);
         double surfaceHeight=RenderedAdhesiveSurface.minimumHeight(entity.level(),cell,entity.material());
@@ -55,9 +57,6 @@ public final class AdhesiveTetherRenderer extends EntityRenderer<AdhesiveTetherE
         state.x=base.x;state.y=base.y;state.z=base.z;Vec3 origin=base;
         state.foot=targetPosition.add(sampled.ankle()).subtract(origin);
         state.shin=targetPosition.add(sampled.shin()).subtract(origin);
-        // Submerged length must not consume the existing visible reach above the medium.
-        double opacity=CompactStrandStyle.opacity(state.foot.horizontalDistance(),targetPosition.y+sampled.ankle().y-(cell.getY()+surfaceHeight));
-        if(opacity<=0)return;
         double recoil=entity.breakProgress(tick),remaining=entity.breaking()?WetAdhesiveStyle.contraction(recoil):1;
         Vec3 endpointFoot=state.foot;
         if(entity.breaking()) {
@@ -70,7 +69,7 @@ public final class AdhesiveTetherRenderer extends EntityRenderer<AdhesiveTetherE
                 sampledSurface.up(),sampledSurface.right(),sampledSurface.front(),sampledSurface.halfWidth(),sampledSurface.halfDepth(),sampledSurface.calfHeight());
         double depth=com.mfqm.morefunquicksandmod.gameplay.QuicksandPhysics.state(target).depth;
         var membrane=new java.util.ArrayList<CoatingVoxels.Quad>();
-        if(state.cuff)appendFaded(membrane,WetAdhesiveStyle.film(state.surface,depth,entity.side()),opacity);
+        if(state.cuff)appendFaded(membrane,WetAdhesiveStyle.film(state.surface,depth,entity.side()),1);
         state.membrane=java.util.List.copyOf(membrane);
         var filaments=new java.util.ArrayList<Filament>(density);var strands=new java.util.ArrayList<CoatingVoxels.Quad>();
         for(int i=0;i<density;i++) {
@@ -84,7 +83,8 @@ public final class AdhesiveTetherRenderer extends EntityRenderer<AdhesiveTetherE
             CoatingVoxels.Vec attachedPoint=skin==null?suggested:skin.point().add(vector(sampled.skinOffset())).add(skin.normal().scale(.012/16));
             var attached=entity.breaking()?point(WetAdhesiveStyle.endpoint(state.surface,depth,seed,vector(localRoot))):targetPosition.add(point(attachedPoint)).subtract(origin);
             var end=localRoot.add(attached.subtract(localRoot).scale(remaining));
-            var delta=end.subtract(localRoot);double fade=CompactStrandStyle.opacity(delta.horizontalDistance(),end.y+origin.y-(cell.getY()+surfaceHeight));
+            var delta=end.subtract(localRoot);
+            double fade=entity.breaking()?1:CompactStrandStyle.opacity(delta.horizontalDistance(),end.y+origin.y-(cell.getY()+surfaceHeight),profile.maxDistance(),profile.verticalDistance());
             if(fade<=0)continue;
             double width=WetAdhesiveStyle.width(delta.length(),widthSeed,entity.material())*Math.max(.05,remaining);
             double rootWidth=Math.min(width,anchor.radius());

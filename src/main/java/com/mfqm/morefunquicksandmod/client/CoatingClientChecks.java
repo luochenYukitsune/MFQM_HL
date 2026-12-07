@@ -304,7 +304,10 @@ public final class CoatingClientChecks {
                 double minimum=RenderedAdhesiveSurface.minimumHeight(game.level,cell,helper.material()),radius=filament.rootWidth();
                 require(minimum>0 && root.y-radius>cell.getY() && root.y+radius<cell.getY()+minimum,"entire root cap stays under the lowest actual fluid corner");
                 require(root.x-radius>cell.getX() && root.x+radius<cell.getX()+1 && root.z-radius>cell.getZ() && root.z+radius<cell.getZ()+1,"entire root cap stays inside its medium cell sides");
-                require(filament.end().subtract(filament.root()).horizontalDistance()<.65 && Math.abs(origin.y+filament.end().y-(cell.getY()+minimum))<1.15,"short visible bundle stays around ankle; submerged extension does not consume surface reach");
+                var profile=com.mfqm.morefunquicksandmod.gameplay.AdhesionController.profile(helper.material());
+                require(profile!=null && filament.end().subtract(filament.root()).horizontalDistance()<=profile.maxDistance()+CompactStrandStyle.HORIZONTAL_MARGIN+1e-6
+                        && Math.abs(origin.y+filament.end().y-(cell.getY()+minimum))<=profile.verticalDistance()+CompactStrandStyle.VERTICAL_MARGIN+1e-6,
+                        "visible strand stays within configured snap distance; submerged extension does not consume surface reach");
                 var endpoint=new CoatingVoxels.Vec(filament.end().x,filament.end().y,filament.end().z).subtract(state.surface.center());
                 var sampled=renderer.feet().sample(game.player,helper.side(),1);
                 var localEnd=new CoatingVoxels.Vec(origin.x+filament.end().x-game.player.getPosition(1).x-sampled.skinOffset().x,

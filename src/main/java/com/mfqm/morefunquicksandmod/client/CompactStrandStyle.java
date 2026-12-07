@@ -3,6 +3,8 @@ package com.mfqm.morefunquicksandmod.client;
 /** Pure cosmetic policy. Server contact lifetimes, forces and activity ranges are unchanged. */
 public final class CompactStrandStyle {
     public static final int MAX_DENSITY=128;
+    public static final double HORIZONTAL_MARGIN=.30;
+    public static final double VERTICAL_MARGIN=.40;
     public static int density(int base,int groups) {
         if(base<1 || base>MAX_DENSITY || groups<1 || groups>64)throw new IllegalArgumentException("Invalid visual strand budget");
         return Math.min(Math.min(MAX_DENSITY,base*64/groups),(int)Math.round(base*Math.min(4,Math.sqrt(64./groups))));
@@ -11,9 +13,16 @@ public final class CompactStrandStyle {
         if(index<0 || index>=MAX_DENSITY)throw new IllegalArgumentException("Invalid strand index");
         return ((long)contact<<32)^Integer.toUnsignedLong(index)^0xA0761D6478BD642FL;
     }
-    public static double opacity(double horizontal,double vertical) {
-        if(!Double.isFinite(horizontal) || !Double.isFinite(vertical))return 0;
-        return Math.clamp((.65-horizontal)/.2,0,1)*Math.clamp((1.15-Math.abs(vertical))/.25,0,1);
+    /** Follows configured horizontal and vertical break distances with a soft tail fadeout. */
+    public static double opacity(double horizontal,double vertical,double maxHorizontal,double maxVertical) {
+        if(!Double.isFinite(horizontal) || !Double.isFinite(vertical)
+                || !Double.isFinite(maxHorizontal) || !Double.isFinite(maxVertical)
+                || maxHorizontal<=0 || maxVertical<=0)return 0;
+        double h=Math.abs(horizontal),v=Math.abs(vertical);
+        double hStart=maxHorizontal*.85,hEnd=maxHorizontal+HORIZONTAL_MARGIN;
+        double vStart=maxVertical*.85,vEnd=maxVertical+VERTICAL_MARGIN;
+        return Math.clamp((hEnd-h)/(hEnd-hStart),0,1)
+                *Math.clamp((vEnd-v)/(vEnd-vStart),0,1);
     }
     public static double angle(long seed,int index) {
         if(index<0 || index>=MAX_DENSITY)throw new IllegalArgumentException("Invalid strand index");
