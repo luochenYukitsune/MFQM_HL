@@ -130,7 +130,7 @@ def bake():
         alpha = np.rint(mask.astype(float) * OVERLAY_ALPHA / 255).astype('uint8')
         save(f'entity/mudoverlays/glueoverlay{level}.png', np.dstack([pattern, alpha]),
              mask_sha256=sha(DOC / f'sources/masks/slimeoverlay{level}.png'))
-    sources = {str(p.relative_to(DOC)): sha(p) for p in sorted((DOC / 'sources').rglob('*.png'))}
+    sources = {p.relative_to(DOC).as_posix(): sha(p) for p in sorted((DOC / 'sources').rglob('*.png'))}
     MANIFEST.write_text(json.dumps({'outputs': records, 'sources': sources,
                                   'fluid_alpha_target': FLUID_ALPHA, 'overlay_alpha_scale': OVERLAY_ALPHA}, indent=2) + '\n', encoding='utf-8')
     preview(glue, wood, board_glue)
@@ -205,6 +205,7 @@ def verify():
     assert board_alpha[:2].max() == board_alpha[-2:].max() == board_alpha[:, :2].max() == board_alpha[:, -2:].max() == 0, 'Board glue rim'
     assert board_alpha[2:-2, 2:-2].min() > 0, 'Board glue center'
     for relative, expected in manifest['sources'].items():
+        relative = relative.replace('\\', '/')
         assert sha(DOC / relative) == expected, f'Source changed: {relative}'
     protected = json.loads((DOC / 'protected-textures.json').read_text(encoding='utf-8'))
     for relative, expected in protected.items():
