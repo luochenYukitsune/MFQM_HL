@@ -49,7 +49,7 @@
 - **三段式版本号与自动递增**：综合 `gradle.properties` 中的 `mod_version` 与仓库已有 Git Tag 的最高三段式核心版本（如 `0.7.6`），按 `bump`（`patch` / `minor` / `major` / `none`）自动递增；也可填写 `version` 手动指定三段式数字（如 `0.8.0`）。
 - **可选字母后缀与 Pre-release 控制**：支持 `suffix`（默认 `inside`，可改为 `alpha`/`beta`/`rc` 等字母开头后缀，或清空生成无后缀正式号，最终 Tag 为 `v<版本>`）；`prerelease` 默认 `auto`（带后缀自动标记 Pre-release，无后缀为正式版），也可强制指定 `true` 或 `false`，并支持 `draft` 草稿发布。
 - **中文优先更新内容**：若根目录存在对应 `release-notes-<版本>.zh-CN.md` 则优先作为主体；否则自动从上一 Tag 起的 Git 提交中按中文分组归类，并将含中文说明的提交优先排在组内前方，同时支持表单填写置顶中文更新亮点与标题摘要。
-- **全量发布门禁与产物**：发布前使用 `-Pmod_version=<目标版本>` 完整运行 `build`（13 项 Java 检查）与全部 Python 产物/资源/贴图/单元测试；校验通过后同步提交 `gradle.properties`（可选）、打签名/附注 Tag 并附带模组 JAR、256×256 图标、MIT 源码 ZIP 与 `SHA256SUMS-<版本>.txt` 发布；勾选 `dry_run` 可演练并下载预览产物而不推 Tag 或发版。
+- **全量发布门禁与产物**：发布前使用 `-Pmod_version=<目标版本>` 完整运行 `build`（13 项 Java 检查）与全部 Python 产物/资源/贴图/单元测试；校验通过后同步提交 `gradle.properties`（可选）、打签名/附注 Tag 并附带模组 JAR（`MFQM-neoforge-<mc>-<版本>.jar`）与 `SHA256SUMS-<版本>.txt` 发布（不附加 `#label` 覆盖显示，直接呈现真实文件名；MIT 源码使用 GitHub Release 自动附带的 Source code 归档）；勾选 `dry_run` 可演练并下载预览产物而不推 Tag 或发版。
 
 ---
 

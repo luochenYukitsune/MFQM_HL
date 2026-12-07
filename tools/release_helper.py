@@ -368,7 +368,7 @@ def generate_release_notes(
             "",
             f"- 下载 `{jar_name}` 放入游戏实例 `mods/` 目录，移除旧版 MFQM（请勿多版本并存）。",
             "- 联机时客户端与服务端建议使用同版本 MFQM；可选外部兼容模组未打入本 JAR。",
-            f"- 附件包含模组安装包、256×256 方形图标（`MFQM-icon.png`）、完整 MIT 源码包（`MFQM_HL-{plan.full_version}-source.zip`）与 `SHA256SUMS-{plan.full_version}.txt` 校验清单。",
+            f"- 附件包含模组安装包（`{jar_name}`）与 SHA-256 校验清单（`SHA256SUMS-{plan.full_version}.txt`）；完整 MIT 源码可直接通过 GitHub Release 自动提供的 Source code 下载。",
         ]
     )
     if repository and plan.previous_tag:
