@@ -1,0 +1,53 @@
+name: Dedicated Server Smoke
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_compat_fixture:
+        description: 'Run optional 9-recipe compatibility datapack fixture checks'
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  server-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Run headless dedicated server smoke checks
+        shell: bash
+        run: |
+          args=(--reload)
+          if [ "${{ inputs.run_compat_fixture }}" = "true" ]; then
+            args+=(--compat-fixture)
+          fi
+          python tools/smoke_port.py "${args[@]}"
+
+      - name: Upload smoke logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: server-smoke-logs
+          path: run/1.21.11/validation/*.log
+          if-no-files-found: ignore
+          retention-days: 7

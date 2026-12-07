@@ -1,0 +1,128 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Python verification dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install pillow numpy
+
+      - name: Build JAR and run 13 Java assertion suites
+        run: sh ./gradlew build --no-daemon --stacktrace --console=plain
+
+      - name: Verify built JAR and ported resources
+        shell: bash
+        run: |
+          shopt -s nullglob
+          jars=(build/libs/MFQM-neoforge-*.jar)
+          mod_jars=()
+          for f in "${jars[@]}"; do
+            case "$f" in
+              *-sources.jar|*-javadoc.jar) ;;
+              *) mod_jars+=("$f") ;;
+            esac
+          done
+          if [ "${#mod_jars[@]}" -ne 1 ]; then
+            echo "Expected exactly 1 built mod JAR, found ${#mod_jars[@]}: ${mod_jars[*]}" >&2
+            exit 1
+          fi
+          JAR="${mod_jars[0]}"
+          echo "Verifying $JAR"
+          python tools/verify_jar.py "$JAR"
+          python tools/verify_port.py "$JAR"
+
+      - name: Verify connected boards, coating heights, and refreshed textures
+        run: |
+          python tools/connected_boards.py --verify
+          python tools/coating_height.py --verify
+          python tools/refresh_textures.py --verify
+          python tools/refresh_adhesive_textures.py --verify
+
+      - name: Run Python tool unit tests
+        run: python -m unittest discover -s tools -p "test_*.py" -v
+
+      - name: Run repository hygiene and localization checks
+        run: |
+          python - <<'PY'
+          import json
+          import re
+          from pathlib import Path
+
+          # 1. Check for hardcoded local drive/user paths in maintained code, scripts, and top-level docs.
+          targets = [
+              *Path("src").rglob("*.java"),
+              *Path("tools").glob("*.py"),
+              *Path("tools").glob("*.ps1"),
+              Path("README.md"),
+              Path("docs/adhesive-gameplay.md"),
+              Path("docs/shader-compatibility.md"),
+              Path("docs/ci-automation.md"),
+          ]
+          excluded = {Path("tools/test_smoke_installed_client.py")}
+          bad_pattern = re.compile(r"(?:[A-Za-z]:[/\\](?:Users|download|mc)[/\\]|/" + r"Users/)", re.I)
+          violations = []
+          for path in targets:
+              if not path.is_file() or path in excluded:
+                  continue
+              text = path.read_text(encoding="utf-8")
+              for lineno, line in enumerate(text.splitlines(), 1):
+                  if bad_pattern.search(line):
+                      violations.append(f"{path.as_posix()}:{lineno}: {line.strip()}")
+          if violations:
+              raise SystemExit("Hardcoded local path(s) found:\n" + "\n".join(violations))
+
+          # 2. Check localization JSON validity and en_us -> zh_cn key parity.
+          lang_dir = Path("src/main/resources/assets/mfqm/lang")
+          langs = {}
+          for code in ("en_us", "zh_cn", "ru_ru"):
+              langs[code] = json.loads((lang_dir / f"{code}.json").read_text(encoding="utf-8"))
+          missing_zh = sorted(set(langs["en_us"]) - set(langs["zh_cn"]))
+          if missing_zh:
+              raise SystemExit(f"zh_cn.json missing {len(missing_zh)} en_us key(s): {missing_zh[:10]}")
+          print(f"PASS: hygiene ok ({len(targets)} checked files), langs loaded (en={len(langs['en_us'])}, zh={len(langs['zh_cn'])}, ru={len(langs['ru_ru'])})")
+          PY
+
+      - name: Upload built mod JAR
+        uses: actions/upload-artifact@v4
+        with:
+          name: mfqm-mod-jar
+          path: |
+            build/libs/MFQM-neoforge-*.jar
+            !build/libs/*-sources.jar
+            !build/libs/*-javadoc.jar
+          if-no-files-found: error
+          retention-days: 7
