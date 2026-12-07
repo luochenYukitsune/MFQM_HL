@@ -1,0 +1,251 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: '版本号自动递增段位（未指定手动版本号时生效）'
+        type: choice
+        required: true
+        default: patch
+        options:
+          - patch
+          - minor
+          - major
+          - none
+      version:
+        description: '可选手动三段式版本号（如 0.8.0；留空则自动递增）'
+        type: string
+        required: false
+        default: ''
+      suffix:
+        description: '可选字母后缀（如 inside / alpha / beta / rc；清空即无后缀正式号）'
+        type: string
+        required: false
+        default: inside
+      prerelease:
+        description: 'Pre-release 标记（auto：带后缀则为 Pre-release，无后缀为正式版）'
+        type: choice
+        required: true
+        default: auto
+        options:
+          - auto
+          - 'true'
+          - 'false'
+      draft:
+        description: '是否发布为草稿 Release（Draft）'
+        type: boolean
+        required: false
+        default: false
+      title_summary:
+        description: '可选中文标题摘要（如：渲染优化与 CI 发布）'
+        type: string
+        required: false
+        default: ''
+      notes:
+        description: '可选中文更新说明（置顶优先展示）'
+        type: string
+        required: false
+        default: ''
+      sync_gradle_properties:
+        description: '校验通过后自动同步 gradle.properties 中的 mod_version 并提交'
+        type: boolean
+        required: false
+        default: true
+      dry_run:
+        description: '演练模式（仅构建、全量校验与生成中文说明及附件，不推 Tag 也不创建 Release）'
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository with full tag history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Python verification dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install pillow numpy
+
+      - name: Plan release version
+        id: plan
+        env:
+          RELEASE_BUMP: ${{ inputs.bump }}
+          RELEASE_VERSION: ${{ inputs.version }}
+          RELEASE_SUFFIX: ${{ inputs.suffix }}
+          RELEASE_PRERELEASE: ${{ inputs.prerelease }}
+          RELEASE_TITLE_SUMMARY: ${{ inputs.title_summary }}
+        run: |
+          python tools/release_helper.py plan --github-output "$GITHUB_OUTPUT"
+
+      - name: Summarize planned release
+        env:
+          BASE_VERSION: ${{ steps.plan.outputs.base_version }}
+          FULL_VERSION: ${{ steps.plan.outputs.full_version }}
+          TAG: ${{ steps.plan.outputs.tag }}
+          PREVIOUS_TAG: ${{ steps.plan.outputs.previous_tag }}
+          IS_PRERELEASE: ${{ steps.plan.outputs.is_prerelease }}
+          RELEASE_TITLE: ${{ steps.plan.outputs.release_title }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          DRAFT: ${{ inputs.draft }}
+        run: |
+          {
+            echo "## 发布计划预览"
+            echo ""
+            echo "- 基线三段式版本：\`$BASE_VERSION\`"
+            echo "- 目标版本：\`$FULL_VERSION\`（Tag：\`$TAG\`）"
+            echo "- 对比上一 Tag：\`${PREVIOUS_TAG:-<无>}\`"
+            echo "- 发布标题：$RELEASE_TITLE"
+            echo "- Pre-release：\`$IS_PRERELEASE\` / Draft：\`$DRAFT\` / Dry-run：\`$DRY_RUN\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Build JAR and run full verification gate
+        env:
+          FULL_VERSION: ${{ steps.plan.outputs.full_version }}
+          MC_VERSION: ${{ steps.plan.outputs.minecraft_version }}
+        shell: bash
+        run: |
+          sh ./gradlew build -Pmod_version="$FULL_VERSION" --no-daemon --stacktrace --console=plain
+          JAR="build/libs/MFQM-neoforge-${MC_VERSION}-${FULL_VERSION}.jar"
+          if [ ! -f "$JAR" ]; then
+            echo "Expected release JAR not found: $JAR" >&2
+            exit 1
+          fi
+          python tools/verify_jar.py "$JAR"
+          python tools/verify_port.py "$JAR"
+          python tools/connected_boards.py --verify
+          python tools/coating_height.py --verify
+          python tools/refresh_textures.py --verify
+          python tools/refresh_adhesive_textures.py --verify
+          python -m unittest discover -s tools -p "test_*.py" -v
+
+      - name: Prepare Chinese-first release notes
+        env:
+          RELEASE_BUMP: ${{ inputs.bump }}
+          RELEASE_VERSION: ${{ inputs.version }}
+          RELEASE_SUFFIX: ${{ inputs.suffix }}
+          RELEASE_PRERELEASE: ${{ inputs.prerelease }}
+          RELEASE_TITLE_SUMMARY: ${{ inputs.title_summary }}
+          RELEASE_NOTES: ${{ inputs.notes }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          python tools/release_helper.py notes --output release-dist/release-notes.md
+          {
+            echo ""
+            echo "### 中文更新说明预览"
+            echo ""
+            cat release-dist/release-notes.md
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Sync gradle.properties and push release tag
+        if: ${{ !inputs.dry_run }}
+        env:
+          FULL_VERSION: ${{ steps.plan.outputs.full_version }}
+          TAG: ${{ steps.plan.outputs.tag }}
+          RELEASE_TITLE: ${{ steps.plan.outputs.release_title }}
+          SYNC_GRADLE: ${{ inputs.sync_gradle_properties }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if [ "$SYNC_GRADLE" = "true" ]; then
+            if [ "$REF_TYPE" != "branch" ]; then
+              echo "sync_gradle_properties=true requires running from a branch ref (got $REF_TYPE)" >&2
+              exit 1
+            fi
+            python tools/release_helper.py bump-gradle --file gradle.properties --version "$FULL_VERSION"
+            if ! git diff --quiet gradle.properties; then
+              git add gradle.properties
+              git commit -m "release: 准备 $FULL_VERSION"
+              git push origin "HEAD:${REF_NAME}"
+            fi
+          fi
+          git tag -a "$TAG" -m "$RELEASE_TITLE"
+          git push origin "refs/tags/$TAG"
+
+      - name: Assemble release assets & SHA-256 checksums
+        env:
+          FULL_VERSION: ${{ steps.plan.outputs.full_version }}
+          MC_VERSION: ${{ steps.plan.outputs.minecraft_version }}
+        shell: bash
+        run: |
+          mkdir -p release-dist
+          JAR="build/libs/MFQM-neoforge-${MC_VERSION}-${FULL_VERSION}.jar"
+          cp "$JAR" "release-dist/MFQM-neoforge-${MC_VERSION}-${FULL_VERSION}.jar"
+          cp "src/main/resources/icon.png" "release-dist/MFQM-icon.png"
+          git archive --format=zip --prefix="MFQM_HL-${FULL_VERSION}/" HEAD -o "release-dist/MFQM_HL-${FULL_VERSION}-source.zip"
+          python tools/release_helper.py checksums \
+            --output "release-dist/SHA256SUMS-${FULL_VERSION}.txt" \
+            "release-dist/MFQM-neoforge-${MC_VERSION}-${FULL_VERSION}.jar" \
+            "release-dist/MFQM-icon.png" \
+            "release-dist/MFQM_HL-${FULL_VERSION}-source.zip"
+
+      - name: Publish GitHub Release
+        if: ${{ !inputs.dry_run }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          FULL_VERSION: ${{ steps.plan.outputs.full_version }}
+          MC_VERSION: ${{ steps.plan.outputs.minecraft_version }}
+          TAG: ${{ steps.plan.outputs.tag }}
+          RELEASE_TITLE: ${{ steps.plan.outputs.release_title }}
+          IS_PRERELEASE: ${{ steps.plan.outputs.is_prerelease }}
+          IS_DRAFT: ${{ inputs.draft }}
+        shell: bash
+        run: |
+          args=(
+            release create "$TAG"
+            --repo "${{ github.repository }}"
+            --title "$RELEASE_TITLE"
+            --notes-file "release-dist/release-notes.md"
+          )
+          if [ "$IS_PRERELEASE" = "true" ]; then
+            args+=(--prerelease)
+          fi
+          if [ "$IS_DRAFT" = "true" ]; then
+            args+=(--draft)
+          fi
+          args+=(
+            "release-dist/MFQM-neoforge-${MC_VERSION}-${FULL_VERSION}.jar#NeoForge ${MC_VERSION} 模组安装包"
+            "release-dist/MFQM-icon.png#方形模组图标"
+            "release-dist/MFQM_HL-${FULL_VERSION}-source.zip#完整源码（MIT）"
+            "release-dist/SHA256SUMS-${FULL_VERSION}.txt#SHA-256 校验清单"
+          )
+          gh "${args[@]}"
+
+      - name: Upload dry-run preview artifact
+        if: ${{ inputs.dry_run }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-dry-run-${{ steps.plan.outputs.full_version }}
+          path: release-dist/
+          if-no-files-found: error
+          retention-days: 3

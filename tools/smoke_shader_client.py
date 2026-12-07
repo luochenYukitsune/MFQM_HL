@@ -19,7 +19,7 @@ from PIL import Image
 from smoke_installed_client import ROOT,instance_lock,java_argument,prepare_fml_config,sha256,validate_runtime,workspace_path
 from smoke_viscosity_client import viscosity_vm,upstream_skin_pack_metadata_error
 
-DEFAULT_INSTANCE=Path('D:/mc/mc/.minecraft/versions/1.21.11-NeoForge_21.11.45')
+DEFAULT_INSTANCE=Path(os.environ['MFQM_SHADER_INSTANCE']) if os.environ.get('MFQM_SHADER_INSTANCE') else None
 COMPAT=('iris-neoforge-1.10.8+mc1.21.11.jar','sodium-neoforge-0.8.14+mc1.21.11.jar',
         'firstperson-neoforge-2.7.3-mc1.21.11.jar','skinlayers3d-neoforge-1.11.3-mc1.21.11.jar')
 
@@ -135,6 +135,7 @@ if __name__=='__main__':
     parser.add_argument('--timeout',type=int,default=240)
     args=parser.parse_args()
     if args.all==bool(args.pack):parser.error('Choose --pack or --all')
+    if args.instance is None:parser.error('Pass --instance <path> or set MFQM_SHADER_INSTANCE')
     shader_dir=args.instance/'shaderpacks'
     packs=[shader_dir/name for name in args.pack] if args.pack else sorted(shader_dir.glob('*.zip'))
     output=ROOT/'run/1.21.11/validation/shader-results.json'

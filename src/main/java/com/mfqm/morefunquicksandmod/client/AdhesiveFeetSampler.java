@@ -1,7 +1,6 @@
 package com.mfqm.morefunquicksandmod.client;
 
 import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.math.Axis;
 import net.minecraft.client.model.EntityModel;
 import net.minecraft.client.model.animal.cow.CowModel;
 import net.minecraft.client.model.animal.pig.PigModel;

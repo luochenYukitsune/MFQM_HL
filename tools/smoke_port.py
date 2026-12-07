@@ -13,8 +13,14 @@ import time
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-JAVA = Path(os.environ.get("JAVA_HOME", "D:/download/jdk21/jdk-21.0.9+10"))
 SAFE_SETTINGS = {"server-ip": "127.0.0.1", "server-port": "0", "level-name": "smoke-world"}
+
+
+def gradle_command(root, *gradle_args, windows=None):
+    is_windows = (os.name == "nt") if windows is None else windows
+    if is_windows:
+        return [str(root / "gradlew.bat"), *gradle_args]
+    return ["sh", str(root / "gradlew"), *gradle_args]
 
 
 def check_server_properties(text):
@@ -88,15 +94,25 @@ def run(args, root=ROOT):
         logfile = root / ("run/1.21.11/validation/" + log_name + ".log")
         logfile.parent.mkdir(parents=True, exist_ok=True)
         environment = os.environ.copy()
-        environment["JAVA_HOME"] = str(JAVA)
-        command = [str(root / "gradlew.bat"), "runServer", "-PmfqmPortChecks", "--console=plain", "--max-workers=2"]
+        command = gradle_command(root, "runServer", "-PmfqmPortChecks", "--console=plain", "--max-workers=2")
         if args.persistence_phase:
             command.append("-PmfqmPersistencePhase=" + args.persistence_phase)
         if natural_glue:
             command.append("-PmfqmNaturalGlueChecks")
-        process = subprocess.Popen(command, cwd=root, env=environment, shell=True, stdin=subprocess.PIPE,
-                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace",
-                                   creationflags=subprocess.CREATE_NO_WINDOW)
+        popen_kwargs = dict(
+            cwd=root,
+            env=environment,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+        if os.name == "nt":
+            popen_kwargs["shell"] = True
+            popen_kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
+        process = subprocess.Popen(command, **popen_kwargs)
         received = queue.Queue()
 
         def output():
@@ -161,7 +177,14 @@ def run(args, root=ROOT):
     finally:
         try:
             if process is not None and process.poll() is None:
-                subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"], capture_output=True)
+                if os.name == "nt":
+                    subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"], capture_output=True)
+                else:
+                    process.terminate()
+                    try:
+                        process.wait(timeout=10)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
                 process.wait(timeout=20)
         finally:
             try:

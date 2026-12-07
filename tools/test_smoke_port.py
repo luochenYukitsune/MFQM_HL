@@ -68,5 +68,20 @@ class IsolationChecks(unittest.TestCase):
             self.assertEqual(list((world / "datapacks").glob("mfqm-compat-fixture-*")), [])
 
 
+    def test_gradle_command_uses_platform_wrapper_and_no_hardcoded_jdk(self):
+        root = Path("/tmp/mfqm")
+        self.assertEqual(
+            smoke_port.gradle_command(root, "runServer", "-PmfqmPortChecks", windows=True),
+            [str(root / "gradlew.bat"), "runServer", "-PmfqmPortChecks"],
+        )
+        self.assertEqual(
+            smoke_port.gradle_command(root, "runServer", "-PmfqmPortChecks", windows=False),
+            ["sh", str(root / "gradlew"), "runServer", "-PmfqmPortChecks"],
+        )
+        source = Path(smoke_port.__file__).read_text(encoding="utf-8")
+        self.assertNotIn("download/jdk21", source)
+        self.assertNotIn("jdk-21.0.9+10", source)
+
+
 if __name__ == "__main__":
     unittest.main()

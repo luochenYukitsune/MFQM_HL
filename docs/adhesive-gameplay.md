@@ -1,8 +1,8 @@
-# 胶水与粘鼠板（0.7.5-inside 预发布版）
+# 胶水与粘鼠板（0.7.6-inside 预发布版）
 
-适用 Minecraft 1.21.11 / NeoForge 21.11.45 / Java 21。本预发布版包含白色半透明胶水、可重复使用的粘鼠板，以及腿脚与黏性介质之间的膜和拉丝。
+适用 Minecraft 1.21.11 / NeoForge 21.11.45 / Java 21。本预发布版包含白色半透明胶水、可重复使用的粘鼠板，以及腿脚与黏性介质之间的贴肤薄膜和立体拉丝。
 
-当前为 0.7.5-inside 预发布版，中文变更见 [0.7.5 更新日志](../release-notes-0.7.5.zh-CN.md)。安装文件为 `MFQM-neoforge-1.21.11-0.7.5-inside.jar`，联机建议两端一起更新，同步版本为 7。本版扩大黏丝显示可调上限、增强初次接触密度、加入稳定随机外观并缩小表面气泡；保留独立发布的 [0.7.2-dev](../release-notes-0.7.2.zh-CN.md) 高位黏丝、透明度和 ITT／ITPR 池面修复。
+当前版本为 `0.7.6-inside`，中文变更见 [0.7.6 更新日志](../release-notes-0.7.6.zh-CN.md)。安装文件为 `MFQM-neoforge-1.21.11-0.7.6-inside.jar`，联机建议客户端与服务端一起更新，同步协议为 7。相较 0.7.5-inside，本版保持全部玩法规则、外观与密度配置不变，主要减少黏丝几何生成与单连接判断的重复计算和临时分配，并内置 256×256 像素风方形模组图标。
 
 ## 获取与使用
 
@@ -21,9 +21,7 @@
 
 完整黏力时的默认活动半径：胶水 1.2 格、蜂蜜与黏液 1 格、焦油 0.8 格、黏稠泥潭 0.6 格、粘鼠板 0.7 格。黏丝接近边缘才开始回拉，服务器可独立调整活动半径。断裂距离至少保留活动半径加 0.4 格，避免正常转身或短跳立即挣断。
 
-各类残留按实际浸入高度从脚到头递增，共十级。0.7.5-inside 起，胶水、泥沙、黏液、焦油和蜂蜜等采用贴合皮肤与实际衣物像素的薄膜，默认微起伏不超过 0.018 模型像素。3D Skin Layers 的凹凸网格直接覆膜，不再按最大尺寸整体撑出方壳；透明衣物区域保持空缺。第一人称手臂和 FirstPersonModel 的身体沿用当前部件的姿势与可见性。只有腿部新近接触时不会新增上半身污渍，历史残留仍需消退或水洗。可关闭“贴肤薄膜细节（全部材质）”，16 格外自动取消微起伏。
-
-0.6.7-dev 将所有残留的默认凸起减半，并减少外层安全间隙；隐藏的皮肤外层不再把覆盖撑离基础皮肤。实际立体皮肤继续按部件最大尺寸避让，透明洞暂未逐像素贴面。
+各类残留按实际浸入高度从脚到头递增，共十级。0.7.5-inside 起，胶水、泥沙、黏液、焦油和蜂蜜等采用贴合皮肤与实际衣物像素的薄膜，基础间距为 0.012 模型像素，默认微起伏不超过 0.018 模型像素。3D Skin Layers 的凹凸网格直接覆膜，不再按最大尺寸整体撑出包围壳；透明衣物区域保持空缺。第一人称手臂和 FirstPersonModel 的身体沿用当前部件的姿势与可见性。只有腿部新近接触时不会新增上半身污渍，历史残留仍需消退或水洗。可在配置中关闭“贴肤薄膜细节（全部材质）”，16 格外或远景自动退回沿原生六面绘制的平面缓存路径。
 
 胶水中静止不会继续下陷；反复挣扎削弱黏连，但达到阈值后会加深下陷。停止挣扎停止继续下陷，仍需向边缘挪动或接受救援。深池有窒息危险。粘鼠板不会使角色下陷，饱食正常时持续按 F 约 20 秒可削弱到能挪出；饥饿时效率下降，仍能挣扎。每次接受的专用挣扎增加少量饥饿消耗。
 
@@ -33,7 +31,7 @@
 
 在胶水或涂胶板上奋力拔脚、挣断时，靴子可能留在介质中；正常站立不会随机掉靴。原版靴子和涉水靴均可发生，留靴保留附魔、耐久和名称。靠近空手右键取回，长棍或绳索可以辅助够取，移除介质也会释放。满背包不会吞掉靴子。
 
-绳索必须手持才能使用。首次右键挂接；挂接后按住右键收绳，潜行右键放绳，松开停止。**R** 收绳、**X** 释放的辅助键同样要求手持。**F** 始终用于挣扎。
+绳索必须手持才能使用。首次右键挂接；挂接后按住右键收绳，潜行右键放绳，松开停止。**R** 收绳、**X** 释放的辅助键同样要求手持。专用挣扎键默认关闭：未启用时 **F** 保持原版换手功能；在客户端「操作设置」启用后，默认由 **F** 触发挣扎。
 
 ## 配置与验收
 
@@ -61,22 +59,26 @@
 
 0.6.11-dev 新增粘鼠板拼接状态，同步协议升为 7，客户端和服务端需同时更新为同版。拼接只改变外观，单板物品模型、胶层消耗、碰撞高度及救援规则沿用此前实现。
 
-开发测试仅使用工作目录中的独立世界。具体自动化、独立审查和实际 JAR 截图见 [验收报告](superpowers/2026-10-06-adhesive-gameplay/final_report.md)。0.6.4-dev 已单独合载 3D Skin Layers 1.11.3；其他第三方组合及两个真人玩家的联机操作需要后续额外验收。
+开发测试仅使用工作区内的隔离测试世界与实例，具体验证架构见 [CI 自动化说明](ci-automation.md)。
 
-0.6.3-dev 的视角、有限走跳和创造栏粘鼠板修正见 [对应验收](superpowers/2026-10-07-bounded-adhesion/final_report.md)，当时同步协议随固定黏连起点更新。
+<details>
+<summary>历史版本演进与各阶段验收报告索引（0.6.3-dev ～ 0.7.6-inside）</summary>
 
-0.6.4-dev 的活动范围、立体胶膜及 3D Skin Layers 合载结果见 [对应验收](superpowers/2026-10-08-glue-coating-3d/final_report.md)。
+- **0.7.6-inside**：共享环顶点一次裁剪与单连接检查去重、256×256 像素风图标，见 [0.7.6 渲染优化与图标验收](superpowers/2026-10-11-render-optimization/final_report.md)。
+- **0.7.5-inside**：贴肤胶层薄膜与黏丝真实腿面投射，见 [0.7.5 验收报告](superpowers/2026-10-10-skin-film/final_report.md) 及 [专用挣扎默认关闭修订](superpowers/2026-10-11-struggle-opt-in/final_report.md)。
+- **0.7.4-dev**：全项目审查与边界修复，见 [0.7.4 审查记录](superpowers/2026-10-10-full-audit/final_report.md)。
+- **0.7.3-dev**：黏丝上限扩至 8192、初次接触增密、稳定随机化与立体小气泡，见 [0.7.3 更新日志](../release-notes-0.7.3.zh-CN.md)。
+- **0.7.2-dev**：小腿高位黏丝、胶水/黏性介质透明度调整与 ITT/ITPR 池面桥接，见 [0.7.2 验证记录](superpowers/2026-10-09-leg-height-shaders/final_report.md) 与 [光影兼容说明](shader-compatibility.md)。
+- **0.7.1-dev**：介质端伸入液底、加宽胶带与跨区块旧板连接刷新，见 [0.7.1 修正记录](superpowers/2026-10-09-adhesive-visual-fix/final_report.md)。
+- **0.6.11-dev**：同高度四边相邻粘鼠板自动拼接，同步协议升为 7，见 [0.6.11 记录](superpowers/2026-10-09-connected-boards/final_report.md)。
+- **0.6.10-dev**：默认每接触 8 根独立黏丝与 25%～75% 随机抬高身体端点，见 [0.6.10 记录](superpowers/2026-10-09-dense-strands/final_report.md)。
+- **0.6.9-dev**：扁胶带截面与液面最低角根部浸没，见 [0.6.9 记录](superpowers/2026-10-08-anchored-strands/final_report.md)。
+- **0.6.8-dev**：贴脚立体薄壳与连续截面黏丝，见 [0.6.8 验收](superpowers/2026-10-08-wet-adhesive/final_report.md)。
+- **0.6.7-dev**：FirstPersonModel 相机足点采样与短密束，见 [0.6.7 验收](superpowers/2026-10-08-compact-strands/final_report.md)。
+- **0.6.6-dev**：64 条动态连接、独立竖向断裂距离与全材质立体覆盖，见 [0.6.6 验收](superpowers/2026-10-08-dynamic-adhesion/final_report.md)。
+- **0.6.5-dev**：按浸入高度重排十级身体蒙版与 3D 高度校验，见 [0.6.5 验收](superpowers/2026-10-08-coating-height/final_report.md)。
+- **0.6.4-dev**：扩大活动半径与 3D Skin Layers 合载验证，见 [0.6.4 验收](superpowers/2026-10-08-glue-coating-3d/final_report.md)。
+- **0.6.3-dev**：取消属性改速 FOV 缩放、有限短跳与创造栏粘鼠板，见 [0.6.3 验收](superpowers/2026-10-07-bounded-adhesion/final_report.md)。
+- **0.6.2-dev / 0.6.1-dev**：胶水与粘鼠板初版设计及基础黏度移植，见 [胶水与黏连设计](superpowers/2026-10-06-adhesive-gameplay/design.md) 与 [验收报告](superpowers/2026-10-06-adhesive-gameplay/final_report.md)。
 
-0.6.5-dev 的胶膜浓度、浸入高度与潜行覆盖修正见 [对应验收](superpowers/2026-10-08-coating-height/final_report.md)。
-
-0.6.6-dev 的 FirstPersonModel 兼容、64 条动态黏丝、独立竖向距离与全材质立体覆盖见 [对应验收](superpowers/2026-10-08-dynamic-adhesion/final_report.md)。
-
-0.6.7-dev 的真实第一人称脚点对齐、动画合载与短密黏丝见 [最新验收](superpowers/2026-10-08-compact-strands/final_report.md)。
-
-0.6.8-dev 的贴脚薄壳、立体连续黏丝及合载结果见 [对应验收](superpowers/2026-10-08-wet-adhesive/final_report.md)。
-
-0.6.9-dev 的根部浸没与胶带形状修复见 [对应记录](superpowers/2026-10-08-anchored-strands/final_report.md)。
-
-0.6.10-dev 的密集独立黏丝与身体端点修改见 [对应记录](superpowers/2026-10-09-dense-strands/final_report.md)。
-
-0.6.11-dev 包含以上黏丝修改及粘鼠板拼接。按用户要求只做编译、打包与轻量模型/资源检查，没有启动游戏；实际效果与性能由用户测试。改动及产物信息见 [本次记录](superpowers/2026-10-09-connected-boards/final_report.md)。
+</details>

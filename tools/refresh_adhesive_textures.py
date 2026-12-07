@@ -30,6 +30,17 @@ def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def matches_sha(path, expected):
+    raw = path.read_bytes()
+    if hashlib.sha256(raw).hexdigest() == expected:
+        return True
+    if path.suffix != '.mcmeta':
+        return False
+    lf = raw.replace(b'\r\n', b'\n')
+    crlf = lf.replace(b'\n', b'\r\n')
+    return expected in (hashlib.sha256(lf).hexdigest(), hashlib.sha256(crlf).hexdigest())
+
+
 def rgba(path):
     return np.array(Image.open(path).convert('RGBA'))
 
@@ -119,7 +130,7 @@ def bake():
         alpha = np.rint(mask.astype(float) * OVERLAY_ALPHA / 255).astype('uint8')
         save(f'entity/mudoverlays/glueoverlay{level}.png', np.dstack([pattern, alpha]),
              mask_sha256=sha(DOC / f'sources/masks/slimeoverlay{level}.png'))
-    sources = {str(p.relative_to(DOC)): sha(p) for p in sorted((DOC / 'sources').rglob('*.png'))}
+    sources = {p.relative_to(DOC).as_posix(): sha(p) for p in sorted((DOC / 'sources').rglob('*.png'))}
     MANIFEST.write_text(json.dumps({'outputs': records, 'sources': sources,
                                   'fluid_alpha_target': FLUID_ALPHA, 'overlay_alpha_scale': OVERLAY_ALPHA}, indent=2) + '\n', encoding='utf-8')
     preview(glue, wood, board_glue)
@@ -170,7 +181,7 @@ def verify():
             assert differences[-1] <= max(differences[:-1]) + .01, f'Animation wrap: {name}'
             assert max(differences) > 0, f'Animation not moving: {name}'
             meta_path = TEX / (name + '.mcmeta')
-            assert sha(meta_path) == record['metadata_sha256'], f'Animation metadata changed: {name}'
+            assert matches_sha(meta_path, record['metadata_sha256']), f'Animation metadata changed: {name}'
             assert json.loads(meta_path.read_text()) == {'animation': {'frametime': 3, 'interpolate': False}}
         else:
             assert a.shape == ((64, 128, 4) if 'glueoverlay' in name else (32, 32, 4)), name
@@ -194,12 +205,13 @@ def verify():
     assert board_alpha[:2].max() == board_alpha[-2:].max() == board_alpha[:, :2].max() == board_alpha[:, -2:].max() == 0, 'Board glue rim'
     assert board_alpha[2:-2, 2:-2].min() > 0, 'Board glue center'
     for relative, expected in manifest['sources'].items():
+        relative = relative.replace('\\', '/')
         assert sha(DOC / relative) == expected, f'Source changed: {relative}'
     protected = json.loads((DOC / 'protected-textures.json').read_text(encoding='utf-8'))
     for relative, expected in protected.items():
         relative = relative.replace('\\', '/')
         assert relative not in FILES, f'New output incorrectly marked protected: {relative}'
-        assert sha(TEX / relative) == expected_hash(relative, expected), f'Existing texture changed: {relative}'
+        assert matches_sha(TEX / relative, expected_hash(relative, expected)), f'Existing texture changed: {relative}'
     print(f'PASS: {len(FILES)} adhesive textures; 64 animation frames/seams/alpha/loop; flowing repeat; 10 UV masks and coverage; bucket silhouette; source/output hashes; {len(protected)} protected assets match originals or exact approved alpha revision')
 
 

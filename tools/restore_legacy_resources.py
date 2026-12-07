@@ -85,7 +85,9 @@ def model(block, variant):
 
 
 def main():
-    old = Path(sys.argv[1] if len(sys.argv) > 1 else "D:/download/MoreFunQuicksandMod-1.1.1-1.7.10 (2)")
+    if len(sys.argv) < 2:
+        raise SystemExit("Usage: python tools/restore_legacy_resources.py <legacy-mod-dir>")
+    old = Path(sys.argv[1])
     legacy = old / "assets/morefunquicksandmod"
     root = Path("src/main/resources")
     current = root / "assets/mfqm"
