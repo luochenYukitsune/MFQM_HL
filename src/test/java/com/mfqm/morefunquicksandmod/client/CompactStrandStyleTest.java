@@ -5,12 +5,25 @@ import java.util.HashSet;
 public final class CompactStrandStyleTest {
     private static int checks;
     public static void main(String[] args) {
-        check(CompactStrandStyle.opacity(.2,.4)==1,"near-foot strands remain visible");
-        check(CompactStrandStyle.opacity(.65,0)==0,"old horizontal trail vanishes near the actor");
-        check(CompactStrandStyle.opacity(0,1.15)==0,"long vertical trail stays out of view");
-        check(CompactStrandStyle.opacity(.55,.4)>0 && CompactStrandStyle.opacity(.55,.4)<1,"short horizontal fade prevents a hard pop");
-        check(CompactStrandStyle.opacity(.2,1)>0 && CompactStrandStyle.opacity(.2,1)<1,"short vertical fade prevents a hard pop");
-        check(CompactStrandStyle.opacity(Double.NaN,0)==0,"invalid endpoints cannot reach the vertex buffer");
+        // Default glue snap distances (2.5 horizontal / 4.0 vertical): stay fully visible up to 85%.
+        check(CompactStrandStyle.opacity(.2,.4,2.5,4)==1,"near-foot strands remain visible");
+        check(CompactStrandStyle.opacity(.65,1.15,2.5,4)==1,"strands beyond old compact cutoff stay visible");
+        check(CompactStrandStyle.opacity(1.2,3.4,2.5,4)==1,"strands stay visible across activity radius and 85% vertical reach");
+        check(CompactStrandStyle.opacity(2.45,.4,2.5,4)>0 && CompactStrandStyle.opacity(2.45,.4,2.5,4)<1,"horizontal fade near snap limit prevents a hard pop");
+        check(CompactStrandStyle.opacity(2.5,0,2.5,4)>0,"strands remain visible right at configured horizontal snap distance");
+        check(CompactStrandStyle.opacity(.2,3.9,2.5,4)>0 && CompactStrandStyle.opacity(.2,3.9,2.5,4)<1,"vertical fade near snap limit prevents a hard pop");
+        check(CompactStrandStyle.opacity(0,4,2.5,4)>0,"strands remain visible right at configured vertical snap distance");
+        check(CompactStrandStyle.opacity(2.5+CompactStrandStyle.HORIZONTAL_MARGIN,0,2.5,4)==0,"strands vanish past horizontal snap distance plus margin");
+        check(CompactStrandStyle.opacity(0,4+CompactStrandStyle.VERTICAL_MARGIN,2.5,4)==0,"strands vanish past vertical snap distance plus margin");
+        // Custom larger configured limits (e.g., 6.0 / 10.0) expand visual reach accordingly.
+        check(CompactStrandStyle.opacity(5,8,6,10)==1,"larger configured break limits keep long strands visible");
+        check(CompactStrandStyle.opacity(6,10,6,10)>0,"strands remain visible up to custom configured snap limits");
+        check(CompactStrandStyle.opacity(6+CompactStrandStyle.HORIZONTAL_MARGIN,0,6,10)==0,"custom horizontal limit still caps extreme stretch");
+        // Minimum tiny limits (.566 / .25) remain monotonic and non-zero up to snap distance.
+        check(CompactStrandStyle.opacity(.566,.25,.566,.25)>0,"tiny configured limits stay visible until snap");
+        check(CompactStrandStyle.opacity(0,-.5,2.5,4)==CompactStrandStyle.opacity(0,.5,2.5,4),"vertical fade is symmetric");
+        check(CompactStrandStyle.opacity(Double.NaN,0,2.5,4)==0,"invalid endpoints cannot reach the vertex buffer");
+        check(CompactStrandStyle.opacity(0,0,0,4)==0 && CompactStrandStyle.opacity(0,0,2.5,-1)==0,"non-positive limits yield zero opacity");
         check(CompactStrandStyle.MAX_DENSITY==128,"64 contacts can display up to 8192 complete strands");
         check(CompactStrandStyle.density(8,2)==32,"fresh contact looks denser immediately");
         check(CompactStrandStyle.density(8,64)==8,"full default contact budget still tops out at 512");
