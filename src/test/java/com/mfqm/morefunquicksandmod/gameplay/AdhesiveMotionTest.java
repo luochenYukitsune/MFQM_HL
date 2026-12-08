@@ -36,7 +36,25 @@ public final class AdhesiveMotionTest {
         check(peak>.20 && Math.abs(offset)<1e-8,"real short hop rises and returns; holding does not float");
         jump.step(60,false,.24);var again=jump.step(61,true,.24);check(again.delta()>0 && again.active(),"release and re-press permits another short hop");
         var teleported=jump.step(1,true,.24);check(Double.isFinite(teleported.delta()),"clock reset remains finite");
+        for(String material:media) {
+            double base=AdhesiveMotion.inputScale(material,.4,.8);
+            close(AdhesiveMotion.inputScale(material,.4,.8,1.0),base,"1.0 viscosity matches 3-arg inputScale for "+material);
+            close(AdhesiveMotion.inputScale(material,.4,.8,2.0),base/2.0,"2.0 viscosity halves inputScale for "+material);
+            close(AdhesiveMotion.inputScale(material,.4,.8,10.0),base/10.0,"10.0 viscosity scales inputScale down 10x for "+material);
+            close(AdhesiveMotion.inputScale(material,.4,.8,0.5),base*2.0,"0.5 viscosity doubles inputScale for "+material);
+            close(AdhesiveMotion.inputScale(material,.4,.8,0.0),base*10.0,"sub-0.1 viscosity clamps at 0.1 for "+material);
+            check(AdhesiveMotion.inputScale(material,.4,.8,2.0)<base && AdhesiveMotion.inputScale(material,.4,.8,0.5)>base,"viscosity monotonicity for "+material);
+        }
+        for(double bad:new double[]{Double.NaN,Double.POSITIVE_INFINITY,Double.NEGATIVE_INFINITY,-0.1}) {
+            try {
+                AdhesiveMotion.inputScale("glue",0,1,bad);
+                throw new AssertionError("invalid viscosity accepted: "+bad);
+            } catch (IllegalArgumentException expected) {
+                checks++;
+            }
+        }
         System.out.println("AdhesiveMotion: "+checks+" behavioral checks passed");
     }
+    private static void close(double actual,double expected,String message){check(Double.isFinite(actual) && Math.abs(actual-expected)<1e-12,message+": "+actual+" != "+expected);}
     private static void check(boolean value,String message){checks++;if(!value)throw new AssertionError(message);}
 }

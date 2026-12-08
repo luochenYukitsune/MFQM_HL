@@ -14,6 +14,9 @@ import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.DyeColor;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.EnumProperty;
 import net.minecraft.world.level.block.state.properties.IntegerProperty;
 import net.minecraft.world.phys.Vec3;
 import java.util.ArrayList;
@@ -21,7 +24,11 @@ import java.util.UUID;
 
 /** Owns one trapping episode and the aggregate force. Visual entities never apply drag. */
 public final class AdhesionController {
-    public record Anchor(BlockPos block, Vec3 point, String material, int side, long created, UUID visual) {}
+    public record Anchor(BlockPos block, Vec3 point, String material, int side, long created, UUID visual, int color) {
+        public Anchor(BlockPos block, Vec3 point, String material, int side, long created, UUID visual) {
+            this(block, point, material, side, created, visual, 0xf5f4ee);
+        }
+    }
     private static final Identifier BOARD_DRAG=Identifier.fromNamespaceAndPath(MFQM.MOD_ID,"board_drag");
     private static final TagKey<EntityType<?>> ALLOWED=TagKey.create(Registries.ENTITY_TYPE,Identifier.fromNamespaceAndPath(MFQM.MOD_ID,"sticky_board_targets"));
     private static final TagKey<EntityType<?>> EXCLUDED=TagKey.create(Registries.ENTITY_TYPE,Identifier.fromNamespaceAndPath(MFQM.MOD_ID,"sticky_board_excluded"));
@@ -44,6 +51,24 @@ public final class AdhesionController {
     public static int charge(net.minecraft.world.level.block.state.BlockState block) {
         for(var property:block.getProperties())if(property.getName().equals("charge") && property instanceof IntegerProperty p)return block.getValue(p);
         return 0;
+    }
+    public static DyeColor boardColor(BlockState block) {
+        for(var property:block.getProperties())if(property.getName().equals("color") && property instanceof EnumProperty<?> p && block.getValue(p) instanceof DyeColor dye)return dye;
+        return DyeColor.WHITE;
+    }
+    private static int tetherColor(ServerLevel level, BlockPos pos, String material) {
+        if (material.equals("sticky_board")) {
+            return GlueColors.tetherRgb(boardColor(level.getBlockState(pos)));
+        }
+        if (material.equals("glue")) {
+            return GlueColors.tetherRgb(GlueColors.colorOfBlockId(QuicksandPhysics.id(level.getBlockState(pos))));
+        }
+        return switch (material) {
+            case "tar" -> 0x201711;
+            case "honey", "wax" -> 0xd99b25;
+            case "sinking_slime", "mucus", "sinky_liquid" -> 0x91b34a;
+            default -> 0xf5f4ee;
+        };
     }
     public static BlockPos boardUnder(LivingEntity entity,net.minecraft.world.level.Level level) {
         if(!boardTarget(entity))return null;
@@ -70,7 +95,11 @@ public final class AdhesionController {
             var anchor=iterator.next();
             var root=valid(level,anchor)?AdhesiveSurface.root(level,anchor.block(),anchor.material(),anchor.point()):null;
             if(root==null){removeVisual(level,anchor);iterator.remove();invalid=true;}
-            else if(!root.equals(anchor.point()))iterator.set(new Anchor(anchor.block(),root,anchor.material(),anchor.side(),anchor.created(),anchor.visual()));
+            else {
+                int color=tetherColor(level,anchor.block(),anchor.material());
+                if(!root.equals(anchor.point()) || color!=anchor.color())
+                    iterator.set(new Anchor(anchor.block(),root,anchor.material(),anchor.side(),anchor.created(),anchor.visual(),color));
+            }
         }
         if(invalid) {
             state.adhesiveConnections=state.anchors.size();state.adhesiveForce=Vec3.ZERO;
@@ -103,7 +132,8 @@ public final class AdhesionController {
         // Mobs attempt a slow pull once every 4 seconds. They normally need outside rescue.
         if(!(entity instanceof Player) && !material.isEmpty() && tick%80==0)key=true;
         int food=entity instanceof Player player?Math.clamp(player.getFoodData().getFoodLevel(),0,20):20;
-        var result=StruggleRules.step(state.struggle,tick,medium,new StruggleRules.Input(moving,jumping,key),food);
+        double episodeViscosity=SyncedAdhesiveConfig.viscosity(episode,false);
+        var result=StruggleRules.step(state.struggle,tick,medium,new StruggleRules.Input(moving,jumping,key),food,episodeViscosity);
         state.struggle=result.state();state.struggleResult=result;
         state.boardReleased=state.episodeMaterial.equals("sticky_board") && state.struggle.boardReleased(StruggleRules.Medium.BOARD);
         if(result.acceptedPress()) {
@@ -126,9 +156,10 @@ public final class AdhesionController {
             if(!state.struggle.boardReleased(medium)) {
                 if(state.coatingLevel<=1 || state.coatingTicks<40){state.coatingType="glue";state.coatingLevel=1;}
                 state.coatingTicks=Math.max(state.coatingTicks,1200); // Normal physics synchronization sends this once per cadence.
+                state.glueColor=boardColor(level.getBlockState(board)).getId();
             }
         } else removeBoardDrag(entity);
-        if(!material.isEmpty() && ModConfig.SERVER.adhesiveBonds.get() && profile(material)!=null
+        if(!material.isEmpty() && ModConfig.SERVER.adhesiveBonds.get() && profile(material,false)!=null
                 && !(material.equals("tar") && !ModConfig.SERVER.tarTreads.get())
                 && !state.struggle.boardReleased(medium)) {
             boolean freshContact=state.anchors.isEmpty() || state.lastAnchorPosition==null || AdhesiveContact.fresh(tick,state.lastAnchorTick,entity.position().distanceToSqr(state.lastAnchorPosition));
@@ -146,9 +177,10 @@ public final class AdhesionController {
                     }
                     for(var anchor:state.anchors)if(anchor.side()==side && anchor.visual()!=null
                             && level.getEntity(anchor.visual()) instanceof AdhesiveTetherEntity visual)visual.cuff(false);
+                    int color=tetherColor(level,sample.block(),material);
                     var visual=ModEntities.ADHESIVE_TETHER.get().create(level,EntitySpawnReason.TRIGGERED);
-                    if(visual!=null){visual.configure(entity,sample.point(),material,side,1);visual.cuff(true);if(!level.addFreshEntity(visual))visual=null;}
-                    state.anchors.add(new Anchor(sample.block(),sample.point(),material,side,tick,visual==null?null:visual.getUUID()));added=true;
+                    if(visual!=null){visual.configure(entity,sample.point(),material,side,1,color);visual.cuff(true);if(!level.addFreshEntity(visual))visual=null;}
+                    state.anchors.add(new Anchor(sample.block(),sample.point(),material,side,tick,visual==null?null:visual.getUUID(),color));added=true;
                 }
                 if(added){state.lastAnchorTick=tick;state.lastAnchorPosition=entity.position();}
             }
@@ -168,6 +200,9 @@ public final class AdhesionController {
         };
     }
     public static AdhesiveRules.Profile profile(String id) {
+        return profile(id, true);
+    }
+    public static AdhesiveRules.Profile profile(String id, boolean clientSide) {
         var base=AdhesiveRules.profileFor(id);if(base==null)return null;
         boolean loaded=ModConfig.SERVER_SPEC.isLoaded();
         double distance=!loaded?base.maxDistance():switch(id) {
@@ -190,7 +225,8 @@ public final class AdhesionController {
             case "honey"->ModConfig.SERVER.honeyVerticalDistance.get();
             default->ModConfig.SERVER.slimeVerticalDistance.get();
         };
-        return new AdhesiveRules.Profile(AdhesiveMotion.bondDistance(distance,radius),base.stiffness(),AdhesiveMotion.restLength(radius),vertical);
+        double viscosity=SyncedAdhesiveConfig.viscosity(id,clientSide);
+        return new AdhesiveRules.Profile(AdhesiveMotion.bondDistance(distance,radius),base.stiffness()*viscosity,AdhesiveMotion.restLength(radius),vertical);
     }
     public static Vec3 foot(LivingEntity entity,int side) {
         double yaw=Math.toRadians(entity.yBodyRot),offset=side==0?-.16:.16;
@@ -206,12 +242,12 @@ public final class AdhesionController {
         boolean snapped=false;
         for(var anchor:state.anchors) {
             boolean valid=valid(level,anchor);
-            var p=profile(anchor.material());Vec3 foot=foot(entity,anchor.side());
+            var p=profile(anchor.material(),false);Vec3 foot=foot(entity,anchor.side());
             double strength=state.struggle.adhesionScale(medium(anchor.material()));
             var bond=new AdhesiveRules.Bond(point(anchor.point()),point(foot),p,strength,valid);
             if(AdhesiveRules.isActive(bond)) {
                 bonds.add(bond);retained.add(anchor);
-                if(anchor.visual()!=null && level.getEntity(anchor.visual()) instanceof AdhesiveTetherEntity visual)visual.configure(entity,anchor.point(),anchor.material(),anchor.side(),(float)strength);
+                if(anchor.visual()!=null && level.getEntity(anchor.visual()) instanceof AdhesiveTetherEntity visual)visual.configure(entity,anchor.point(),anchor.material(),anchor.side(),(float)strength,anchor.color());
             } else {
                 if(anchor.visual()!=null && level.getEntity(anchor.visual()) instanceof AdhesiveTetherEntity visual)visual.beginBreak();
                 snapped=true;
@@ -225,10 +261,17 @@ public final class AdhesionController {
         if(snapped)level.playSound(null,entity.blockPosition(),net.minecraft.sounds.SoundEvents.SLIME_JUMP_SMALL,net.minecraft.sounds.SoundSource.NEUTRAL,.2F,1.25F);
         state.adhesiveConnections=retained.size();
         if(retained.isEmpty()){state.adhesiveOrigin=null;state.adhesiveMaterial="";}
-        Vec3 force=vector(AdhesiveRules.evaluate(bonds).force());
+        double maxViscosity=1.0;
+        for(var anchor:retained)maxViscosity=Math.max(maxViscosity,SyncedAdhesiveConfig.viscosity(anchor.material(),false));
+        Vec3 force=vector(AdhesiveRules.evaluate(bonds,AdhesiveRules.MAX_TOTAL_FORCE,maxViscosity).force());
         // Glue preserves its depth while resting. Vertical stretch cannot silently cause passive sinking.
         if(state.material.equals("glue"))force=new Vec3(force.x,0,force.z);
-        if(state.rescueTicks>0)force=force.scale(.2);
+        if(state.rescueTicks>0) {
+            String rescueMat=!state.adhesiveMaterial.isEmpty()?state.adhesiveMaterial:(!state.episodeMaterial.isEmpty()?state.episodeMaterial:state.material);
+            double hookRes=SyncedAdhesiveConfig.hookResistance(rescueMat);
+            double rescueScale=hookRes<=0.0?1.0:hookRes<=1.0?0.2*hookRes:Math.min(1.0,0.2+0.8*Math.min(1.0,(hookRes-1.0)/9.0));
+            force=force.scale(rescueScale);
+        }
         state.adhesiveForce=force;
         // Native travel applies the previous bounded force after momentum damping.
         // Server players that did not travel still need the authoritative velocity fallback.
@@ -243,9 +286,11 @@ public final class AdhesionController {
     private static Vec3 vector(AdhesiveRules.Point p){return new Vec3(p.x(),p.y(),p.z());}
     private static void removeVisual(ServerLevel level,Anchor anchor){if(anchor.visual()!=null && level.getEntity(anchor.visual()) instanceof AdhesiveTetherEntity visual)visual.discard();}
     private static boolean valid(ServerLevel level,Anchor anchor) {
-        if(profile(anchor.material())==null || !level.hasChunkAt(anchor.block()) || anchor.material().equals("tar") && !ModConfig.SERVER.tarTreads.get())return false;
+        if(profile(anchor.material(),false)==null || !level.hasChunkAt(anchor.block()) || anchor.material().equals("tar") && !ModConfig.SERVER.tarTreads.get())return false;
         var block=level.getBlockState(anchor.block());
-        return anchor.material().equals("sticky_board")?com.mfqm.morefunquicksandmod.block.StickyBoardBlock.isCoated(block):QuicksandPhysics.id(block).equals(anchor.material());
+        if(anchor.material().equals("sticky_board"))return com.mfqm.morefunquicksandmod.block.StickyBoardBlock.isCoated(block);
+        String blockId=QuicksandPhysics.id(block);
+        return anchor.material().equals("glue")?GlueColors.isGlueId(blockId):blockId.equals(anchor.material());
     }
     private static void clearAnchors(ServerLevel level,SinkingState state){state.anchors.forEach(a->removeVisual(level,a));state.anchors.clear();state.adhesiveConnections=0;state.adhesiveForce=Vec3.ZERO;state.adhesiveOrigin=null;state.adhesiveMaterial="";state.adhesiveJump=new AdhesiveMotion.Jump();state.lastAnchorTick=Long.MIN_VALUE;state.lastAnchorPosition=null;}
     private static void removeBoardDrag(LivingEntity entity){var speed=entity.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED);if(speed!=null)speed.removeModifier(BOARD_DRAG);}
@@ -261,7 +306,8 @@ public final class AdhesionController {
         state.inputTick=Long.MIN_VALUE;state.struggleRequestTick=Long.MIN_VALUE;
         state.struggleResult=null;state.struggleSide=0;state.rescueTicks=0;
         state.externalMotionTicks=0;
-        state.previousYaw=entity.getYRot();state.previousY=entity.getY();
+        state.previousYaw=entity.getYRot();state.previousX=entity.getX();state.previousY=entity.getY();state.previousZ=entity.getZ();
+        state.residualStepDistance=0;
         QuicksandPhysics.clearGlueGravity(entity);
     }
     private static void clear(LivingEntity entity,ServerLevel level,SinkingState state) {

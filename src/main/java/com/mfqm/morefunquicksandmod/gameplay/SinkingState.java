@@ -58,6 +58,12 @@ public final class SinkingState implements ValueIOSerializable {
     public final java.util.List<AdhesionController.Anchor> anchors = new java.util.ArrayList<>();
     public long lastAnchorTick=Long.MIN_VALUE;
     public net.minecraft.world.phys.Vec3 lastAnchorPosition;
+    public int glueColor = 0;
+    public int soleResidueTicks = 0;
+    /** Transient walk distance accumulator and previous XZ for sole residue depletion. */
+    public double residualStepDistance;
+    public double previousX = Double.NaN;
+    public double previousZ = Double.NaN;
 
     public static final StreamCodec<RegistryFriendlyByteBuf, SinkingState> STREAM_CODEC = new StreamCodec<>() {
         @Override public SinkingState decode(RegistryFriendlyByteBuf buffer) {
@@ -85,6 +91,8 @@ public final class SinkingState implements ValueIOSerializable {
             state.externalMotionSequence = buffer.readLong();
             state.adhesiveOrigin=buffer.readBoolean()?new net.minecraft.world.phys.Vec3(buffer.readDouble(),buffer.readDouble(),buffer.readDouble()):null;
             state.adhesiveStrength=buffer.readDouble();state.adhesiveMaterial=buffer.readUtf(64);
+            state.glueColor = Math.clamp(buffer.readVarInt(), 0, 15);
+            state.soleResidueTicks = Math.clamp(buffer.readVarInt(), 0, 1200);
             return state;
         }
         @Override public void encode(RegistryFriendlyByteBuf buffer, SinkingState state) {
@@ -115,6 +123,8 @@ public final class SinkingState implements ValueIOSerializable {
             buffer.writeBoolean(state.adhesiveOrigin!=null);
             if(state.adhesiveOrigin!=null){buffer.writeDouble(state.adhesiveOrigin.x);buffer.writeDouble(state.adhesiveOrigin.y);buffer.writeDouble(state.adhesiveOrigin.z);}
             buffer.writeDouble(state.adhesiveStrength);buffer.writeUtf(state.adhesiveMaterial,64);
+            buffer.writeVarInt(Math.clamp(state.glueColor, 0, 15));
+            buffer.writeVarInt(Math.clamp(state.soleResidueTicks, 0, 1200));
         }
     };
 
@@ -123,6 +133,8 @@ public final class SinkingState implements ValueIOSerializable {
         output.putInt("coating_level", coatingLevel);
         output.putInt("coating_ticks", coatingTicks);
         output.putString("coating_type", coatingType);
+        output.putInt("glue_color", Math.clamp(glueColor, 0, 15));
+        output.putInt("sole_residue_ticks", Math.clamp(soleResidueTicks, 0, 1200));
     }
     @Override public void deserialize(ValueInput input) {
         air = Math.clamp(input.getIntOr("air", 300), -1, 300);
@@ -130,5 +142,7 @@ public final class SinkingState implements ValueIOSerializable {
         coatingTicks = Math.max(0, input.getIntOr("coating_ticks", 0));
         coatingType = input.getStringOr("coating_type", "");
         if (coatingType.length() > 64) coatingType = "";
+        glueColor = Math.clamp(input.getIntOr("glue_color", 0), 0, 15);
+        soleResidueTicks = Math.clamp(input.getIntOr("sole_residue_ticks", 0), 0, 1200);
     }
 }

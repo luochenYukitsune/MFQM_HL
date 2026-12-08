@@ -1,16 +1,21 @@
 package com.mfqm.morefunquicksandmod.block;
 
+import com.mfqm.morefunquicksandmod.gameplay.GlueColors;
 import com.mfqm.morefunquicksandmod.registry.ModBlocks;
 import com.mfqm.morefunquicksandmod.registry.ModItems;
 import com.mojang.serialization.MapCodec;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.component.DataComponents;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.RandomSource;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.DyeColor;
+import net.minecraft.world.item.DyeItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.ItemUtils;
 import net.minecraft.world.item.Items;
@@ -26,6 +31,7 @@ import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
+import net.minecraft.world.level.block.state.properties.EnumProperty;
 import net.minecraft.world.level.block.state.properties.IntegerProperty;
 import net.minecraft.world.level.block.state.properties.BooleanProperty;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
@@ -38,17 +44,18 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 public final class StickyBoardBlock extends Block {
     public static final MapCodec<StickyBoardBlock> CODEC = simpleCodec(StickyBoardBlock::new);
     public static final IntegerProperty CHARGE = IntegerProperty.create("charge", 0, 7);
+    public static final EnumProperty<DyeColor> COLOR = EnumProperty.create("color", DyeColor.class);
     public static final BooleanProperty NORTH=BlockStateProperties.NORTH,EAST=BlockStateProperties.EAST,
             SOUTH=BlockStateProperties.SOUTH,WEST=BlockStateProperties.WEST;
     private static final VoxelShape SHAPE = Block.box(0, 0, 0, 16, 1, 16);
 
     public StickyBoardBlock(BlockBehaviour.Properties properties) {
         super(properties);
-        registerDefaultState(stateDefinition.any().setValue(CHARGE, 0).setValue(NORTH,false).setValue(EAST,false)
-                .setValue(SOUTH,false).setValue(WEST,false));
+        registerDefaultState(stateDefinition.any().setValue(CHARGE, 0).setValue(COLOR, DyeColor.WHITE)
+                .setValue(NORTH,false).setValue(EAST,false).setValue(SOUTH,false).setValue(WEST,false));
     }
     @Override public MapCodec<StickyBoardBlock> codec() { return CODEC; }
-    @Override protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) { builder.add(CHARGE,NORTH,EAST,SOUTH,WEST); }
+    @Override protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) { builder.add(CHARGE,COLOR,NORTH,EAST,SOUTH,WEST); }
     private static BooleanProperty connection(Direction direction) {
         return switch(direction) {
             case NORTH -> NORTH;case EAST -> EAST;case SOUTH -> SOUTH;case WEST -> WEST;
@@ -104,30 +111,57 @@ public final class StickyBoardBlock extends Block {
         }
     }
     @Override protected ItemStack getCloneItemStack(LevelReader level, BlockPos pos, BlockState state, boolean includeData) {
-        return coatedStack(state.getValue(CHARGE));
+        return coatedStack(state.getValue(CHARGE), state.getValue(COLOR));
     }
     @Override protected InteractionResult useItemOn(ItemStack stack, BlockState state, Level level, BlockPos pos,
             Player player, InteractionHand hand, BlockHitResult hit) {
-        if (!stack.is(ModItems.byId("glue_bucket"))) return InteractionResult.TRY_WITH_EMPTY_HAND;
-        // Consume the interaction on a full board so the bucket cannot instead spill beside it.
-        if (state.getValue(CHARGE) == 7) return InteractionResult.SUCCESS;
-        if (!player.mayBuild() || !level.mayInteract(player, pos)
-                || !player.mayUseItemAt(pos, hit.getDirection(), stack)) return InteractionResult.FAIL;
-        if (level instanceof ServerLevel server && server.setBlock(pos, state.setValue(CHARGE, 7), 3)) {
-            if (!player.getAbilities().instabuild)
-                player.setItemInHand(hand, ItemUtils.createFilledResult(stack, player, new ItemStack(Items.BUCKET), false));
+        if (stack.is(ModItems.byId("glue_bucket"))) {
+            DyeColor bucketColor = GlueColors.bucketColor(stack);
+            // Consume the interaction on a full matching board so the bucket cannot spill beside it.
+            if (state.getValue(CHARGE) == 7 && state.getValue(COLOR) == bucketColor) return InteractionResult.SUCCESS;
+            if (!player.mayBuild() || !level.mayInteract(player, pos)
+                    || !player.mayUseItemAt(pos, hit.getDirection(), stack)) return InteractionResult.FAIL;
+            if (level instanceof ServerLevel server && server.setBlock(pos, state.setValue(CHARGE, 7).setValue(COLOR, bucketColor), 3)) {
+                if (!player.getAbilities().instabuild)
+                    player.setItemInHand(hand, ItemUtils.createFilledResult(stack, player, new ItemStack(Items.BUCKET), false));
+            }
+            return InteractionResult.SUCCESS;
         }
-        return InteractionResult.SUCCESS;
+        if (stack.getItem() instanceof DyeItem dye) {
+            if (state.getValue(CHARGE) <= 0) return InteractionResult.TRY_WITH_EMPTY_HAND;
+            DyeColor targetColor = dye.getDyeColor();
+            if (state.getValue(COLOR) == targetColor) return InteractionResult.SUCCESS;
+            if (!player.mayBuild() || !level.mayInteract(player, pos)
+                    || !player.mayUseItemAt(pos, hit.getDirection(), stack)) return InteractionResult.FAIL;
+            if (level instanceof ServerLevel server && server.setBlock(pos, state.setValue(COLOR, targetColor), 3)) {
+                server.playSound(null, pos, SoundEvents.DYE_USE, SoundSource.BLOCKS, 1.0f, 1.0f);
+                if (!player.getAbilities().instabuild) stack.shrink(1);
+            }
+            return InteractionResult.SUCCESS;
+        }
+        return InteractionResult.TRY_WITH_EMPTY_HAND;
     }
     public static boolean isCoated(BlockState state) {
         return state.getBlock() instanceof StickyBoardBlock && state.getValue(CHARGE) > 0;
     }
     public static BlockState coatedState(int charge) {
-        return ModBlocks.byId("sticky_board").defaultBlockState().setValue(CHARGE, Math.clamp(charge, 0, 7));
+        return coatedState(charge, DyeColor.WHITE);
+    }
+    public static BlockState coatedState(int charge, DyeColor color) {
+        int clamped = Math.clamp(charge, 0, 7);
+        DyeColor effective = clamped <= 0 || color == null ? DyeColor.WHITE : color;
+        return ModBlocks.byId("sticky_board").defaultBlockState().setValue(CHARGE, clamped).setValue(COLOR, effective);
     }
     public static ItemStack coatedStack(int charge) {
+        return coatedStack(charge, DyeColor.WHITE);
+    }
+    public static ItemStack coatedStack(int charge, DyeColor color) {
+        int clamped = Math.clamp(charge, 0, 7);
+        DyeColor effective = clamped <= 0 || color == null ? DyeColor.WHITE : color;
         ItemStack stack = new ItemStack(ModItems.byId("sticky_board"));
-        stack.set(DataComponents.BLOCK_STATE, BlockItemStateProperties.EMPTY.with(CHARGE, Math.clamp(charge, 0, 7)));
+        var props = BlockItemStateProperties.EMPTY.with(CHARGE, clamped);
+        if (effective != DyeColor.WHITE) props = props.with(COLOR, effective);
+        stack.set(DataComponents.BLOCK_STATE, props);
         return stack;
     }
     /** Returns remaining charge; nonpositive requests cannot refill, and unloaded positions are untouched. */
@@ -137,7 +171,11 @@ public final class StickyBoardBlock extends Block {
         if (!(state.getBlock() instanceof StickyBoardBlock)) return 0;
         int current = state.getValue(CHARGE);
         int remaining = Math.max(0, current - Math.max(0, amount));
-        if (remaining != current && !level.setBlock(pos, state.setValue(CHARGE, remaining), 3)) return current;
+        if (remaining != current) {
+            BlockState next = state.setValue(CHARGE, remaining);
+            if (remaining == 0) next = next.setValue(COLOR, DyeColor.WHITE);
+            if (!level.setBlock(pos, next, 3)) return current;
+        }
         return remaining;
     }
 }

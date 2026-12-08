@@ -22,6 +22,33 @@ public final class SkinSurfaceContactTest {
         }
         check(SkinSurfaceContact.project(new Vec(0,1,0),new Vec(1,0,0),surfaces)==null,"missing skin regions are not filled with a shell");
         check(SkinSurfaceContact.project(new Vec(0,.2,0),new Vec(0,0,0),surfaces)==null,"zero direction cannot create NaN geometry");
+
+        var mesh=new java.util.ArrayList<Quad>();
+        for(int row=0;row<12;row++)for(int col=0;col<8;col++) {
+            double y0=row/16.,y1=(row+1)/16.,z0=-.125+col*(.25/8),z1=-.125+(col+1)*(.25/8);
+            double x=.125+((row+col)%3==0?.025:0.);
+            mesh.add(new Quad(new Vec(x,y0,z0),new Vec(x,y0,z1),new Vec(x,y1,z1),new Vec(x,y1,z0),new Vec(1,0,0),-1));
+            mesh.add(new Quad(new Vec(-x,y0,z1),new Vec(-x,y0,z0),new Vec(-x,y1,z0),new Vec(-x,y1,z1),new Vec(-1,0,0),-1));
+        }
+        var index=SkinSurfaceContact.index(mesh);
+        for(int i=0;i<2000;i++) {
+            long seed=CompactStrandStyle.seed(99,i%128)^((long)i<<17);
+            double oy=CompactStrandStyle.variation(seed)*.9-.05;
+            double ox=(CompactStrandStyle.variation(seed^11)-.5)*.08;
+            double oz=(CompactStrandStyle.variation(seed^23)-.5)*.08;
+            double ang=CompactStrandStyle.variation(seed^37)*Math.PI*2;
+            double dy=(CompactStrandStyle.variation(seed^53)-.5)*.6;
+            var origin=new Vec(ox,oy,oz);
+            var dir=new Vec(Math.cos(ang),dy,Math.sin(ang));
+            var brute=SkinSurfaceContact.project(origin,dir,mesh);
+            var fast=SkinSurfaceContact.project(origin,dir,index);
+            if(brute==null)check(fast==null,"indexed projection matches miss "+i);
+            else {
+                check(fast!=null && fast.point().subtract(brute.point()).length()<1e-9 && fast.normal().subtract(brute.normal()).length()<1e-9,
+                        "indexed projection matches brute-force hit within 1e-9 "+i);
+            }
+        }
+        check(SkinSurfaceContact.project(new Vec(0,.2,0),new Vec(1,0,0),SkinSurfaceContact.index(List.of()))==null,"empty index safely misses");
         System.out.println("SkinSurfaceContact: "+checks+" behavioral checks passed");
     }
     private static void check(boolean value,String message){checks++;if(!value)throw new AssertionError(message);}

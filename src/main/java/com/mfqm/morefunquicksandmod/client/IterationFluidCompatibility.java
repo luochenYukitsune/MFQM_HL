@@ -1,5 +1,7 @@
 package com.mfqm.morefunquicksandmod.client;
 
+import com.mfqm.morefunquicksandmod.gameplay.GlueColors;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.regex.Pattern;
@@ -10,7 +12,12 @@ public final class IterationFluidCompatibility {
     public record Selection(Profile profile,int id,String properties) {
         public boolean enabled(){return profile!=Profile.NONE && id>0;}
     }
-    public static final List<String> MEDIA=List.of("glue","honey","tar","sinking_slime","mucus","sinky_liquid");
+    public static final List<String> MEDIA=buildMedia();
+    private static List<String> buildMedia() {
+        var list = new ArrayList<String>(GlueColors.Pure.allFluidIds());
+        list.addAll(List.of("honey","tar","sinking_slime","mucus","sinky_liquid"));
+        return List.copyOf(list);
+    }
     private static final String MARKER="// MFQM viscous alpha compatibility";
     private static final Pattern MAIN=Pattern.compile("\\bvoid\\s+main\\s*\\(\\s*\\)\\s*\\{");
     private static final Pattern IDS=Pattern.compile("(?m)^\\s*block\\.(\\d+)\\s*=");

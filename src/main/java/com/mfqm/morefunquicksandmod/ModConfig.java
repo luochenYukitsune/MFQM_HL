@@ -105,7 +105,12 @@ public final class ModConfig {
         public final ModConfigSpec.DoubleValue glueActivityRadius, honeyActivityRadius, tarActivityRadius, slimeActivityRadius, mudActivityRadius, boardActivityRadius;
         public final ModConfigSpec.DoubleValue bootLossChance;
         public final ModConfigSpec.DoubleValue glueVerticalDistance,honeyVerticalDistance,tarVerticalDistance,slimeVerticalDistance,boardVerticalDistance;
+        public final ModConfigSpec.DoubleValue glueViscosityMultiplier, boardViscosityMultiplier, tarViscosityMultiplier, honeyViscosityMultiplier, slimeViscosityMultiplier;
+        public final ModConfigSpec.DoubleValue glueHookResistanceMultiplier, boardHookResistanceMultiplier, tarHookResistanceMultiplier, honeyHookResistanceMultiplier, slimeHookResistanceMultiplier;
+        public final ModConfigSpec.BooleanValue residualStickyDrag;
+        public final ModConfigSpec.DoubleValue residualDragMultiplier;
         public final ModConfigSpec.BooleanValue genGluePools, genStickyBoards;
+        public final ModConfigSpec.BooleanValue genJungleTempleStickyBoards, genDesertPyramidStickyBoards, genStrongholdStickyBoards, genMineshaftDungeonStickyBoards;
         public final ModConfigSpec.IntValue gluePoolChance;
         public final ModConfigSpec.IntValue gluePoolShallowDepth, gluePoolMinDeepDepth, gluePoolMaxDeepDepth;
 
@@ -137,6 +142,28 @@ public final class ModConfig {
             gluePoolShallowDepth = builder.defineInRange("gluePoolShallowDepth", 1, 1, 8);
             gluePoolMinDeepDepth = builder.defineInRange("gluePoolMinDeepDepth", 3, 1, 8);
             gluePoolMaxDeepDepth = builder.defineInRange("gluePoolMaxDeepDepth", 4, 1, 8);
+            glueViscosityMultiplier = builder.defineInRange("glueViscosityMultiplier", 1.0, 0.1, 10.0);
+            boardViscosityMultiplier = builder.defineInRange("boardViscosityMultiplier", 1.0, 0.1, 10.0);
+            tarViscosityMultiplier = builder.defineInRange("tarViscosityMultiplier", 1.0, 0.1, 10.0);
+            honeyViscosityMultiplier = builder.defineInRange("honeyViscosityMultiplier", 1.0, 0.1, 10.0);
+            slimeViscosityMultiplier = builder.defineInRange("slimeViscosityMultiplier", 1.0, 0.1, 10.0);
+            glueHookResistanceMultiplier = builder.comment("Hook/rope pull resistance multiplier; 0 disables hook/rope escape")
+                    .defineInRange("glueHookResistanceMultiplier", 1.0, 0.0, 100.0);
+            boardHookResistanceMultiplier = builder.comment("Hook/rope pull resistance multiplier; 0 disables hook/rope escape")
+                    .defineInRange("boardHookResistanceMultiplier", 1.0, 0.0, 100.0);
+            tarHookResistanceMultiplier = builder.comment("Hook/rope pull resistance multiplier; 0 disables hook/rope escape")
+                    .defineInRange("tarHookResistanceMultiplier", 1.0, 0.0, 100.0);
+            honeyHookResistanceMultiplier = builder.comment("Hook/rope pull resistance multiplier; 0 disables hook/rope escape")
+                    .defineInRange("honeyHookResistanceMultiplier", 1.0, 0.0, 100.0);
+            slimeHookResistanceMultiplier = builder.comment("Hook/rope pull resistance multiplier; 0 disables hook/rope escape")
+                    .defineInRange("slimeHookResistanceMultiplier", 1.0, 0.0, 100.0);
+            residualStickyDrag = builder.comment("Apply residual sticky drag on footwear after leaving sticky media")
+                    .define("residualStickyDrag", true);
+            residualDragMultiplier = builder.defineInRange("residualDragMultiplier", 1.0, 0.0, 2.0);
+            genJungleTempleStickyBoards = builder.define("genJungleTempleStickyBoards", true);
+            genDesertPyramidStickyBoards = builder.define("genDesertPyramidStickyBoards", true);
+            genStrongholdStickyBoards = builder.define("genStrongholdStickyBoards", true);
+            genMineshaftDungeonStickyBoards = builder.define("genMineshaftDungeonStickyBoards", true);
             builder.pop();
             builder.push("worldgen");
             genMud = builder.comment("Generate Mud in swamps").define("genMud", true);
@@ -226,6 +253,7 @@ public final class ModConfig {
         public final ModConfigSpec.BooleanValue bubbleEffects;
         public final ModConfigSpec.BooleanValue tarTreadsEffect;
         public final ModConfigSpec.BooleanValue struggleAnimation, struggleCamera, adhesiveTethers;
+        public final ModConfigSpec.BooleanValue stickyFootprints;
         public final ModConfigSpec.BooleanValue enableStruggleKey;
         public final ModConfigSpec.BooleanValue glueCoating3d;
         public final ModConfigSpec.DoubleValue coatingOpacity,coatingThickness;
@@ -252,6 +280,8 @@ public final class ModConfig {
             struggleAnimation = builder.define("struggleAnimation", true);
             struggleCamera = builder.comment("Subtle camera movement during accepted struggle actions").define("struggleCamera", true);
             adhesiveTethers = builder.define("adhesiveTethers", true);
+            stickyFootprints = builder.comment("Render sticky footprints when walking with adhesive residue on feet")
+                    .define("stickyFootprints", true);
             // Keep the existing saved key; it now controls 3D residue for every material.
             glueCoating3d = builder.comment("Subtle surface relief on skin-following residue films; disable for smooth films")
                     .define("glueCoating3d", true);

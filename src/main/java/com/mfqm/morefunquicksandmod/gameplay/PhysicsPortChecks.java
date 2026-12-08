@@ -1,16 +1,22 @@
 package com.mfqm.morefunquicksandmod.gameplay;
 
 import com.mfqm.morefunquicksandmod.block.LegacyStateBlock;
+import com.mfqm.morefunquicksandmod.block.StickyBoardBlock;
+import com.mfqm.morefunquicksandmod.item.StickyBoardItem;
 import com.mfqm.morefunquicksandmod.registry.ModBlocks;
 import com.mfqm.morefunquicksandmod.registry.ModFluids;
 import com.mfqm.morefunquicksandmod.registry.ModItems;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.crafting.CraftingInput;
+import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.state.BlockState;
@@ -35,8 +41,14 @@ public final class PhysicsPortChecks {
                 "sinky_liquid", "sinking_slime", "mucus", "tar", "acid", "slurry", "honey", "liquid_chocolate");
         require(legacyBlocks.size() == 49 && ModBlocks.entries().keySet().containsAll(legacyBlocks), "49 legacy blocks preserved");
         require(legacyFluids.size() == 13 && ModFluids.entries().keySet().containsAll(legacyFluids), "13 legacy fluids preserved");
-        require(ModBlocks.entries().size() == 51 && ModBlocks.entries().containsKey("glue") && ModBlocks.entries().containsKey("sticky_board"), "49 legacy blocks plus glue and sticky board");
-        require(ModFluids.entries().size() == 14 && ModFluids.entries().containsKey("glue"), "13 legacy fluids plus glue");
+        require(ModBlocks.entries().size() == 66 && ModBlocks.entries().containsKey("glue") && ModBlocks.entries().containsKey("sticky_board"),
+                "49 legacy blocks plus 16 dyeable glue blocks and sticky board");
+        require(ModFluids.entries().size() == 29 && ModFluids.entries().containsKey("glue"),
+                "13 legacy fluids plus 16 dyeable glue fluids");
+        for (String glueId : GlueColors.allFluidIds()) {
+            require(ModBlocks.entries().containsKey(glueId) && ModFluids.entries().containsKey(glueId),
+                    "dyed glue block and fluid registered: " + glueId);
+        }
         for (var block : ModBlocks.entries().entrySet()) require(block.getValue().get() != Blocks.AIR, "registered block " + block.getKey());
         passed.add("49 original block identities are registered");
         for (var entry : ModFluids.entries().values()) {
@@ -48,7 +60,27 @@ public final class PhysicsPortChecks {
             require(entry.type().get().canDrownIn(null) == ModFluids.isWaterMire(entry.id()), entry.id() + " selects exactly one drowning route");
         }
         require(ModFluids.source("sinky_liquid").getBucket() == Items.AIR, "sinky fluid has no invented bucket");
-        passed.add("13 legacy and one glue source/flowing/type/block pairs, with legacy bucket policy");
+        passed.add("13 legacy and 16 glue source/flowing/type/block pairs, with legacy bucket policy");
+        for (DyeColor color : DyeColor.values()) {
+            String expectedId = color == DyeColor.WHITE ? "glue" : color.getName() + "_glue";
+            require(GlueColors.fluidId(color).equals(expectedId), "GlueColors.fluidId matches DyeColor name: " + color);
+            require(GlueColors.byId(color.getId()) == color && GlueColors.colorOfBlockId(expectedId) == color, "GlueColors DyeColor round-trip: " + color);
+            require(GlueColors.isGlueId(expectedId), "GlueColors.isGlueId matches: " + expectedId);
+        }
+        ItemStack redGlueBucket = GlueColors.coloredBucket(DyeColor.RED);
+        require(GlueColors.bucketColor(redGlueBucket) == DyeColor.RED, "dyed glue bucket stores color component");
+        require(!GlueColors.coloredBucket(DyeColor.WHITE).has(DataComponents.BASE_COLOR), "white glue bucket omits BASE_COLOR");
+        BlockState cyanBoard = StickyBoardBlock.coatedState(7, DyeColor.CYAN);
+        require(cyanBoard.getValue(StickyBoardBlock.CHARGE) == 7 && cyanBoard.getValue(StickyBoardBlock.COLOR) == DyeColor.CYAN, "colored board state keeps charge and color");
+        ItemStack magentaBoard = StickyBoardBlock.coatedStack(5, DyeColor.MAGENTA);
+        require(StickyBoardItem.charge(magentaBoard) == 5 && StickyBoardItem.color(magentaBoard) == DyeColor.MAGENTA, "colored board stack keeps charge and color");
+        var dyeInput = CraftingInput.of(2, 1, List.of(new ItemStack(ModItems.byId("glue_bucket")), new ItemStack(Items.RED_DYE)));
+        var dyeRecipe = level.recipeAccess().getRecipeFor(RecipeType.CRAFTING, dyeInput, level)
+                .orElseThrow(() -> new IllegalStateException("Dyed glue bucket recipe must match glue bucket and dye"));
+        ItemStack dyedOut = dyeRecipe.value().assemble(dyeInput, level.registryAccess());
+        require(GlueColors.bucketColor(dyedOut) == DyeColor.RED, "dyed glue bucket recipe sets target color");
+        require(dyeRecipe.value().getRemainingItems(dyeInput).stream().allMatch(ItemStack::isEmpty), "dyed glue bucket recipe does not duplicate empty bucket");
+        passed.add("dyed glue bucket recipe and colored sticky board state/stack helpers");
         var sand = SinkingMaterial.QUICKSAND.motion;
         var quiet = SinkingMotion.calculate(sand, .6, 0, false, false, 0, false, false);
         var struggle = SinkingMotion.calculate(sand, .6, .2, true, false, 0, false, false);

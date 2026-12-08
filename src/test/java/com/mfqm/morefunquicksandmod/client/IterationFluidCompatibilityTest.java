@@ -14,6 +14,10 @@ public final class IterationFluidCompatibilityTest {
         var t=IterationFluidCompatibility.select("block.32000 = stone\nblock.8 = water\n",T_VERTEX,T_FRAGMENT);
         check(t.enabled() && t.id()!=32000 && t.id()>0 && t.id()<32767,"allocate a free signed-short ID, never alias stone/water");
         for(String fluid:IterationFluidCompatibility.MEDIA)check(t.properties().contains("mfqm:"+fluid),"all sticky source/flowing states mapped: "+fluid);
+        for(String glueId:com.mfqm.morefunquicksandmod.gameplay.GlueColors.Pure.allFluidIds()) {
+            check(IterationFluidCompatibility.MEDIA.contains(glueId),"MEDIA includes dyed glue fluid: "+glueId);
+            check(t.properties().contains("mfqm:"+glueId),"block.properties maps dyed glue fluid: "+glueId);
+        }
         check(!t.properties().contains("mfqm:bog") && !t.properties().contains("minecraft:"),"only intended sticky fluids are mapped");
         String tv=IterationFluidCompatibility.vertex(t,"gbuffers_water",T_VERTEX.replace("MATID_STAINEDGLASS","7.0").replace("MATID_WATER","6.0"));
         check(tv.contains("mc_Entity.x == "+t.id()+".0") && tv.contains("materialIDs = 1.0"),"expanded ITT source uses its ordinary alpha-blend class");

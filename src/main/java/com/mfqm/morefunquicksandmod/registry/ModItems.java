@@ -1,6 +1,7 @@
 package com.mfqm.morefunquicksandmod.registry;
 
 import com.mfqm.morefunquicksandmod.MFQM;
+import com.mfqm.morefunquicksandmod.gameplay.GlueColors;
 import com.mfqm.morefunquicksandmod.item.*;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -37,7 +38,7 @@ public final class ModItems {
     static {
         ModBlocks.entries().forEach((id, block) -> {
             // Glue is obtained and placed with its bucket; a liquid block item cannot be used.
-            if (id.equals("glue")) return;
+            if (GlueColors.isGlueId(id)) return;
             if (id.equals("sticky_board")) {
                 register(id, properties -> new com.mfqm.morefunquicksandmod.item.StickyBoardItem(block.get(), properties.useBlockDescriptionPrefix()));
                 return;

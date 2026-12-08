@@ -1,7 +1,8 @@
 package com.mfqm.morefunquicksandmod.entity;
 
 import com.mfqm.morefunquicksandmod.block.StickyBoardBlock;
-import com.mfqm.morefunquicksandmod.registry.ModBlocks;
+import com.mfqm.morefunquicksandmod.gameplay.GlueColors;
+import com.mfqm.morefunquicksandmod.gameplay.QuicksandPhysics;
 import com.mfqm.morefunquicksandmod.registry.ModEntities;
 import com.mfqm.morefunquicksandmod.registry.ModItems;
 import java.util.function.Predicate;
@@ -73,7 +74,7 @@ public final class StuckBootsEntity extends Entity {
     private static boolean mediumPresent(ServerLevel level, BlockPos pos) {
         if (!level.hasChunkAt(pos)) return false;
         var state = level.getBlockState(pos);
-        return state.is(ModBlocks.byId("glue")) || StickyBoardBlock.isCoated(state);
+        return GlueColors.isGlueId(QuicksandPhysics.id(state)) || StickyBoardBlock.isCoated(state);
     }
     @Override public void tick() {
         super.tick();

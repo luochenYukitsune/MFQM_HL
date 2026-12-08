@@ -1,7 +1,9 @@
 package com.mfqm.morefunquicksandmod.network;
 
 import com.mfqm.morefunquicksandmod.MFQM;
+import com.mfqm.morefunquicksandmod.ModConfig;
 import com.mfqm.morefunquicksandmod.gameplay.QuicksandPhysics;
+import com.mfqm.morefunquicksandmod.gameplay.SyncedAdhesiveConfig;
 import com.mfqm.morefunquicksandmod.registry.ModEntities;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
@@ -10,7 +12,12 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.bus.api.IEventBus;
+import net.neoforged.fml.event.config.ModConfigEvent;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.network.PacketDistributor;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
+import net.neoforged.neoforge.server.ServerLifecycleHooks;
 
 /** Clients report button intent. Geometry, air, damage and rescue forces remain server-owned. */
 public final class ModNetworking {
@@ -32,10 +39,49 @@ public final class ModNetworking {
                 ByteBufCodecs.VAR_INT, ControlPayload::entityId, ByteBufCodecs.VAR_INT, ControlPayload::action, ControlPayload::new);
         @Override public Type<ControlPayload> type() { return TYPE; }
     }
-    public static void register(IEventBus bus) { bus.addListener(ModNetworking::payloads); }
+    public record SyncConfigPayload(
+            double glueViscosity,
+            double boardViscosity,
+            double tarViscosity,
+            double honeyViscosity,
+            double slimeViscosity,
+            boolean residualStickyDrag,
+            double residualDragMultiplier
+    ) implements CustomPacketPayload {
+        public static final Type<SyncConfigPayload> TYPE = new Type<>(Identifier.fromNamespaceAndPath(MFQM.MOD_ID, "sync_adhesive_config"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, SyncConfigPayload> CODEC = new StreamCodec<>() {
+            @Override public SyncConfigPayload decode(RegistryFriendlyByteBuf buffer) {
+                return new SyncConfigPayload(
+                        buffer.readDouble(),
+                        buffer.readDouble(),
+                        buffer.readDouble(),
+                        buffer.readDouble(),
+                        buffer.readDouble(),
+                        buffer.readBoolean(),
+                        buffer.readDouble()
+                );
+            }
+            @Override public void encode(RegistryFriendlyByteBuf buffer, SyncConfigPayload value) {
+                buffer.writeDouble(value.glueViscosity);
+                buffer.writeDouble(value.boardViscosity);
+                buffer.writeDouble(value.tarViscosity);
+                buffer.writeDouble(value.honeyViscosity);
+                buffer.writeDouble(value.slimeViscosity);
+                buffer.writeBoolean(value.residualStickyDrag);
+                buffer.writeDouble(value.residualDragMultiplier);
+            }
+        };
+        @Override public Type<SyncConfigPayload> type() { return TYPE; }
+    }
+    public static void register(IEventBus bus) {
+        bus.addListener(ModNetworking::payloads);
+        bus.addListener(ModNetworking::configReloaded);
+        NeoForge.EVENT_BUS.addListener(ModNetworking::playerLoggedIn);
+    }
     private static void payloads(RegisterPayloadHandlersEvent event) {
-        // Connected boards add block states; reject older clients before incompatible state IDs arrive.
-        var registrar = event.registrar("7");
+        // Protocol 8 adds config synchronization and dyed glue/board states.
+        var registrar = event.registrar("8");
+        registrar.playToClient(SyncConfigPayload.TYPE, SyncConfigPayload.CODEC, (data, context) -> SyncedAdhesiveConfig.apply(data));
         registrar.playToServer(InputPayload.TYPE, InputPayload.CODEC, (data, context) -> {
             if (context.player() instanceof ServerPlayer player && player.isAlive()) QuicksandPhysics.setInput(player, data.jump(), data.sneak(), data.moving());
         });
@@ -45,6 +91,21 @@ public final class ModNetworking {
         registrar.playToServer(ControlPayload.TYPE, ControlPayload.CODEC, (data, context) -> {
             if (data.action() >= 0 && data.action() <= 3 && context.player() instanceof ServerPlayer player && player.isAlive())
                 ModEntities.controlConnector(player, data.entityId(), data.action());
+        });
+    }
+    private static void playerLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player) {
+            PacketDistributor.sendToPlayer(player, SyncedAdhesiveConfig.fromServerConfig());
+        }
+    }
+    private static void configReloaded(ModConfigEvent.Reloading event) {
+        if (event.getConfig().getSpec() != ModConfig.SERVER_SPEC) return;
+        var server = ServerLifecycleHooks.getCurrentServer();
+        if (server == null) return;
+        server.execute(() -> {
+            if (ServerLifecycleHooks.getCurrentServer() == server) {
+                PacketDistributor.sendToAllPlayers(SyncedAdhesiveConfig.fromServerConfig());
+            }
         });
     }
     private static final class AdhesionRequest {

@@ -2,6 +2,7 @@ package com.mfqm.morefunquicksandmod.client;
 
 import com.mfqm.morefunquicksandmod.MFQM;
 import com.mfqm.morefunquicksandmod.ModConfig;
+import com.mfqm.morefunquicksandmod.gameplay.GlueColors;
 import com.mfqm.morefunquicksandmod.gameplay.SinkingState;
 import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.model.player.PlayerModel;
@@ -19,16 +20,24 @@ public final class MuddyPlayerLayer extends RenderLayer<AvatarRenderState,Player
     static long firstPersonBodies(){return firstPersonBodies;}
     static long hiddenHeads(){return hiddenHeads;}
     public static final ContextKey<Coating> COATING = new ContextKey<>(Identifier.fromNamespaceAndPath(MFQM.MOD_ID,"coating"));
-    public record Coating(int level,int ticks,String material) {
-        public static Coating snapshot(SinkingState state){return new Coating(state.coatingLevel,state.coatingTicks,state.coatingType);}
-        public boolean glue(){return material.equals("glue") || material.equals("sticky_board");}
+    public record Coating(int level,int ticks,String material,int glueColor) {
+        public Coating(int level,int ticks,String material){this(level,ticks,material,0);}
+        public static Coating snapshot(SinkingState state){return new Coating(state.coatingLevel,state.coatingTicks,state.coatingType,state.glueColor);}
+        public boolean glue(){return GlueColors.isGlueId(material) || material.equals("sticky_board");}
         public Identifier texture() {
             boolean slimy=java.util.Set.of("sinking_slime","sinky_liquid","swallowing_flesh","meat","mucus","tar","honey","wax","larvae").contains(material);
-            String family=switch(material){case "glue","sticky_board"->"glueoverlay";case "tar"->"taroverlay";case "honey","wax"->"honeyoverlay";default->slimy?"slimeoverlay":"mudoverlay";};
+            String family=glue()?"glueoverlay":switch(material){case "tar"->"taroverlay";case "honey","wax"->"honeyoverlay";default->slimy?"slimeoverlay":"mudoverlay";};
             return Identifier.fromNamespaceAndPath(MFQM.MOD_ID,"textures/entity/mudoverlays/"+family+"_height"+Mth.clamp(level-1,0,9)+".png");
         }
         public int color() {
-            int rgb=switch(material){case "glue","sticky_board"->0xffffff;case "tar"->0x191413;case "sinking_slime","mucus"->0x8bac43;case "honey","wax"->0xd59926;case "swallowing_flesh","meat"->0x99403d;case "quicksand","soft_quicksand"->0xbcb28d;default->0x665243;};
+            int rgb;
+            if(glue()) {
+                var color=(glueColor==0 && !material.equals("glue") && !material.equals("sticky_board"))
+                        ?GlueColors.colorOfBlockId(material):GlueColors.byId(glueColor);
+                rgb=GlueColors.coatingRgb(color);
+            } else {
+                rgb=switch(material){case "tar"->0x191413;case "sinking_slime","mucus"->0x8bac43;case "honey","wax"->0xd59926;case "swallowing_flesh","meat"->0x99403d;case "quicksand","soft_quicksand"->0xbcb28d;default->0x665243;};
+            }
             return (Mth.clamp((int)(255*Math.min(1,ticks/1000F)),0,255)<<24)|rgb;
         }
     }

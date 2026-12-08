@@ -16,7 +16,12 @@
         ],
         "model": {
           "type": "minecraft:model",
-          "model": "mfqm:block/sticky_board_coated"
+          "model": "mfqm:block/sticky_board_coated",
+          "tints": [
+            {
+              "type": "mfqm:sticky_board_color"
+            }
+          ]
         }
       }
     ],

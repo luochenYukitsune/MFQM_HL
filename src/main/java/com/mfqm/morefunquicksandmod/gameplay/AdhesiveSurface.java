@@ -14,7 +14,9 @@ public final class AdhesiveSurface {
             if(!com.mfqm.morefunquicksandmod.block.StickyBoardBlock.isCoated(state))return 0;
             height=.0625;
         } else {
-            if(!QuicksandPhysics.id(state).equals(material))return 0;
+            String blockId=QuicksandPhysics.id(state);
+            boolean matches=material.equals("glue")?GlueColors.isGlueId(blockId):blockId.equals(material);
+            if(!matches)return 0;
             height=state.getFluidState().isEmpty()?1:state.getFluidState().getHeight(level,block);
         }
         return Double.isFinite(height) && height>0?height:0;

@@ -4,6 +4,7 @@ import com.mfqm.morefunquicksandmod.block.StickyBoardBlock;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.world.item.component.BlockItemStateProperties;
@@ -18,8 +19,18 @@ public final class StickyBoardItem extends BlockItem {
         var property=stack.getOrDefault(DataComponents.BLOCK_STATE,BlockItemStateProperties.EMPTY).get(StickyBoardBlock.CHARGE);
         return property==null?0:property;
     }
+    public static DyeColor color(ItemStack stack) {
+        var property=stack.getOrDefault(DataComponents.BLOCK_STATE,BlockItemStateProperties.EMPTY).get(StickyBoardBlock.COLOR);
+        return property==null?DyeColor.WHITE:property;
+    }
     @Override public Component getName(ItemStack stack) {
-        return Component.translatable(charge(stack)>0?"item.mfqm.sticky_board.coated":"item.mfqm.sticky_board.empty");
+        if (charge(stack) <= 0) return Component.translatable("item.mfqm.sticky_board.empty");
+        DyeColor color = color(stack);
+        if (color != DyeColor.WHITE) {
+            return Component.translatable("item.mfqm.sticky_board.coated.dyed",
+                    Component.translatable("color.minecraft." + color.getName()));
+        }
+        return Component.translatable("item.mfqm.sticky_board.coated");
     }
     @Override public void appendHoverText(ItemStack stack,TooltipContext context,TooltipDisplay display,Consumer<Component> lines,TooltipFlag flag) {
         int amount=charge(stack);

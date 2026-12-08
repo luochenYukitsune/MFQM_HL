@@ -1,14 +1,17 @@
 package com.mfqm.morefunquicksandmod.item;
 
+import com.mfqm.morefunquicksandmod.gameplay.GlueColors;
 import com.mfqm.morefunquicksandmod.registry.ModBlocks;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.ItemUtils;
@@ -45,7 +48,8 @@ public final class LegacyBucketItem extends Item {
         }
         if (!level.getBlockState(pos).canBeReplaced()) return InteractionResult.FAIL;
         if (level instanceof ServerLevel) {
-            BlockState state = block.equals("minecraft:sand") ? Blocks.SAND.defaultBlockState() : ModBlocks.byId(block).defaultBlockState();
+            String targetBlock = block.equals("glue") ? GlueColors.fluidId(GlueColors.bucketColor(stack)) : block;
+            BlockState state = targetBlock.equals("minecraft:sand") ? Blocks.SAND.defaultBlockState() : ModBlocks.byId(targetBlock).defaultBlockState();
             if (state.hasProperty(LegacyBlockItem.VARIANT)) state = state.setValue(LegacyBlockItem.VARIANT, variant);
             if (!level.setBlock(pos, state, 3)) return InteractionResult.FAIL;
             level.playSound(null, pos, SoundEvents.BUCKET_EMPTY, SoundSource.BLOCKS, 1, 1);
@@ -53,6 +57,16 @@ public final class LegacyBucketItem extends Item {
             player.setItemInHand(hand, ItemUtils.createFilledResult(stack, player, new ItemStack(Items.BUCKET)));
         }
         return InteractionResult.SUCCESS;
+    }
+    @Override public Component getName(ItemStack stack) {
+        if (block.equals("glue")) {
+            DyeColor color = GlueColors.bucketColor(stack);
+            if (color != DyeColor.WHITE) {
+                return Component.translatable("item.mfqm.glue_bucket.dyed",
+                        Component.translatable("color.minecraft." + color.getName()));
+            }
+        }
+        return super.getName(stack);
     }
     @Override public int getBurnTime(ItemStack stack, RecipeType<?> recipeType, FuelValues values) {
         return fuel > 0 ? fuel : super.getBurnTime(stack, recipeType, values);

@@ -16,6 +16,7 @@ public final class FirstPersonCompatibility {
     private record Feet(java.lang.ref.WeakReference<Entity> entity,AdhesiveFeetSampler.Foot right,AdhesiveFeetSampler.Foot left){}
     private static Feet feet;
     static void sampler(AdhesiveFeetSampler value){sampler=value;feet=null;}
+    static AdhesiveFeetSampler sampler(){return sampler;}
     static void beginFrame(){feet=null;}
     static boolean hasCameraFeet(){return feet!=null;}
     static void capture(Entity entity,AvatarRenderState state) {

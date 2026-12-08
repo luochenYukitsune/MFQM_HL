@@ -3,6 +3,7 @@ package com.mfqm.morefunquicksandmod.client;
 import com.mfqm.morefunquicksandmod.MFQM;
 import com.mfqm.morefunquicksandmod.ModConfig;
 import com.mfqm.morefunquicksandmod.gameplay.QuicksandPhysics;
+import com.mfqm.morefunquicksandmod.registry.ModBlocks;
 import com.mfqm.morefunquicksandmod.registry.ModEntities;
 import com.mfqm.morefunquicksandmod.registry.ModParticles;
 import com.mfqm.morefunquicksandmod.registry.ModBlockEntities;
@@ -25,6 +26,7 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.EntityRenderersEvent;
+import net.neoforged.neoforge.client.event.RegisterColorHandlersEvent;
 import net.neoforged.neoforge.client.event.RegisterParticleProvidersEvent;
 import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
 import net.neoforged.neoforge.client.event.RenderArmEvent;
@@ -68,7 +70,17 @@ public final class MfqmClient {
         event.registerEntityRenderer(ModEntities.STUCK_BOOTS.get(),StuckBootsRenderer::new);
         for(String type:new String[]{"blossom","larvae","meat_wall"})event.registerBlockEntityRenderer(ModBlockEntities.byId(type),MechanismRenderer::new);
     }
-    @SubscribeEvent public static void particles(RegisterParticleProvidersEvent event){ event.registerSpriteSet(ModParticles.MUD_BUBBLE.get(),MudBubbleParticle.Provider::new); }
+    @SubscribeEvent public static void particles(RegisterParticleProvidersEvent event){
+        event.registerSpriteSet(ModParticles.MUD_BUBBLE.get(),MudBubbleParticle.Provider::new);
+        event.registerSpriteSet(ModParticles.STICKY_FOOTPRINT.get(),StickyFootprintParticle.Provider::new);
+    }
+    @SubscribeEvent public static void itemTintSources(RegisterColorHandlersEvent.ItemTintSources event){
+        event.register(id("glue_bucket_color"),LegacyFluidRendering.GlueBucketTintSource.MAP_CODEC);
+        event.register(id("sticky_board_color"),LegacyFluidRendering.StickyBoardTintSource.MAP_CODEC);
+    }
+    @SubscribeEvent public static void blockColors(RegisterColorHandlersEvent.Block event){
+        event.register(LegacyFluidRendering::stickyBoardBlockColor,ModBlocks.byId("sticky_board"));
+    }
     @SubscribeEvent public static void coatingReload(net.neoforged.neoforge.client.event.AddClientReloadListenersEvent event) {
         event.addListener(id("glue_coating"),new net.minecraft.server.packs.resources.SimplePreparableReloadListener<Void>() {
             @Override protected Void prepare(net.minecraft.server.packs.resources.ResourceManager resources,net.minecraft.util.profiling.ProfilerFiller profiler){return null;}
@@ -89,6 +101,7 @@ public final class MfqmClient {
     }
     @SubscribeEvent public static void struggleHand(RenderHandEvent event){StruggleClient.hand(event);}
     @SubscribeEvent public static void struggleCamera(ViewportEvent.ComputeCameraAngles event){StruggleClient.camera(event);}
+    @SubscribeEvent public static void footprintStrands(net.neoforged.neoforge.client.event.RenderLevelStageEvent.AfterEntities event){FootprintStrandRenderer.render(event);}
     @SubscribeEvent public static void renderFrame(net.neoforged.neoforge.client.event.RenderFrameEvent.Pre event){FirstPersonCompatibility.beginFrame();FirstPersonTetherProof.beginFrame();FlatCoatingTextures.beginFrame();}
     @SubscribeEvent public static void adhesiveTooltip(net.neoforged.neoforge.event.entity.player.ItemTooltipEvent event) {
         var item=event.getItemStack().getItem();
@@ -152,7 +165,7 @@ public final class MfqmClient {
                 java.util.Arrays.stream(mappings).filter(mapping->!mapping.getName().equals("key.mfqm.struggle")).toArray(KeyMapping[]::new);
     }
     @SubscribeEvent public static void tick(ClientTickEvent.Post event){
-        Minecraft minecraft=Minecraft.getInstance();if(minecraft.player==null){inputTicks=0;previousJump=false;previousSneak=false;previousMoving=false;pendingStruggle=false;pendingSwapSuppression=false;return;}
+        Minecraft minecraft=Minecraft.getInstance();if(minecraft.player==null){inputTicks=0;previousJump=false;previousSneak=false;previousMoving=false;pendingStruggle=false;pendingSwapSuppression=false;ClientFootprintTracker.tick();return;}
         boolean jump=minecraft.screen==null && minecraft.player.input.keyPresses.jump();
         boolean sneak=minecraft.screen==null && minecraft.player.input.keyPresses.shift();
         var keys=minecraft.player.input.keyPresses;
@@ -166,6 +179,7 @@ public final class MfqmClient {
             if(connector.visibleOwner()==minecraft.player){ClientNetworking.sendControl(connector.getId(),control);break;}
         }
         if(QuicksandPhysics.state(minecraft.player).eyesCovered && ModConfig.CLIENT.forceFirstPerson.get()) minecraft.options.setCameraType(CameraType.FIRST_PERSON);
+        ClientFootprintTracker.tick();
     }
     @SubscribeEvent public static void obstruction(RenderGuiEvent.Pre event){
         Minecraft minecraft=Minecraft.getInstance();if(minecraft.player==null || !minecraft.options.getCameraType().isFirstPerson())return;

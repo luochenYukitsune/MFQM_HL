@@ -71,7 +71,7 @@ tasks.register('verifySinkingMotion', JavaExec) {
 }
 tasks.named('test', Test) { failOnNoDiscoveredTests = false }
 tasks.named('check') { dependsOn tasks.named('verifySinkingMotion') }
-['AdhesiveRules', 'StruggleRules', 'AdhesiveMotion', 'AdhesiveContact'].each { suite ->
+['AdhesiveRules', 'StruggleRules', 'AdhesiveMotion', 'AdhesiveContact', 'GlueColors', 'ResidualDragRules'].each { suite ->
     def verifier = tasks.register("verify${suite}", JavaExec) {
         dependsOn tasks.named('testClasses')
         classpath = sourceSets.test.runtimeClasspath
@@ -132,6 +132,20 @@ tasks.register('verifySkinSurfaceContact', JavaExec) {
     mainClass = 'com.mfqm.morefunquicksandmod.client.SkinSurfaceContactTest'
 }
 tasks.named('check') { dependsOn tasks.named('verifySkinSurfaceContact') }
+
+tasks.register('verifyVanillaStructureBoardRules', JavaExec) {
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.mfqm.morefunquicksandmod.worldgen.VanillaStructureBoardRulesTest'
+}
+tasks.named('check') { dependsOn tasks.named('verifyVanillaStructureBoardRules') }
+
+tasks.register('verifyFootprintStrandStyle', JavaExec) {
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.mfqm.morefunquicksandmod.client.FootprintStrandStyleTest'
+}
+tasks.named('check') { dependsOn tasks.named('verifyFootprintStrandStyle') }
 
 // Export the dependency runtime without launching it; the installed test loads only mods/*.jar.
 tasks.register('prepareInstalledClient') {

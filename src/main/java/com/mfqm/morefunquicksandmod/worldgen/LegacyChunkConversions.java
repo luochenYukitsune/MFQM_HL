@@ -38,6 +38,10 @@ public final class LegacyChunkConversions {
         }
     }
     public static void convert(ServerLevel level, ChunkPos chunk) {
+        convertLegacyBlocks(level, chunk);
+        VanillaStructureStickyBoards.place(level, chunk);
+    }
+    private static void convertLegacyBlocks(ServerLevel level, ChunkPos chunk) {
         boolean temple = level.dimension().equals(Level.OVERWORLD) && ModConfig.SERVER.genTempleQuicksand.get();
         boolean bop = ModConfig.COMMON.biomesOPlenty.get() && net.neoforged.fml.ModList.get().isLoaded("biomesoplenty");
         boolean betweenlands = ModConfig.COMMON.betweenlands.get() && net.neoforged.fml.ModList.get().isLoaded("thebetweenlands");

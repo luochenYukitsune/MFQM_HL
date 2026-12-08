@@ -1,6 +1,8 @@
 package com.mfqm.morefunquicksandmod.entity;
 
+import com.mfqm.morefunquicksandmod.gameplay.GlueColors;
 import com.mfqm.morefunquicksandmod.gameplay.QuicksandPhysics;
+import com.mfqm.morefunquicksandmod.gameplay.SyncedAdhesiveConfig;
 import com.mfqm.morefunquicksandmod.ModConfig;
 import com.mfqm.morefunquicksandmod.registry.ModItems;
 import net.minecraft.core.BlockPos;
@@ -89,16 +91,21 @@ public final class ConnectorEntity extends Projectile {
         double stretch = distance-ropeLength();
         if (stretch > 0.1) {
             double resistance=target==null?resistance(player):resistance(target);
-            double force = Math.min(kind().equals("hook") ? 0.24 : 0.15, stretch * 0.08)/resistance;
-            Vec3 direction = position().subtract(hand).normalize();
-            if (target instanceof StuckBootsEntity boots) {
-                boots.pullWithRope(player, force);
-            } else if (target instanceof LivingEntity living && (player.onGround() || QuicksandPhysics.state(player).depth < 0.25)) {
-                Vec3 anchor = hand.add(0, 0.8, 0); QuicksandPhysics.rescue(living, anchor, force);
-                if (!player.onGround()) player.setDeltaMovement(player.getDeltaMovement().add(direction.scale(force*0.3)));
-            } else { QuicksandPhysics.rescue(player, position().add(0,0.5,0), force); }
-            player.hurtMarked = true;
-            strain += (float)Math.max(0, stretch - (kind().equals("hook") ? 6 : 3))*0.05F;
+            double hookResistance = hookResistanceFor(server, player, target);
+            if (hookResistance <= 0.0) {
+                strain += (float) Math.max(0.8, stretch * 0.5);
+            } else {
+                double force = (Math.min(kind().equals("hook") ? 0.24 : 0.15, stretch * 0.08)/resistance)/hookResistance;
+                Vec3 direction = position().subtract(hand).normalize();
+                if (target instanceof StuckBootsEntity boots) {
+                    boots.pullWithRope(player, force);
+                } else if (target instanceof LivingEntity living && (player.onGround() || QuicksandPhysics.state(player).depth < 0.25)) {
+                    Vec3 anchor = hand.add(0, 0.8, 0); QuicksandPhysics.rescue(living, anchor, force);
+                    if (!player.onGround()) player.setDeltaMovement(player.getDeltaMovement().add(direction.scale(force*0.3)));
+                } else { QuicksandPhysics.rescue(player, position().add(0,0.5,0), force); }
+                player.hurtMarked = true;
+                strain += (float)Math.max(0, stretch - (kind().equals("hook") ? 6 : 3))*0.05F*(float)Math.max(1.0, hookResistance);
+            }
             if (strain>2 && tickCount%16==0 && !player.hasInfiniteMaterials()) {
                 ItemStack tool=player.getMainHandItem().is(ModItems.byId(kind().equals("hook")?"grappling_hook":"rope"))?player.getMainHandItem():player.getOffhandItem();
                 if(tool.isDamageableItem()){
@@ -141,6 +148,35 @@ public final class ConnectorEntity extends Projectile {
     }
     private boolean clear(BlockPos pos){return level().getBlockState(pos).getCollisionShape(level(),pos).isEmpty();}
     private double resistance(Entity entity){var contact=QuicksandPhysics.state(entity);return 1+Math.max(0,contact.cachedLoad)*.35+Math.max(0,contact.depth)*.6;}
+    private double hookResistanceFor(ServerLevel server, ServerPlayer player, Entity target) {
+        if (target instanceof StuckBootsEntity boots) {
+            var pos = boots.anchor();
+            if (server.hasChunkAt(pos)) {
+                var block = server.getBlockState(pos);
+                if (com.mfqm.morefunquicksandmod.block.StickyBoardBlock.isCoated(block)) {
+                    return SyncedAdhesiveConfig.hookResistance("sticky_board");
+                }
+                if (GlueColors.isGlueId(QuicksandPhysics.id(block))) {
+                    return SyncedAdhesiveConfig.hookResistance("glue");
+                }
+            }
+            return 1.0;
+        }
+        Entity pulled = (target instanceof LivingEntity && (player.onGround() || QuicksandPhysics.state(player).depth < 0.25))
+                ? target
+                : player;
+        var contact = QuicksandPhysics.findContact(pulled, server);
+        String material = contact != null ? contact.material().id : "";
+        if (material.isEmpty()) {
+            var state = QuicksandPhysics.state(pulled);
+            if (!state.material.isEmpty()) material = state.material;
+            else if (!state.adhesiveMaterial.isEmpty()) material = state.adhesiveMaterial;
+            else if (!state.episodeMaterial.isEmpty() && (!state.anchors.isEmpty() || !state.boardReleased)) {
+                material = state.episodeMaterial;
+            }
+        }
+        return SyncedAdhesiveConfig.hookResistance(material);
+    }
     private void attach() {
         entityData.set(ATTACHED, true); setNoGravity(true); setDeltaMovement(Vec3.ZERO);
         if (getOwner() != null) entityData.set(LENGTH, (float)Math.min(maxLength(), position().distanceTo(getOwner().getEyePosition())));

@@ -6,6 +6,7 @@ import java.util.List;
 public final class AdhesiveRules {
     public static final int MAX_BONDS = 64;
     public static final double MAX_TOTAL_FORCE = .045;
+    public static final double HARD_MAX_TOTAL_FORCE = .25;
     private static final Profile GLUE = new Profile(2.5, .032, .2);
     private static final Profile BOARD = new Profile(1.1, .04, .12);
     private static final Profile TAR = new Profile(1.2, .028, .2);
@@ -56,8 +57,19 @@ public final class AdhesiveRules {
      * A configured ceiling may reduce the hard limit but cannot increase it. Evaluation never mutates bonds.
      */
     public static Result evaluate(List<Bond> bonds, double maxTotalForce) {
+        return evaluate(bonds, maxTotalForce, 1.0);
+    }
+
+    /**
+     * Evaluates active bonds with an optional viscosity multiplier that may raise the force ceiling
+     * up to {@link #HARD_MAX_TOTAL_FORCE} while preserving the unscaled safety ceiling at 1.0x.
+     */
+    public static Result evaluate(List<Bond> bonds, double maxTotalForce, double viscosityMultiplier) {
         if (!Double.isFinite(maxTotalForce) || maxTotalForce < 0) {
             throw new IllegalArgumentException("Force ceiling must be finite and nonnegative");
+        }
+        if (!Double.isFinite(viscosityMultiplier) || viscosityMultiplier < 0) {
+            throw new IllegalArgumentException("Viscosity multiplier must be finite and nonnegative");
         }
         if (bonds == null || bonds.isEmpty()) return new Result(Point.ZERO, 0, 0);
         int active = 0;
@@ -75,7 +87,8 @@ public final class AdhesiveRules {
                     Math.max(Math.abs(force.x()), Math.max(Math.abs(force.y()), Math.abs(force.z()))));
         }
         // Preserve the original pair's feel: density is visual, never an extra source of drag.
-        double ceiling = Math.min(MAX_TOTAL_FORCE, maxTotalForce);
+        double scale = Math.max(0.1, viscosityMultiplier);
+        double ceiling = Math.min(HARD_MAX_TOTAL_FORCE, Math.min(MAX_TOTAL_FORCE, maxTotalForce) * scale);
         return new Result(cappedSum(forces, active, largestComponent, ceiling,active>2?2./active:1), active, broken);
     }
 
