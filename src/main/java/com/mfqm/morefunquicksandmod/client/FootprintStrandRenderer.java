@@ -135,8 +135,6 @@ final class FootprintStrandRenderer {
         var renderType = RenderTypes.entityTranslucent(TranslucentGeometry.TEXTURE);
         VertexConsumer vertices = bufferSource.getBuffer(renderType);
 
-        pose.pushPose();
-        pose.translate(-camPos.x, -camPos.y, -camPos.z);
         PoseStack.Pose matrix = pose.last();
         boolean drewAny = false;
 
@@ -172,14 +170,17 @@ final class FootprintStrandRenderer {
             int strands = FootprintStrandStyle.strandCount(anchor.strength);
             int light = sampleLight(level, anchor.root, player);
             int baseColor = CoatingAppearance.tint((0xff << 24) | anchor.rgb, 0xffebebeb, opacity);
+            // Subtract camera position in double precision before emitting geometry and casting to float.
+            Vec3 cameraRoot = anchor.root.subtract(camPos);
+            Vec3 cameraEnd = end.subtract(camPos);
 
             for (int i = 0; i < strands; i++) {
                 long strandSeed = anchor.seed ^ (i * 0x9E3779B97F4A7C15L);
                 int widthSeed = (int) (strandSeed ^ (strandSeed >>> 32));
                 CoatingVoxels.Vec offset = FootprintStrandStyle.rootOffset(anchor.seed, i);
-                Vec3 rootPos = anchor.root.add(offset.x(), 0.0, offset.z());
+                Vec3 rootPos = cameraRoot.add(offset.x(), 0.0, offset.z());
                 Vec3 tipOffset = new Vec3(offset.x() * 0.35, 0.0, offset.z() * 0.35);
-                Vec3 tipPos = end.add(tipOffset.scale(remaining));
+                Vec3 tipPos = cameraEnd.add(tipOffset.scale(remaining));
                 double footWidth = FootprintStrandStyle.footWidth(length, anchor.strength, widthSeed, anchor.material)
                         * Math.max(0.08, remaining);
                 double rootWidth = FootprintStrandStyle.rootWidth(footWidth) * Math.max(0.12, remaining);
@@ -209,7 +210,6 @@ final class FootprintStrandRenderer {
             }
         }
 
-        pose.popPose();
         if (drewAny) {
             bufferSource.endBatch(renderType);
         }
