@@ -16,6 +16,7 @@ public final class AdhesiveRulesTest {
         invalidAndExtremeInputs();
         independentVerticalDistance();
         singleBondLifecycleEquivalence();
+        viscosityScaling();
         System.out.println("AdhesiveRules: " + checks + " behavioral checks passed");
     }
 
@@ -189,6 +190,35 @@ public final class AdhesiveRulesTest {
         var tiny = new AdhesiveRules.Profile(1, .03, 0);
         var tinyResult = AdhesiveRules.evaluate(List.of(bond(Double.MIN_VALUE, tiny)));
         check(tinyResult.activeBonds() == 1 && tinyResult.force().isFinite(), "subnormal separation remains finite");
+    }
+
+    private static void viscosityScaling() {
+        var profile = new AdhesiveRules.Profile(3, 1.0, 0);
+        var four = List.of(bond(2, profile), bond(2, profile), bond(2, profile), bond(2, profile));
+        close(AdhesiveRules.evaluate(four, AdhesiveRules.MAX_TOTAL_FORCE, 1.0).force().length(),
+                AdhesiveRules.evaluate(four).force().length(), "1x viscosity matches default evaluate");
+        close(AdhesiveRules.evaluate(four, AdhesiveRules.MAX_TOTAL_FORCE, 2.0).force().length(),
+                0.09, "2x viscosity doubles total force ceiling");
+        close(AdhesiveRules.evaluate(four, AdhesiveRules.MAX_TOTAL_FORCE, 5.0).force().length(),
+                0.225, "5x viscosity scales total force ceiling below hard limit");
+        close(AdhesiveRules.evaluate(four, AdhesiveRules.MAX_TOTAL_FORCE, 10.0).force().length(),
+                AdhesiveRules.HARD_MAX_TOTAL_FORCE, "10x viscosity hits 0.25 hard safety ceiling");
+        close(AdhesiveRules.evaluate(four, 10.0, 100.0).force().length(),
+                AdhesiveRules.HARD_MAX_TOTAL_FORCE, "extreme ceiling and viscosity cannot exceed 0.25");
+        close(AdhesiveRules.evaluate(four, AdhesiveRules.MAX_TOTAL_FORCE, 0.5).force().length(),
+                0.0225, "low viscosity scales ceiling down proportionally");
+        close(AdhesiveRules.evaluate(four, AdhesiveRules.MAX_TOTAL_FORCE, 0.0).force().length(),
+                0.0045, "sub-minimum viscosity clamps at 0.1x");
+        close(AdhesiveRules.evaluate(four, 0.0, 10.0).force().length(),
+                0.0, "zero configured ceiling disables force regardless of viscosity");
+        for (double bad : new double[]{Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY, -0.1}) {
+            try {
+                AdhesiveRules.evaluate(List.of(), AdhesiveRules.MAX_TOTAL_FORCE, bad);
+                throw new AssertionError("invalid viscosity was accepted: " + bad);
+            } catch (IllegalArgumentException expected) {
+                checks++;
+            }
+        }
     }
 
     private static AdhesiveRules.Profile profile(String id) {

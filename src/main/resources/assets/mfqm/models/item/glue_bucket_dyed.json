@@ -1,0 +1,7 @@
+{
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "mfqm:items/bucketofglue",
+    "layer1": "mfqm:items/glue_bucket_overlay"
+  }
+}

@@ -11,6 +11,7 @@ VARIANT_COUNTS = {"mud": 4, "tendrils": 4, "soft_snow": 2, "soft_gravel": 2,
                   "morass": 9, "brown_clay": 8, "wax_wood": 8, "honeycomb": 3,
                   "sinking_rug": 16, "blossom": 12, "blossom_slab": 6,
                   "moor_grass": 6, "meat_wall": 11}
+DYED_GLUE_COLORS = "orange magenta light_blue yellow lime pink gray light_gray cyan purple blue brown green red black".split()
 
 
 def registered_items():
@@ -29,7 +30,7 @@ def check(files):
     for item in items:
         if f"assets/mfqm/items/{item}.json" not in files:
             errors.append(f"missing client item definition: {item}")
-    for block in BLOCKS + ["glue", "sticky_board"]:
+    for block in BLOCKS + ["glue", "sticky_board"] + [f"{c}_glue" for c in DYED_GLUE_COLORS]:
         path = f"assets/mfqm/blockstates/{block}.json"
         if path not in files:
             errors.append(f"missing blockstate: {block}")
@@ -46,9 +47,9 @@ def check(files):
         errors.append("no placed world features")
     recipes = [p for p in files if p.startswith("data/mfqm/recipe/") and p.endswith(".json")]
     legacy_recipes = [p for p in recipes if Path(p).name.startswith("legacy_")]
-    expected_new = {"data/mfqm/recipe/glue_bucket.json", "data/mfqm/recipe/sticky_board.json"}
+    expected_new = {"data/mfqm/recipe/glue_bucket.json", "data/mfqm/recipe/sticky_board.json", "data/mfqm/recipe/dyed_glue_bucket.json"}
     if len(legacy_recipes) != 205 or set(recipes) - set(legacy_recipes) != expected_new:
-        errors.append(f"expected 205 legacy recipes plus glue_bucket/sticky_board, found {len(legacy_recipes)} legacy / {len(recipes)} total")
+        errors.append(f"expected 205 legacy recipes plus glue_bucket/sticky_board/dyed_glue_bucket, found {len(legacy_recipes)} legacy / {len(recipes)} total")
     templates = [p for p in files if p.startswith("data/mfqm/mfqm_compat_recipe/") and p.endswith(".json")]
     if len(templates) != 9:
         errors.append(f"expected nine optional compatibility templates, found {len(templates)}")

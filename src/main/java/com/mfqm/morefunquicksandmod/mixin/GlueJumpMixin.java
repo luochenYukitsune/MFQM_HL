@@ -8,6 +8,7 @@ import net.minecraft.world.phys.Vec3;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
@@ -17,6 +18,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  */
 @Mixin(LivingEntity.class)
 abstract class GlueJumpMixin {
+    @ModifyVariable(method="travel(Lnet/minecraft/world/phys/Vec3;)V",at=@At("HEAD"),argsOnly=true,remap=false)
+    private Vec3 mfqm$applyResidualDrag(Vec3 input) {
+        return QuicksandPhysics.applyResidualDragInput((LivingEntity)(Object)this,input);
+    }
+
     @Inject(method="travel(Lnet/minecraft/world/phys/Vec3;)V",at=@At("HEAD"),cancellable=true,remap=false)
     private void mfqm$travelInSinkingMedium(Vec3 input,CallbackInfo callback) {
         if(QuicksandPhysics.travel((LivingEntity)(Object)this,input))callback.cancel();

@@ -20,18 +20,23 @@ public final class AdhesiveTetherEntity extends Entity {
     private static final EntityDataAccessor<Float> STRENGTH = SynchedEntityData.defineId(AdhesiveTetherEntity.class, EntityDataSerializers.FLOAT);
     private static final EntityDataAccessor<Long> BREAK_TICK = SynchedEntityData.defineId(AdhesiveTetherEntity.class, EntityDataSerializers.LONG);
     private static final EntityDataAccessor<Boolean> CUFF = SynchedEntityData.defineId(AdhesiveTetherEntity.class, EntityDataSerializers.BOOLEAN);
+    private static final EntityDataAccessor<Integer> COLOR = SynchedEntityData.defineId(AdhesiveTetherEntity.class, EntityDataSerializers.INT);
     private long refreshed;
     private Vec3 breakAnkle,breakShin;
     public AdhesiveTetherEntity(EntityType<? extends AdhesiveTetherEntity> type, Level level) { super(type, level); setNoGravity(true); }
     public void configure(Entity target, Vec3 anchor, String material, int side, float strength) {
+        configure(target, anchor, material, side, strength, 0xf5f4ee);
+    }
+    public void configure(Entity target, Vec3 anchor, String material, int side, float strength, int color) {
         if(breaking())return;
         setPos(anchor); entityData.set(TARGET,target.getId()); entityData.set(MATERIAL,material);
-        entityData.set(SIDE,side); entityData.set(STRENGTH,strength); refreshed=level().getGameTime();
+        entityData.set(SIDE,side); entityData.set(STRENGTH,strength); entityData.set(COLOR,color&0xffffff); refreshed=level().getGameTime();
     }
     public Entity target() { return level().getEntity(entityData.get(TARGET)); }
     public String material() { return entityData.get(MATERIAL); }
     public int side() { return entityData.get(SIDE); }
     public float strength() { return entityData.get(STRENGTH); }
+    public int color() { return entityData.get(COLOR); }
     public void cuff(boolean value){entityData.set(CUFF,value);}
     public boolean cuff(){return entityData.get(CUFF);}
     /** Controller removes the physical anchor first; this keeps only a short cosmetic recoil. */
@@ -47,6 +52,7 @@ public final class AdhesiveTetherEntity extends Entity {
         builder.define(TARGET,-1); builder.define(SIDE,0); builder.define(MATERIAL,""); builder.define(STRENGTH,1F);
         builder.define(BREAK_TICK,Long.MIN_VALUE);
         builder.define(CUFF,false);
+        builder.define(COLOR,0xf5f4ee);
     }
     @Override public void tick() {
         super.tick();

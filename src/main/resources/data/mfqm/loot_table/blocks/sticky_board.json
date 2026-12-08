@@ -12,7 +12,8 @@
               "function": "minecraft:copy_state",
               "block": "mfqm:sticky_board",
               "properties": [
-                "charge"
+                "charge",
+                "color"
               ]
             }
           ]

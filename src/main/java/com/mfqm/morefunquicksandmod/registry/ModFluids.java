@@ -1,6 +1,7 @@
 package com.mfqm.morefunquicksandmod.registry;
 
 import com.mfqm.morefunquicksandmod.MFQM;
+import com.mfqm.morefunquicksandmod.gameplay.GlueColors;
 import net.minecraft.world.level.material.Fluid;
 import net.neoforged.neoforge.fluids.FluidType;
 import net.neoforged.neoforge.registries.DeferredRegister;
@@ -38,7 +39,9 @@ public final class ModFluids {
         add("slurry", "slurry_bucket", 2000, 8500, 308, 30);
         add("honey", "honey_bucket", 3500, 9000, 303, 35);
         add("liquid_chocolate", "chocolate_bucket", 3500, 9000, 313, 35);
-        add("glue", "glue_bucket", 4000, 18000, 293, 45);
+        for (String id : GlueColors.allFluidIds()) {
+            add(id, "glue_bucket", 4000, 18000, 293, 45);
+        }
     }
 
     private static void add(String id, String bucket, int density, int viscosity, int temperature, int tickRate) {

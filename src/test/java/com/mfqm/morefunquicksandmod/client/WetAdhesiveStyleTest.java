@@ -14,6 +14,11 @@ public final class WetAdhesiveStyleTest {
         check(WetAdhesiveStyle.width(.4,1,"glue")==3*WetAdhesiveStyle.width(.4,1,"tar"),"glue pulling strips are thicker without extra branches");
         check(WetAdhesiveStyle.width(.4,1,"sticky_board")==WetAdhesiveStyle.width(.4,1,"glue"),"glue-coated boards use the same thicker glue strand");
         check(WetAdhesiveStyle.taper(.5)<WetAdhesiveStyle.taper(0),"strand middle narrows between attached ends");
+        check(WetAdhesiveStyle.taper(1)<WetAdhesiveStyle.taper(.5),"strand tapers from wide root toward upper foot attachment");
+        check(Math.abs(WetAdhesiveStyle.rootWidth(.036,.4)-.072)<1e-12,"root width expands up to 2x foot width when horizontal space allows");
+        check(Math.abs(WetAdhesiveStyle.rootWidth(.036,.066)-.066)<1e-12,"root width respects tighter horizontal limit above foot width");
+        check(Math.abs(WetAdhesiveStyle.rootWidth(.036,.01)-.036)<1e-12,"root width never shrinks below foot width");
+        check(WetAdhesiveStyle.rootWidth(0,.1)==0 && WetAdhesiveStyle.rootWidth(.03,Double.NaN)==0,"invalid rootWidth inputs return zero");
         check(WetAdhesiveStyle.sag(.8)<WetAdhesiveStyle.sag(.1),"tense strands sag less than relaxed strands");
         check(WetAdhesiveStyle.contraction(0)==1 && WetAdhesiveStyle.contraction(.5)==.25 && WetAdhesiveStyle.contraction(1)==0,"breaking retracts the entire continuous strand including its raised ankle endpoint");
         var skinFrame=new WetAdhesiveStyle.Frame(new Vec(0,0,0),new Vec(0,1,0),new Vec(1,0,0),new Vec(0,0,1),.125,.125);
@@ -133,6 +138,95 @@ public final class WetAdhesiveStyleTest {
             int segments=i%2==0?3:6;
             check(WetAdhesiveStyle.attachedTube(root,hit,skinFrame,segments,width,width,seed)
                     .equals(referenceAttached(root,hit,skinFrame,segments,width,width,seed)),"shared clipped ring vertices preserve every face, normal, color and winding "+i);
+        }
+        var boardLeg=new WetAdhesiveStyle.Frame(new Vec(.5,.18,.5),new Vec(0,1,0),new Vec(1,0,0),new Vec(0,0,1),.125,.125);
+        for(double footWidth:new double[]{.030,.036,.048})for(var desired:List.of(new Vec(.01,.9,.01),new Vec(.5,.9,.5),new Vec(.99,.9,.99)))for(int i=0;i<8;i++) {
+            long seed=CompactStrandStyle.seed(17,i);
+            var root=WetAdhesiveStyle.submergedRoot(desired,.0625,footWidth,17,i,8);
+            var p=root.point();
+            double horizontalLimit=Math.min(Math.min(p.x(),1-p.x()),Math.min(p.z(),1-p.z()))-.006;
+            double startRadius=WetAdhesiveStyle.rootWidth(footWidth,horizontalLimit);
+            check(startRadius>=footWidth*1.8 && startRadius<=footWidth*2.2,"sticky board root width reaches ~2x foot width even near corners");
+            var end=new Vec(.5,.24,.5);
+            var mesh=WetAdhesiveStyle.tube(p,end,6,startRadius,footWidth,seed,root.radius());
+            closed(mesh,"clamped sticky-board strand remains a closed mesh");
+            for(var q:mesh) {
+                check(Math.abs(q.normal().length()-1)<1e-6,"clamped sticky-board strand keeps unit normals");
+                check(q.b().subtract(q.a()).cross(q.c().subtract(q.a())).dot(q.normal())>0,"clamped sticky-board strand faces point outwards");
+            }
+            double maxRootHoriz=0,maxRootVert=0,maxFootHoriz=0;
+            for(int qIdx=mesh.size()-12;qIdx<mesh.size();qIdx+=2) {
+                var q=mesh.get(qIdx);
+                for(var v:List.of(q.a(),q.b(),q.c(),q.d())) {
+                    check(v.x()>0 && v.x()<1 && v.z()>0 && v.z()<1,"sticky-board root vertices stay inside horizontal (0,1)");
+                    check(v.y()>0 && v.y()<.0625,"sticky-board root vertices stay inside vertical (0,0.0625)");
+                    maxRootHoriz=Math.max(maxRootHoriz,Math.hypot(v.x()-p.x(),v.z()-p.z()));
+                    maxRootVert=Math.max(maxRootVert,Math.abs(v.y()-p.y()));
+                }
+            }
+            for(int qIdx=mesh.size()-11;qIdx<mesh.size();qIdx+=2) {
+                var q=mesh.get(qIdx);
+                for(var v:List.of(q.a(),q.b(),q.c(),q.d()))
+                    maxFootHoriz=Math.max(maxFootHoriz,Math.hypot(v.x()-end.x(),v.z()-end.z()));
+            }
+            double widthRatio=maxRootHoriz/maxFootHoriz;
+            check(widthRatio>=1.8 && widthRatio<=2.2,"sticky-board root horizontal width is 1.8x~2.2x foot width: "+widthRatio);
+            check(maxRootVert<=root.radius()+1e-9,"sticky-board root vertical thickness respects rootVerticalLimit");
+            var legEnd=WetAdhesiveStyle.endpoint(boardLeg,.0625,seed,p);
+            var hit=new SkinSurfaceContact.Hit(legEnd,new Vec(legEnd.x()-.5,0,legEnd.z()-.5).unit());
+            for(int segments:new int[]{3,6}) {
+                var unclipped=WetAdhesiveStyle.tube(p,legEnd,segments,startRadius,footWidth,seed,root.radius());
+                var attached=WetAdhesiveStyle.attachedTube(p,hit,boardLeg,segments,startRadius,footWidth,seed,root.radius());
+                check(!attached.isEmpty(),"attached sticky-board strand generates geometry");
+                for(int qIdx=unclipped.size()-12;qIdx<unclipped.size();qIdx+=2) {
+                    var rootCap=unclipped.get(qIdx);
+                    check(attached.contains(rootCap),"attached strand preserves exact submerged root cap");
+                    for(var v:List.of(rootCap.a(),rootCap.b(),rootCap.c(),rootCap.d())) {
+                        check(v.x()>0 && v.x()<1 && v.z()>0 && v.z()<1,"attached root stays inside horizontal (0,1)");
+                        check(v.y()>0 && v.y()<.0625,"attached root stays inside vertical (0,0.0625)");
+                    }
+                }
+                for(var q:attached) {
+                    check(Math.abs(q.normal().length()-1)<1e-6,"attached sticky-board strand keeps unit normals");
+                    check(q.b().subtract(q.a()).cross(q.c().subtract(q.a())).dot(q.normal())>0,"attached sticky-board faces point outwards");
+                    for(var v:List.of(q.a(),q.b(),q.c(),q.d())) {
+                        if(v.subtract(p).length()>startRadius*1.00001 && v.subtract(boardLeg.center()).dot(boardLeg.up())>=-.035) {
+                            check(v.subtract(hit.point()).dot(hit.normal())>=-1e-7,"attached sticky-board body stays outside skin face");
+                        }
+                    }
+                }
+            }
+        }
+        boolean rejectedInvalid=false;
+        try{WetAdhesiveStyle.tube(new Vec(0,0,0),new Vec(.3,.1,0),6,.04,.02,17,0);}
+        catch(IllegalArgumentException expected){rejectedInvalid=true;}
+        check(rejectedInvalid,"non-positive rootVerticalLimit is rejected");
+        var blendTube=WetAdhesiveStyle.tube(new Vec(.2,.046,.5),new Vec(.6,.046,.5),6,.08,.04,17,.0125);
+        closed(blendTube,"smoothly blended strand remains closed");
+        double startVertMax=blendTube.subList(0,6).stream().mapToDouble(q->Math.abs(q.a().y()-.046)).max().orElseThrow();
+        double endVertMax=blendTube.subList(30,36).stream().mapToDouble(q->Math.abs(q.b().y()-.046)).max().orElseThrow();
+        check(startVertMax<=.0125+1e-9,"root ring vertical half-thickness is clamped to rootVerticalLimit");
+        check(endVertMax>=.04*WetAdhesiveStyle.taper(1)*.23*Math.sin(Math.PI/3)-1e-9,"upper strand recovers normal ribbon flatness");
+        var thinRoot=WetAdhesiveStyle.submergedRoot(new Vec(.01,.9,.01),.15,.012,17,3,8);
+        double thinHorizLimit=Math.min(Math.min(thinRoot.point().x(),1-thinRoot.point().x()),Math.min(thinRoot.point().z(),1-thinRoot.point().z()))-.006;
+        double thinStart=WetAdhesiveStyle.rootWidth(.012,thinHorizLimit);
+        check(thinStart/.012>=1.8 && thinStart/.012<=2.2,"non-glue viscous strands also widen ~2x at the root");
+        closed(WetAdhesiveStyle.tube(thinRoot.point(),new Vec(.4,.3,.4),6,thinStart,.012,17,thinRoot.radius()),"widened viscous strand remains closed");
+        for(int i=0;i<128;i++) {
+            long seed=CompactStrandStyle.seed(51,i);
+            var start=new Vec(.3,.04,.4);
+            var end=WetAdhesiveStyle.endpoint(skinFrame,.4,seed,start);
+            var hit=new SkinSurfaceContact.Hit(end,new Vec(end.x(),0,end.z()).unit());
+            var direct=WetAdhesiveStyle.tube(start,end,3,.03,.015,seed,.02);
+            var streamed=new java.util.ArrayList<CoatingVoxels.Quad>();
+            WetAdhesiveStyle.emitTube(start,end,3,.03,.015,seed,.02,(ax,ay,az,bx,by,bz,cx,cy,cz,dx,dy,dz,nx,ny,nz,color)->
+                    streamed.add(new CoatingVoxels.Quad(new Vec(ax,ay,az),new Vec(bx,by,bz),new Vec(cx,cy,cz),new Vec(dx,dy,dz),new Vec(nx,ny,nz),color)));
+            check(direct.equals(streamed),"emitTube matches tube face-for-face "+i);
+            var directAttached=WetAdhesiveStyle.attachedTube(start,hit,skinFrame,3,.03,.015,seed,.02);
+            var streamedAttached=new java.util.ArrayList<CoatingVoxels.Quad>();
+            WetAdhesiveStyle.emitAttachedTube(start,hit,skinFrame,3,.03,.015,seed,.02,(ax,ay,az,bx,by,bz,cx,cy,cz,dx,dy,dz,nx,ny,nz,color)->
+                    streamedAttached.add(new CoatingVoxels.Quad(new Vec(ax,ay,az),new Vec(bx,by,bz),new Vec(cx,cy,cz),new Vec(dx,dy,dz),new Vec(nx,ny,nz),color)));
+            check(directAttached.equals(streamedAttached),"emitAttachedTube matches attachedTube face-for-face "+i);
         }
         System.out.println("WetAdhesiveStyle: "+checks+" behavioral checks passed");
     }

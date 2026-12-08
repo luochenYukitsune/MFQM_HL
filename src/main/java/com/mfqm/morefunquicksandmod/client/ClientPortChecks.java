@@ -67,7 +67,7 @@ public final class ClientPortChecks {
             }
             CreativeModeTabs.tryRebuildTabContents(game.level.enabledFeatures(), true, game.level.registryAccess());
             int visible = ModCreativeTabs.MFQM_TAB.get().getDisplayItems().size();
-            long expected = ModItems.entries().keySet().stream().filter(ModItems::isCreativeVisible).count()+1; // Full-glue board component variant.
+            long expected = ModItems.entries().keySet().stream().filter(ModItems::isCreativeVisible).count() + 31; // 1 white + 15 dyed coated boards + 15 dyed glue buckets.
             require(visible == expected && visible > 140, "creative category count " + visible + " expected " + expected);
             var displayed=new java.util.ArrayList<>(ModCreativeTabs.MFQM_TAB.get().getDisplayItems());
             int coated=-1,empty=-1;
@@ -111,7 +111,8 @@ public final class ClientPortChecks {
             StruggleVisualChecks.run(game);
             verifyInput(game);
             ChineseLanguageChecks.run(game);
-            MFQM.LOGGER.info("MFQM_CLIENT_CHECKS_COMPLETE items={} visible={} blocks=51 fluids=14 entities=18", ModItems.entries().size(), visible);
+            MFQM.LOGGER.info("MFQM_CLIENT_CHECKS_COMPLETE items={} visible={} blocks={} fluids={} entities=18",
+                    ModItems.entries().size(), visible, ModBlocks.entries().size(), ModFluids.entries().size());
         } catch (Throwable failure) { MFQM.LOGGER.error("MFQM_CLIENT_CHECKS_FAILED", failure); }
         if (Boolean.getBoolean("mfqm.shaderChecks")) { ShaderClientChecks.start(game); return; }
         if (Boolean.getBoolean("mfqm.adhesiveVisualChecks")) { AdhesiveVisualClientChecks.start(game); return; }

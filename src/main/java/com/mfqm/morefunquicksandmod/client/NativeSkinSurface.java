@@ -10,6 +10,7 @@ import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.resources.Identifier;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.WeakHashMap;
@@ -27,12 +28,13 @@ final class NativeSkinSurface {
     record Surface(List<Face> faces,boolean flat){}
     private record FlatSnapshot(List<ModelPart.Cube> cubes,List<Face> raw,List<Face> pixels){}
     private static final WeakHashMap<ModelPart,LinkedHashMap<Identifier,FlatSnapshot>> FLAT=new WeakHashMap<>();
+    private static final WeakHashMap<Object,IdentityHashMap<Object,List<Face>>> MESH_CACHE=new WeakHashMap<>();
     private static final WeakHashMap<Object,Boolean> FAILED_MESHES=new WeakHashMap<>();
     private static Method getMesh,getOffset,visible,render,applyOffset;
     private static boolean apiUnavailable;
     private static long voxelSnapshots;
     static long voxelSnapshots(){return voxelSnapshots;}
-    static void clear(){SKINS.clear();FLAT.clear();FAILED_MESHES.clear();apiUnavailable=false;}
+    static void clear(){SKINS.clear();FLAT.clear();MESH_CACHE.clear();FAILED_MESHES.clear();apiUnavailable=false;}
     static List<Face> capture(ModelPart part,Identifier skin) {
         return capture(part,skin,false,"",false);
     }
@@ -62,9 +64,16 @@ final class NativeSkinSurface {
             if(FAILED_MESHES.containsKey(mesh) || offset==null || !(boolean)visible.invoke(mesh))return empty;
             if(firstPerson && name.endsWith("arm"))offset=Class.forName("dev.tr7zw.skinlayers.api.OffsetProvider")
                     .getField("FIRSTPERSON_"+(name.startsWith("right")?"RIGHT":"LEFT")+"_ARM"+(slim?"_SLIM":"")).get(null);
+            var perMesh=MESH_CACHE.get(mesh);
+            if(perMesh!=null) {
+                var cached=perMesh.get(offset);
+                if(cached!=null)return new Surface(cached,false);
+            }
             var buffer=new Capture();var pose=new PoseStack();applyOffset.invoke(offset,pose,mesh);
             render.invoke(mesh,part,pose,buffer,0,0,0xffffffff);voxelSnapshots++;
-            return new Surface(buffer.finish(),false);
+            var faces=buffer.finish();
+            MESH_CACHE.computeIfAbsent(mesh,k->new IdentityHashMap<>(2)).put(offset,faces);
+            return new Surface(faces,false);
         }catch(ReflectiveOperationException | RuntimeException | LinkageError error) {
             FAILED_MESHES.put(mesh,Boolean.TRUE);MFQM.LOGGER.warn("Unable to snapshot one skin mesh; retaining its base skin film until reload",error);
             return empty;

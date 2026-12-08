@@ -1,5 +1,6 @@
 package com.mfqm.morefunquicksandmod.fluid;
 
+import com.mfqm.morefunquicksandmod.gameplay.GlueColors;
 import com.mfqm.morefunquicksandmod.gameplay.MediumReactions;
 import com.mfqm.morefunquicksandmod.registry.ModItems;
 import net.minecraft.core.BlockPos;
@@ -58,6 +59,10 @@ public final class SinkingLiquidBlock extends LiquidBlock {
     }
     @Override public ItemStack pickupBlock(net.minecraft.world.entity.LivingEntity picker, net.minecraft.world.level.LevelAccessor level, BlockPos pos, BlockState state) {
         if (fluid.getBucket() == Items.AIR) return ItemStack.EMPTY;
-        return super.pickupBlock(picker, level, pos, state);
+        ItemStack result = super.pickupBlock(picker, level, pos, state);
+        if (!result.isEmpty() && GlueColors.isGlueId(legacyId)) {
+            return GlueColors.coloredBucket(GlueColors.colorOfBlockId(legacyId));
+        }
+        return result;
     }
 }

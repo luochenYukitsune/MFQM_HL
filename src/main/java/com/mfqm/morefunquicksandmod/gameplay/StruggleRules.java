@@ -54,11 +54,18 @@ public final class StruggleRules {
     public record BootDecision(State state, boolean lost) {}
 
     public static Result step(State state, long tick, Medium medium, Input input, int foodLevel) {
+        return step(state, tick, medium, input, foodLevel, 1.0);
+    }
+
+    public static Result step(State state, long tick, Medium medium, Input input, int foodLevel, double viscosity) {
         Objects.requireNonNull(state);
         Objects.requireNonNull(medium);
         Objects.requireNonNull(input);
         if (tick < 0 || foodLevel < 0 || foodLevel > 20) {
             throw new IllegalArgumentException("Expected nonnegative tick and food level 0..20");
+        }
+        if (!Double.isFinite(viscosity) || viscosity < 0) {
+            throw new IllegalArgumentException("Expected nonnegative finite viscosity");
         }
         // Duplicate or reordered delivery has no effect, including no fabricated key release.
         if (tick <= state.lastProcessedTick()) return new Result(state, false, false, 0, 0, 0);
@@ -68,7 +75,8 @@ public final class StruggleRules {
         boolean press = input.keyDown() && !state.keyDown() && ready;
         boolean jump = input.jumping() && !state.jumpDown() && ready && !press;
         double efficiency = foodLevel < 6 ? .6 : 1;
-        double effortDelta = ((press ? 1 : 0) + (jump ? .25 : 0) + (input.moving() ? .008 : 0)) * efficiency;
+        double viscosityScale = 1.0 / Math.max(0.1, viscosity);
+        double effortDelta = ((press ? 1 : 0) + (jump ? .25 : 0) + (input.moving() ? .008 : 0)) * efficiency * viscosityScale;
         double effort = Math.min(BOARD_RELEASE_EFFORT, state.effort() + effortDelta);
         boolean sinkStarted = state.glueSinkStarted() || medium == Medium.GLUE && effort >= GLUE_SINK_START_EFFORT;
         boolean active = input.moving() || press || jump;

@@ -1,3 +1,24 @@
 {
-  "model": { "type": "minecraft:model", "model": "mfqm:item/glue_bucket" }
+  "model": {
+    "type": "minecraft:condition",
+    "property": "minecraft:has_component",
+    "component": "minecraft:base_color",
+    "on_false": {
+      "type": "minecraft:model",
+      "model": "mfqm:item/glue_bucket"
+    },
+    "on_true": {
+      "type": "minecraft:model",
+      "model": "mfqm:item/glue_bucket_dyed",
+      "tints": [
+        {
+          "type": "minecraft:constant",
+          "value": -1
+        },
+        {
+          "type": "mfqm:glue_bucket_color"
+        }
+      ]
+    }
+  }
 }

@@ -44,11 +44,14 @@ import java.util.function.Consumer;
 
 /** Owns private baked models. Sampling never changes the renderer model queued for deferred drawing. */
 public final class AdhesiveFeetSampler {
-    public record Foot(Vec3 ankle,Vec3 shin,WetAdhesiveStyle.Frame surface,java.util.List<CoatingVoxels.Quad> skin,Vec3 skinOffset) {
+    public record Foot(Vec3 ankle,Vec3 shin,WetAdhesiveStyle.Frame surface,java.util.List<CoatingVoxels.Quad> skin,Vec3 skinOffset,SkinSurfaceContact.Index skinIndex) {
         public Foot { skin=java.util.List.copyOf(skin); }
-        public Foot(Vec3 ankle,Vec3 shin,WetAdhesiveStyle.Frame surface){this(ankle,shin,surface,java.util.List.of(),Vec3.ZERO);}
+        public Foot(Vec3 ankle,Vec3 shin,WetAdhesiveStyle.Frame surface,java.util.List<CoatingVoxels.Quad> skin,Vec3 skinOffset) {
+            this(ankle,shin,surface,skin,skinOffset,skin.isEmpty()?null:SkinSurfaceContact.index(skin));
+        }
+        public Foot(Vec3 ankle,Vec3 shin,WetAdhesiveStyle.Frame surface){this(ankle,shin,surface,java.util.List.of(),Vec3.ZERO,null);}
         public Foot(Vec3 ankle,Vec3 shin){this(ankle,shin,new WetAdhesiveStyle.Frame(vector(ankle),vector(shin.subtract(ankle).normalize()),new CoatingVoxels.Vec(1,0,0),new CoatingVoxels.Vec(0,0,1),.08,.08,shin.distanceTo(ankle)));}
-        public Foot translated(Vec3 offset){return new Foot(ankle.add(offset),shin.add(offset),new WetAdhesiveStyle.Frame(surface.center().add(vector(offset)),surface.up(),surface.right(),surface.front(),surface.halfWidth(),surface.halfDepth(),surface.calfHeight()),skin,skinOffset.add(offset));}
+        public Foot translated(Vec3 offset){return new Foot(ankle.add(offset),shin.add(offset),new WetAdhesiveStyle.Frame(surface.center().add(vector(offset)),surface.up(),surface.right(),surface.front(),surface.halfWidth(),surface.halfDepth(),surface.calfHeight()),skin,skinOffset.add(offset),skinIndex);}
     }
     private record Bounds(double minX,double maxX,double minZ,double maxZ){}
     private static final Map<ModelPart,Bounds> BOUNDS=new java.util.WeakHashMap<>();
@@ -122,9 +125,20 @@ public final class AdhesiveFeetSampler {
                 transformed(pose,NativeSkinSurface.base(part)),Vec3.ZERO);
     }
     private static java.util.List<CoatingVoxels.Quad> transformed(PoseStack pose,java.util.List<NativeSkinSurface.Face> faces) {
-        return faces.stream().map(face->{var q=face.quad();var n=pose.last().normal().transform(new Vector3f((float)q.normal().x(),(float)q.normal().y(),(float)q.normal().z())).normalize();
-            return new CoatingVoxels.Quad(vector(position(pose,q.a().x(),q.a().y(),q.a().z())),vector(position(pose,q.b().x(),q.b().y(),q.b().z())),
-                    vector(position(pose,q.c().x(),q.c().y(),q.c().z())),vector(position(pose,q.d().x(),q.d().y(),q.d().z())),new CoatingVoxels.Vec(n.x,n.y,n.z),q.color());}).toList();
+        if(faces.isEmpty())return java.util.List.of();
+        var list=new java.util.ArrayList<CoatingVoxels.Quad>(faces.size());
+        var last=pose.last();var mat=last.pose();var normMat=last.normal();
+        var v=new Vector3f();var n=new Vector3f();
+        for(int i=0;i<faces.size();i++) {
+            var q=faces.get(i).quad();
+            normMat.transform(n.set((float)q.normal().x(),(float)q.normal().y(),(float)q.normal().z())).normalize();
+            mat.transformPosition(v.set((float)q.a().x(),(float)q.a().y(),(float)q.a().z()));var pa=new CoatingVoxels.Vec(v.x,v.y,v.z);
+            mat.transformPosition(v.set((float)q.b().x(),(float)q.b().y(),(float)q.b().z()));var pb=new CoatingVoxels.Vec(v.x,v.y,v.z);
+            mat.transformPosition(v.set((float)q.c().x(),(float)q.c().y(),(float)q.c().z()));var pc=new CoatingVoxels.Vec(v.x,v.y,v.z);
+            mat.transformPosition(v.set((float)q.d().x(),(float)q.d().y(),(float)q.d().z()));var pd=new CoatingVoxels.Vec(v.x,v.y,v.z);
+            list.add(new CoatingVoxels.Quad(pa,pb,pc,pd,new CoatingVoxels.Vec(n.x,n.y,n.z),q.color()));
+        }
+        return list;
     }
     private interface AnimalSampler {
         LivingEntityRenderState state(LivingEntity target,float partialTick);

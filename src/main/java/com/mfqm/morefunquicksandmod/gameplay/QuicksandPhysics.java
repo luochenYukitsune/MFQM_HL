@@ -253,6 +253,8 @@ public final class QuicksandPhysics {
         if(entity instanceof LivingEntity living)prepare(living,level);
         boolean previousEye = state.eyesCovered;
         String previousMaterial = state.material;
+        int previousSole = state.soleResidueTicks;
+        int previousColor = state.glueColor;
         var contact = findContact(entity, level);
         if (entity instanceof LivingEntity living && AdhesionController.exempt(living)) contact = null;
         state.material = contact == null ? "" : contact.material.id;
@@ -277,9 +279,17 @@ public final class QuicksandPhysics {
             environmentalContact(living, level);
             if (contact != null && !immune) {
                 updateCoating(living, contact, state);
+                if (ResidualDragRules.isStickyCoating(contact.material.id)) {
+                    state.soleResidueTicks = ResidualDragRules.MAX_SOLE_RESIDUE_TICKS;
+                }
+                if (contact.material == SinkingMaterial.GLUE) {
+                    state.glueColor = GlueColors.colorOfBlockId(id(contact.block)).getId();
+                }
                 contactDamage(living, contact, state, level);
                 terrainContact(living, contact, state, level);
                 visualEntities(living, contact, state, level);
+            } else if (state.material.equals("sticky_board")) {
+                state.soleResidueTicks = ResidualDragRules.MAX_SOLE_RESIDUE_TICKS;
             }
             washCoating(living, contact, state, time);
             AdhesionController.finish(living,level);
@@ -291,17 +301,25 @@ public final class QuicksandPhysics {
                 if (state.contactTicks > 200) entity.discard();
         }
         state.previousYaw = entity.getYRot();
+        state.previousX = entity.getX();
         state.previousY = entity.getY();
-        if (entity instanceof LivingEntity && (time % 5 == 0 || previousEye != state.eyesCovered || !previousMaterial.equals(state.material))) {
+        state.previousZ = entity.getZ();
+        if (entity instanceof LivingEntity && (time % 5 == 0 || previousEye != state.eyesCovered
+                || !previousMaterial.equals(state.material)
+                || (previousSole == 0) != (state.soleResidueTicks == 0)
+                || previousColor != state.glueColor)) {
             entity.syncData(ModAttachmentTypes.SINKING_STATE.get());
         }
     }
 
     public record Contact(SinkingMaterial material, BlockPos pos, BlockState block, double surface, double depth, boolean eyesCovered, boolean airImmersion) {}
+    private static SinkingMaterial materialOf(String id) {
+        return GlueColors.isGlueId(id) ? SinkingMaterial.GLUE : SinkingMaterial.byId(id);
+    }
     public static Contact findContact(Entity entity, net.minecraft.world.level.Level level) {
         AABB box = entity.getBoundingBox().deflate(.001);
         var eyeState = immersedEyeBlock(entity);
-        var eyeMaterial = SinkingMaterial.byId(id(eyeState));
+        var eyeMaterial = materialOf(id(eyeState));
         boolean eyeCovered = eyeMaterial != null;
         Contact best = null;
         int count = 0;
@@ -311,7 +329,7 @@ public final class QuicksandPhysics {
             if (!level.hasChunkAt(cursor)) continue;
             var block = level.getBlockState(cursor);
             String id = id(block);
-            var material = SinkingMaterial.byId(id);
+            var material = materialOf(id);
             if (material == null) continue;
             double bottom = cursor.getY() + solidBottom(block);
             double localSurface = surface(level, cursor, block);
@@ -324,7 +342,7 @@ public final class QuicksandPhysics {
                 var next = top.above();
                 if (!level.hasChunkAt(next)) break;
                 var nextState = level.getBlockState(next);
-                if (SinkingMaterial.byId(id(nextState)) != material
+                if (materialOf(id(nextState)) != material
                         || next.getY() + solidBottom(nextState) > topSurface + .015) break;
                 top = next;
                 topState = nextState;
@@ -357,7 +375,7 @@ public final class QuicksandPhysics {
         for (int up = 0; up <= 1; up++) {
             BlockPos at = eyes.above(up);
             var block = entity.level().getBlockState(at);
-            if (SinkingMaterial.byId(id(block)) != null && entity.getEyeY() >= at.getY() + solidBottom(block)
+            if (materialOf(id(block)) != null && entity.getEyeY() >= at.getY() + solidBottom(block)
                     && entity.getEyeY() < surface(entity.level(), at, block) - .015) return block;
         }
         return net.minecraft.world.level.block.Blocks.AIR.defaultBlockState();
@@ -395,21 +413,59 @@ public final class QuicksandPhysics {
         return new Motion(result,sink,boots);
     }
 
+    /** Applies footwear residual sticky drag to horizontal input during ordinary ground travel. */
+    public static Vec3 applyResidualDragInput(LivingEntity living, Vec3 input) {
+        if (input == null || !living.isAlive() || living.isPassenger() || !living.canSimulateMovement()
+                || AdhesionController.exempt(living)) {
+            return input;
+        }
+        if (!living.onGround() || living.isInWaterOrRain() || living.isInLava()
+                || living.onClimbable() || living.isFallFlying() || living.isSwimming()) {
+            return input;
+        }
+        var contact = findContact(living, living.level());
+        var state = state(living);
+        var board = contact == null ? AdhesionController.boardUnder(living, living.level()) : null;
+        if (!activeBinding(living, state, contact, board).isEmpty() || contact != null && !materialImmune(living, contact.material)) {
+            return input;
+        }
+        if (state.soleResidueTicks <= 0) {
+            return input;
+        }
+        boolean client = living.level().isClientSide();
+        if (!SyncedAdhesiveConfig.residualStickyDrag(client)) {
+            return input;
+        }
+        double drag = ResidualDragRules.dragFactor(state.coatingType, state.soleResidueTicks,
+                SyncedAdhesiveConfig.residualDragMultiplier(client));
+        if (drag <= 0.0) {
+            return input;
+        }
+        double scale = 1.0 - drag;
+        return new Vec3(input.x * scale, input.y, input.z * scale);
+    }
+
+    private static String activeBinding(LivingEntity living, SinkingState state, Contact contact, BlockPos board) {
+        boolean client = living.level().isClientSide();
+        boolean releasedBoard = board != null && state.boardReleased && board.equals(state.episodeBoard)
+                && AdhesionController.charge(living.level().getBlockState(board)) <= state.previousBoardCharge;
+        String binding = contact != null && AdhesionController.profile(contact.material.id, client) != null ? contact.material.id :
+                board != null && !releasedBoard ? "sticky_board" : state.adhesiveConnections > 0 ? state.adhesiveMaterial : "";
+        if (ModConfig.SERVER_SPEC.isLoaded() && !ModConfig.SERVER.adhesiveBonds.get()) binding = "";
+        if (binding.equals("tar") && ModConfig.SERVER_SPEC.isLoaded() && !ModConfig.SERVER.tarTreads.get()) binding = "";
+        if (binding.equals("sticky_board") && board == null && (state.episodeBoard == null
+                || !living.level().hasChunkAt(state.episodeBoard)
+                || !com.mfqm.morefunquicksandmod.block.StickyBoardBlock.isCoated(living.level().getBlockState(state.episodeBoard)))) binding = "";
+        return binding;
+    }
+
     /** Called at LivingEntity.travel HEAD on both sides, before any water/lava displacement. */
     public static boolean travel(LivingEntity living,Vec3 input) {
         if(!living.isAlive() || living.isPassenger() || !living.canSimulateMovement() || AdhesionController.exempt(living))return false;
         var contact=findContact(living,living.level());
         var state=state(living);
         var board=contact==null?AdhesionController.boardUnder(living,living.level()):null;
-        boolean releasedBoard=board!=null && state.boardReleased && board.equals(state.episodeBoard)
-                && AdhesionController.charge(living.level().getBlockState(board))<=state.previousBoardCharge;
-        String binding=contact!=null && AdhesionController.profile(contact.material.id)!=null?contact.material.id:
-                board!=null && !releasedBoard?"sticky_board":state.adhesiveConnections>0?state.adhesiveMaterial:"";
-        if(!ModConfig.SERVER.adhesiveBonds.get())binding="";
-        if(binding.equals("tar") && !ModConfig.SERVER.tarTreads.get())binding="";
-        if(binding.equals("sticky_board") && board==null && (state.episodeBoard==null
-                || !living.level().hasChunkAt(state.episodeBoard)
-                || !com.mfqm.morefunquicksandmod.block.StickyBoardBlock.isCoated(living.level().getBlockState(state.episodeBoard))))binding="";
+        String binding=activeBinding(living,state,contact,board);
         if(contact==null && binding.isEmpty() || contact!=null && materialImmune(living,contact.material))return false;
         // Connection.tickPlayer calls ServerPlayer.doTick after the world's Post
         // event, then restores its position. It must not simulate or damp a second
@@ -492,13 +548,13 @@ public final class QuicksandPhysics {
         // Dampen existing drift once before this tick's displacement. Resetting it
         // in Post lets ordinary water acceleration move first and bypass viscosity.
         living.setDeltaMovement(velocity.x*retention,vertical,velocity.z*retention);
-        double inputScale=binding.isEmpty()?motion.result.horizontalScale():AdhesiveMotion.inputScale(binding,contact==null?0:contact.depth,state.adhesiveStrength);
+        double inputScale=binding.isEmpty()?motion.result.horizontalScale():AdhesiveMotion.inputScale(binding,contact==null?0:contact.depth,state.adhesiveStrength,SyncedAdhesiveConfig.viscosity(binding,client));
         float acceleration=(float)(.02*movementSpeedWithoutDrag(living)/.1*inputScale);
         living.moveRelative(acceleration,new Vec3(input.x,0,input.z));
         living.setDeltaMovement(living.getDeltaMovement().add(force));
         Vec3 requested=living.getDeltaMovement().add(remainder.x,0,remainder.z);
         if(bindingOrigin!=null && !rescued && !external) {
-            double range=AdhesiveMotion.radius(AdhesionController.activityRadius(binding),AdhesionController.profile(binding).maxDistance(),state.adhesiveStrength);
+            double range=AdhesiveMotion.radius(AdhesionController.activityRadius(binding),AdhesionController.profile(binding,client).maxDistance(),state.adhesiveStrength);
             var allowed=AdhesiveMotion.limit(point(bindingOrigin),point(living.position()),point(requested),range);
             Vec3 bounded=new Vec3(allowed.x(),allowed.y(),allowed.z());
             if(bounded.subtract(requested).horizontalDistanceSqr()>1e-14) {
@@ -639,23 +695,58 @@ public final class QuicksandPhysics {
         if (level >= state.coatingLevel || state.coatingTicks < 40) {
             state.coatingLevel = level;
             state.coatingType = contact.material.id;
+            if (contact.material == SinkingMaterial.GLUE) {
+                state.glueColor = GlueColors.colorOfBlockId(id(contact.block)).getId();
+            }
         }
         state.coatingTicks = Math.max(state.coatingTicks, 1200 + level * 120);
     }
     private static void washCoating(LivingEntity living, Contact contact, SinkingState state, long time) {
-        if (state.coatingLevel <= 0) return;
         boolean mire = contact != null && (contact.material == SinkingMaterial.LIQUID_MIRE || contact.material == SinkingMaterial.STABLE_LIQUID_MIRE);
-        if (living.isInWaterOrRain() && !mire) {
-            state.coatingTicks = Math.max(0, state.coatingTicks - 40);
-            if (time % 16 == 0) state.coatingLevel--;
-        } else if (contact == null) {
-            if (state.coatingTicks > 0) state.coatingTicks--;
-            else if (time % 40 == 0) state.coatingLevel--;
+        boolean inWaterOrRain = living.isInWaterOrRain() && !mire;
+        boolean onStickyBoard = contact == null && state.material.equals("sticky_board");
+        if (inWaterOrRain) {
+            if (state.soleResidueTicks > 0) {
+                state.soleResidueTicks = ResidualDragRules.nextSoleResidue(state.soleResidueTicks, 0, true);
+                state.residualStepDistance = 0;
+            }
+            if (state.coatingLevel > 0) {
+                state.coatingTicks = Math.max(0, state.coatingTicks - 40);
+                if (time % 16 == 0) state.coatingLevel--;
+            }
+        } else if (contact == null && !onStickyBoard) {
+            if (state.coatingLevel > 0) {
+                if (state.coatingTicks > 0) state.coatingTicks--;
+                else if (time % 40 == 0) state.coatingLevel--;
+            }
+            if (state.soleResidueTicks > 0 && living.onGround() && !AdhesionController.exempt(living)
+                    && Double.isFinite(state.previousX) && Double.isFinite(state.previousZ)) {
+                double stepMove = Math.hypot(living.getX() - state.previousX, living.getZ() - state.previousZ);
+                if (stepMove > 1e-4 && stepMove < 2.0) {
+                    state.residualStepDistance += stepMove;
+                    if (state.residualStepDistance >= ResidualDragRules.STEP_DISTANCE) {
+                        int steps = (int) (state.residualStepDistance / ResidualDragRules.STEP_DISTANCE);
+                        state.residualStepDistance -= steps * ResidualDragRules.STEP_DISTANCE;
+                        state.soleResidueTicks = ResidualDragRules.nextSoleResidue(state.soleResidueTicks, steps, false);
+                        if (state.coatingLevel == 1 && state.coatingTicks > 0) {
+                            state.coatingTicks = Math.max(0, state.coatingTicks - steps * ResidualDragRules.STEP_DEPLETION_TICKS);
+                            if (state.coatingTicks == 0) {
+                                state.coatingLevel = 0;
+                                state.coatingType = "";
+                            }
+                        }
+                        if (living.level() instanceof ServerLevel server) {
+                            server.playSound(null, living.blockPosition(), net.minecraft.sounds.SoundEvents.SLIME_SQUISH_SMALL,
+                                    living instanceof Player ? net.minecraft.sounds.SoundSource.PLAYERS : net.minecraft.sounds.SoundSource.NEUTRAL,
+                                    0.08F, 1.1F + server.random.nextFloat() * 0.2F);
+                        }
+                    }
+                }
+            } else if (state.soleResidueTicks <= 0) {
+                state.residualStepDistance = 0;
+            }
         }
         if (state.coatingLevel <= 0) { state.coatingType = ""; state.coatingTicks = 0; }
-        if (contact == null && state.coatingType.equals("tar") && ModConfig.SERVER.tarTreads.get()) {
-            living.addEffect(new MobEffectInstance(MobEffects.SLOWNESS, 10, 0, false, false));
-        }
     }
 
     private static void contactDamage(LivingEntity living, Contact contact, SinkingState state, ServerLevel level) {

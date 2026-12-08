@@ -21,10 +21,23 @@ PIECES = {
 }
 
 
+def glue_axis_uv(start, end):
+    # Keep at least a 1px non-degenerate UV span inside opaque texels so shader
+    # tangent-space (TBN) derivatives never divide by zero along connected seams.
+    if end <= 1:
+        return 1.25, 2.25
+    if start >= 15:
+        return 13.75, 14.75
+    return max(1.25, float(start)), min(14.75, float(end))
+
+
 def glue_uv(bounds):
     # The original 32px texture has a transparent two-pixel frame. Extend its
     # inner edge texels across connected seams, never sample that empty frame.
-    return [min(14.75, max(1.25, value)) for value in bounds]
+    x1, z1, x2, z2 = bounds
+    u1, u2 = glue_axis_uv(x1, x2)
+    v1, v2 = glue_axis_uv(z1, z2)
+    return [u1, v1, u2, v2]
 
 
 def bake():
@@ -35,7 +48,7 @@ def bake():
         model = {'parent': 'minecraft:block/block', 'render_type': 'minecraft:cutout',
                  'textures': {'glue': 'mfqm:blocks/stickyboard_glue', 'particle': 'mfqm:blocks/stickyboard_glue'},
                  'elements': [{'from': [x1, 1, z1], 'to': [x2, 1.1875, z2],
-                               'faces': {'up': {'texture': '#glue', 'uv': glue_uv(bounds)}}}]}
+                               'faces': {'up': {'texture': '#glue', 'uv': glue_uv(bounds), 'tintindex': 0}}}]}
         (ASSETS / 'models/block' / (model_name + '.json')).write_text(json.dumps(model, indent=2) + '\n', encoding='utf-8')
         condition = {'charge': '1|2|3|4|5|6|7', **{direction: 'true' for direction in directions}}
         parts.append({'when': condition, 'apply': {'model': 'mfqm:block/' + model_name}})
@@ -66,7 +79,9 @@ def verify():
                     x1, y1, z1 = element['from']
                     x2, y2, z2 = element['to']
                     assert y1 == 1 and y2 == 1.1875, 'all glue pieces share the original top height'
+                    assert element['faces']['up'].get('tintindex') == 0, ('glue face needs tintindex 0', model)
                     u1, v1, u2, v2 = element['faces']['up']['uv']
+                    assert u2 - u1 >= 0.5 and v2 - v1 >= 0.5, ('non-degenerate UV required for shader tangent space', model, u1, v1, u2, v2)
                     for a in (.01, .5, .99):
                         for b in (.01, .5, .99):
                             u, v = u1 + (u2-u1)*a, v1 + (v2-v1)*b

@@ -113,6 +113,25 @@ public final class StruggleRulesTest {
         rejects(() -> step(State.initial(), 0, Medium.GLUE, REST, 21), "invalid hunger");
         rejects(() -> evaluateBootLoss(State.initial(), Medium.GLUE, Double.NaN, 0), "NaN boot probability");
         rejects(() -> evaluateBootLoss(State.initial(), Medium.GLUE, .05, 1), "out-of-range boot sample");
+
+        // Viscosity scaling tests
+        var baseStep = step(State.initial(), 0, Medium.GLUE, KEY, 20);
+        var unitViscosity = step(State.initial(), 0, Medium.GLUE, KEY, 20, 1.0);
+        close(unitViscosity.state().effort(), baseStep.state().effort(), "1.0 viscosity matches 5-arg overload");
+        var doubleViscosity = step(State.initial(), 0, Medium.GLUE, KEY, 20, 2.0);
+        close(doubleViscosity.state().effort(), 0.5, "2.0 viscosity halves press effort");
+        var halfViscosity = step(State.initial(), 0, Medium.GLUE, KEY, 20, 0.5);
+        close(halfViscosity.state().effort(), 2.0, "0.5 viscosity doubles press effort");
+        var clampedMinViscosity = step(State.initial(), 0, Medium.GLUE, KEY, 20, 0.0);
+        close(clampedMinViscosity.state().effort(), 10.0, "viscosity below 0.1 clamps to 0.1 (10x effort)");
+        var hungryHighVisc = step(State.initial(), 0, Medium.BOARD, KEY, 5, 2.0);
+        close(hungryHighVisc.state().effort(), 0.3, "hungry high-viscosity combines 0.6 and 0.5 scaling");
+        var highViscMove = step(State.initial(), 0, Medium.GLUE, new Input(true, false, false), 20, 4.0);
+        close(highViscMove.state().effort(), 0.002, "movement effort scales inversely with viscosity");
+        for (double bad : new double[]{Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY, -0.5}) {
+            rejects(() -> step(State.initial(), 0, Medium.GLUE, REST, 20, bad), "invalid viscosity " + bad);
+        }
+
         System.out.println("StruggleRules: " + checks + " assertions passed; board fed=" + fedTicks / 20.0
                 + "s hungry=" + hungryTicks / 20.0 + "s");
     }

@@ -1,6 +1,7 @@
 package com.mfqm.morefunquicksandmod.client;
 
 import com.mfqm.morefunquicksandmod.gameplay.AdhesiveSurface;
+import com.mfqm.morefunquicksandmod.gameplay.GlueColors;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.material.Fluid;
@@ -21,7 +22,8 @@ final class RenderedAdhesiveSurface {
     }
     /** Every point of the native top quad is at or above its lowest corner. */
     static double minimumHeight(Level level,BlockPos cell,String material) {
-        double height=AdhesiveSurface.height(level,cell,material);if(height<=0)return 0;
+        String normalized=GlueColors.isGlueId(material)?"glue":material;
+        double height=AdhesiveSurface.height(level,cell,normalized);if(height<=0)return 0;
         var fluid=level.getFluidState(cell);if(fluid.isEmpty())return height;
         Fluid type=fluid.getType();double center=sample(level,cell,type);if(center>=1)return .999;
         double north=sample(level,cell.north(),type),south=sample(level,cell.south(),type);
