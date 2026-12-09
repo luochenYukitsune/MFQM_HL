@@ -5,6 +5,7 @@ import com.mfqm.morefunquicksandmod.ModConfig;
 import com.mfqm.morefunquicksandmod.block.StickyBoardBlock;
 import com.mfqm.morefunquicksandmod.entity.AdhesiveTetherEntity;
 import com.mfqm.morefunquicksandmod.entity.SurfaceEffectEntity;
+import com.mfqm.morefunquicksandmod.gameplay.QuicksandPhysics;
 import com.mfqm.morefunquicksandmod.registry.ModBlocks;
 import com.mfqm.morefunquicksandmod.registry.ModEntities;
 import java.util.Set;
@@ -169,15 +170,20 @@ public final class ShaderClientChecks {
                 }finally{ModConfig.CLIENT.strandDensity.set(old);}
                 state=renderer.createRenderState(helper,1);highCapChecked=true;
             }
+            double depth=QuicksandPhysics.state(game.player).depth;
+            double cap=Math.min(WetAdhesiveStyle.height(depth,helper.material()),state.surface.calfHeight()*1.35);
+            double floor=WetAdhesiveStyle.isBoardMaterial(helper.material())
+                    ?-Math.min(.018,state.surface.calfHeight()*.15)
+                    :-Math.min(.018,state.surface.calfHeight()*.15)*(1-Math.clamp(depth/.35,0,1));
             for(var strand:state.filaments) {
                 var root=origin.add(strand.root());var cell=BlockPos.containing(root);double y=root.y-cell.getY(),radius=strand.rootWidth();
                 double surface=RenderedAdhesiveSurface.minimumHeight(game.level,cell,helper.material());
                 require(y-radius>0 && y+radius<surface && y<=.061,"root remains fully inside glue near bottom");
                 double height=new CoatingVoxels.Vec(strand.end().x,strand.end().y,strand.end().z).subtract(state.surface.center()).dot(state.surface.up());
-                require(height<=state.surface.calfHeight()+1e-6,"body attachment stops at sampled calf midpoint");
+                require(height>=floor-1e-6 && height<=cap+1e-6,"body attachment stays within depth- and material-scaled leg bounds");
                 widths.add(strand.width());
                 sides.add(new CoatingVoxels.Vec(strand.end().x,strand.end().y,strand.end().z).subtract(state.surface.center()).dot(state.surface.front()));
-                if(height>state.surface.calfHeight()*.79)raised++;total++;
+                if(height>floor+(cap-floor)*.77)raised++;total++;
             }
         }
         require(total>=32 && raised>0 && raised<total/2,"some but not all strands attach high: "+raised+"/"+total);
