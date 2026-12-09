@@ -30,6 +30,7 @@ public final class VanillaStructureBoardRulesTest {
         desertPyramidPitExclusions();
         strongholdAndMineshaftPieceFilters();
         minimumSpacingAndCrossChunkQuota();
+        primaryFloorAndClusterSelection();
         System.out.println("VanillaStructureBoardRules: " + checks + " behavioral checks passed");
     }
 
@@ -40,22 +41,22 @@ public final class VanillaStructureBoardRulesTest {
         for (int i = 0; i < 500; i++) {
             long seed = VanillaStructureBoardRules.mixSeed(123456789L, i * 7919L);
             int j = VanillaStructureBoardRules.quota(StructureKind.JUNGLE_TEMPLE, seed);
-            check(j >= 1 && j <= 3, "jungle temple quota must be 1..3: " + j);
+            check(j >= 2 && j <= 4, "jungle temple quota must be 2..4: " + j);
             check(j == VanillaStructureBoardRules.quota(StructureKind.JUNGLE_TEMPLE, seed),
                     "jungle temple quota must be deterministic");
             jungleSeen.add(j);
 
             int d = VanillaStructureBoardRules.quota(StructureKind.DESERT_PYRAMID, seed);
-            check(d >= 1 && d <= 3, "desert pyramid quota must be 1..3: " + d);
+            check(d >= 2 && d <= 4, "desert pyramid quota must be 2..4: " + d);
             desertSeen.add(d);
 
             int s = VanillaStructureBoardRules.quota(StructureKind.STRONGHOLD, seed);
-            check(s >= 1 && s <= 2, "stronghold quota must be 1..2: " + s);
+            check(s >= 4 && s <= 8, "stronghold quota must be 4..8: " + s);
             strongholdSeen.add(s);
         }
-        check(jungleSeen.equals(Set.of(1, 2, 3)), "jungle temple covers full 1..3 range: " + jungleSeen);
-        check(desertSeen.equals(Set.of(1, 2, 3)), "desert pyramid covers full 1..3 range: " + desertSeen);
-        check(strongholdSeen.equals(Set.of(1, 2)), "stronghold covers full 1..2 range: " + strongholdSeen);
+        check(jungleSeen.equals(Set.of(2, 3, 4)), "jungle temple covers full 2..4 range: " + jungleSeen);
+        check(desertSeen.equals(Set.of(2, 3, 4)), "desert pyramid covers full 2..4 range: " + desertSeen);
+        check(strongholdSeen.equals(Set.of(4, 5, 6, 7, 8)), "stronghold covers full 4..8 range: " + strongholdSeen);
 
         int mineshaftPlaced = 0;
         int dungeonPlaced = 0;
@@ -63,8 +64,8 @@ public final class VanillaStructureBoardRulesTest {
         for (int i = 0; i < samples; i++) {
             long seed = VanillaStructureBoardRules.mixSeed(987654321L, i * 104729L);
             int m = VanillaStructureBoardRules.quota(StructureKind.MINESHAFT, seed);
-            check(m == 0 || m == 1, "mineshaft quota must be 0..1: " + m);
-            mineshaftPlaced += m;
+            check(m >= 0 && m <= 2, "mineshaft quota must be 0..2: " + m);
+            if (m > 0) mineshaftPlaced++;
 
             int dg = VanillaStructureBoardRules.quota(StructureKind.DUNGEON, seed);
             check(dg == 0 || dg == 1, "dungeon quota must be 0..1: " + dg);
@@ -72,8 +73,8 @@ public final class VanillaStructureBoardRulesTest {
         }
         double mineshaftRate = (double) mineshaftPlaced / samples;
         double dungeonRate = (double) dungeonPlaced / samples;
-        check(mineshaftRate > 0.20 && mineshaftRate < 0.30,
-                "mineshaft placement probability should stay near 25%, got " + mineshaftRate);
+        check(mineshaftRate > 0.30 && mineshaftRate < 0.40,
+                "mineshaft placement probability should stay near 35%, got " + mineshaftRate);
         check(dungeonRate > 0.30 && dungeonRate < 0.40,
                 "dungeon placement probability should stay near 35%, got " + dungeonRate);
     }
@@ -262,8 +263,8 @@ public final class VanillaStructureBoardRulesTest {
                 "jungle temple min spacing >= 9");
         check(VanillaStructureBoardRules.minBoardDistanceSqr(StructureKind.DUNGEON) >= 9,
                 "dungeon min spacing >= 9");
-        check(VanillaStructureBoardRules.minBoardDistanceSqr(StructureKind.DESERT_PYRAMID) >= 16,
-                "desert pyramid min spacing >= 16");
+        check(VanillaStructureBoardRules.minBoardDistanceSqr(StructureKind.DESERT_PYRAMID) >= 9,
+                "desert pyramid min spacing >= 9");
         check(VanillaStructureBoardRules.minBoardDistanceSqr(StructureKind.STRONGHOLD) >= 16,
                 "stronghold min spacing >= 16");
         check(VanillaStructureBoardRules.minBoardDistanceSqr(StructureKind.MINESHAFT) >= 16,
@@ -309,6 +310,74 @@ public final class VanillaStructureBoardRulesTest {
             int sum = alloc.values().stream().mapToInt(Integer::intValue).sum();
             check(sum == q, "cross-chunk allocation must sum to structure quota " + q + ", got " + sum);
         }
+    }
+
+    private static void primaryFloorAndClusterSelection() {
+        Box pyramid = new Box(0, 64, 0, 20, 78, 20);
+        check(VanillaStructureBoardRules.isDesertPyramidPrimaryHall(new Pos(6, 65, 6), pyramid),
+                "desert pyramid main hall interior accepted as primary");
+        check(!VanillaStructureBoardRules.isDesertPyramidPrimaryHall(new Pos(10, 65, 10), pyramid),
+                "desert pyramid 3x3 pit cover excluded from primary");
+        check(!VanillaStructureBoardRules.isDesertPyramidPrimaryHall(new Pos(6, 69, 6), pyramid),
+                "desert pyramid upper floor excluded from primary");
+        check(!VanillaStructureBoardRules.isDesertPyramidPrimaryHall(new Pos(1, 65, 1), pyramid),
+                "desert pyramid outer tower edge excluded from primary");
+
+        Box temple = new Box(0, 64, 0, 11, 74, 14);
+        check(VanillaStructureBoardRules.isJungleTemplePrimaryFloor(new Pos(5, 65, 7), temple),
+                "jungle temple main entrance hall accepted as primary");
+        check(!VanillaStructureBoardRules.isJungleTemplePrimaryFloor(new Pos(5, 68, 7), temple),
+                "jungle temple upper floor excluded from primary");
+        check(!VanillaStructureBoardRules.isJungleTemplePrimaryFloor(new Pos(0, 65, 7), temple),
+                "jungle temple outer wall excluded from primary");
+
+        List<Pos> primaryGrid = new ArrayList<>();
+        for (int x = 0; x < 10; x++) {
+            for (int z = 0; z < 10; z++) {
+                primaryGrid.add(new Pos(x, 65, z));
+            }
+        }
+        List<Pos> fallbackSpots = List.of(new Pos(20, 69, 20), new Pos(25, 69, 25));
+
+        int totalPairsObserved = 0;
+        int totalSinglesObserved = 0;
+        for (int s = 0; s < 100; s++) {
+            long seed = VanillaStructureBoardRules.mixSeed(424242L, s * 997L);
+            List<Pos> chosen = VanillaStructureBoardRules.selectBoardsWithClusters(
+                    primaryGrid, fallbackSpots, List.of(), 4, 9, 1, seed);
+            check(chosen.equals(VanillaStructureBoardRules.selectBoardsWithClusters(
+                    primaryGrid, fallbackSpots, List.of(), 4, 9, 1, seed)),
+                    "cluster selection must be deterministic");
+            check(chosen.size() == 4, "dense primary grid fills full quota 4: " + chosen.size());
+            check(chosen.stream().allMatch(primaryGrid::contains),
+                    "primary candidates must be exhausted before any fallback spot is used");
+
+            int adjacentLinks = 0;
+            for (int i = 0; i < chosen.size(); i++) {
+                for (int j = i + 1; j < chosen.size(); j++) {
+                    int distSqr = chosen.get(i).distSqr(chosen.get(j));
+                    if (distSqr == 1) adjacentLinks++;
+                    else check(distSqr >= 9, "distinct clusters respect minClusterDistSqr >= 9: " + distSqr);
+                }
+            }
+            check(adjacentLinks <= 1, "maxPairs=1 bounds pairs to at most one cardinal pair: " + adjacentLinks);
+            if (adjacentLinks == 1) totalPairsObserved++;
+            else totalSinglesObserved++;
+        }
+        check(totalPairsObserved > 10 && totalSinglesObserved > 10,
+                "selection mixes both connected pairs (" + totalPairsObserved + ") and pure singles (" + totalSinglesObserved + ")");
+
+        List<PieceSlice> slices = new ArrayList<>();
+        for (int i = 0; i < 6; i++) {
+            slices.add(new PieceSlice(i, new Box(i * 20, 30, 0, i * 20 + 8, 35, 8), new ChunkKey(i * 2, 0), false));
+        }
+        Map<Integer, Integer> allocated = VanillaStructureBoardRules.allocatePieceQuotas(slices, 6, 16, 2, 12345L);
+        check(allocated.equals(VanillaStructureBoardRules.allocatePieceQuotas(slices, 6, 16, 2, 12345L)),
+                "piece quota allocation must be deterministic");
+        int sum = allocated.values().stream().mapToInt(Integer::intValue).sum();
+        check(sum == 6, "piece quota allocation sums to total quota 6, got " + sum);
+        check(allocated.values().stream().allMatch(v -> v >= 1 && v <= 2),
+                "each selected piece receives 1 or 2 boards");
     }
 
     private static Map<Pos, BlockSample> flatRoom(Pos center) {

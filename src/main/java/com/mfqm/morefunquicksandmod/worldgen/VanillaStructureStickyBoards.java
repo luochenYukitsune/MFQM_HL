@@ -24,6 +24,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.WorldGenLevel;
 import net.minecraft.world.level.block.AbstractChestBlock;
 import net.minecraft.world.level.block.BasePressurePlateBlock;
 import net.minecraft.world.level.block.BaseRailBlock;
@@ -38,6 +39,7 @@ import net.minecraft.world.level.block.TrialSpawnerBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.SpawnerBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BooleanProperty;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.level.levelgen.structure.BuiltinStructures;
@@ -51,34 +53,100 @@ public final class VanillaStructureStickyBoards {
     private static final int CEILING_MIN_OFFSET = 2;
     private static final int CEILING_MAX_OFFSET = 10;
 
-    public static void place(ServerLevel level, ChunkPos chunk) {
-        if (!level.dimension().equals(Level.OVERWORLD)) return;
+    /** Invoked at the tail of {@link StructureStart#placeInChunk} for both worldgen and {@code /place structure}. */
+    public static void onStructurePlaced(
+            StructureStart start, WorldGenLevel level, BoundingBox chunkBox, ChunkPos chunkPos) {
+        if (start == null || !start.isValid() || level == null || chunkBox == null || chunkPos == null) return;
+        ServerLevel serverLevel = level.getLevel();
+        if (!serverLevel.dimension().equals(Level.OVERWORLD)) return;
+
         boolean configured = ModConfig.SERVER_SPEC.isLoaded();
         if (configured && !ModConfig.SERVER.genStickyBoards.get()) return;
 
         boolean genJungle = !configured || ModConfig.SERVER.genJungleTempleStickyBoards.get();
         boolean genDesert = !configured || ModConfig.SERVER.genDesertPyramidStickyBoards.get();
         boolean genStronghold = !configured || ModConfig.SERVER.genStrongholdStickyBoards.get();
-        boolean genMineshaftDungeon = !configured || ModConfig.SERVER.genMineshaftDungeonStickyBoards.get();
-        if (!genJungle && !genDesert && !genStronghold && !genMineshaftDungeon) return;
+        boolean genMineshaft = !configured || ModConfig.SERVER.genMineshaftDungeonStickyBoards.get();
+        if (!genJungle && !genDesert && !genStronghold && !genMineshaft) return;
+
+        Map<Structure, StructureKind> targets = resolveTargetStructures(serverLevel, genJungle, genDesert, genStronghold, genMineshaft);
+        StructureKind kind = targets.get(start.getStructure());
+        if (kind == null) return;
+
+        BlockPos startPos = start.getChunkPos().getWorldPosition();
+        long seed = VanillaStructureBoardRules.mixSeed(serverLevel.getSeed(), startPos.asLong());
+        int quota = VanillaStructureBoardRules.quota(kind, seed);
+        if (quota <= 0) return;
+
+        int minDistSqr = VanillaStructureBoardRules.minBoardDistanceSqr(kind);
+        if (kind == StructureKind.JUNGLE_TEMPLE || kind == StructureKind.DESERT_PYRAMID) {
+            placeSinglePieceTemple(level, chunkBox, chunkPos, start, kind, seed, quota, minDistSqr);
+        } else {
+            placeMultiPieceStructure(level, chunkBox, chunkPos, start, kind, seed, quota, minDistSqr);
+        }
+    }
+
+    /** Places sticky boards in standalone vanilla cobblestone dungeons detected in newly loaded chunks. */
+    public static void placeDungeons(ServerLevel level, ChunkPos chunk) {
+        if (!level.dimension().equals(Level.OVERWORLD)) return;
+        boolean configured = ModConfig.SERVER_SPEC.isLoaded();
+        if (configured && !ModConfig.SERVER.genStickyBoards.get()) return;
+        if (configured && !ModConfig.SERVER.genMineshaftDungeonStickyBoards.get()) return;
 
         LevelChunk loadedChunk = level.getChunkSource().getChunkNow(chunk.x, chunk.z);
         if (loadedChunk == null) return;
 
-        List<Pos> placedInChunk = new ArrayList<>();
-        Map<Structure, StructureKind> targets = resolveTargetStructures(level, genJungle, genDesert, genStronghold, genMineshaftDungeon);
-        if (!targets.isEmpty() && hasTargetReference(loadedChunk, targets)) {
-            List<StructureStart> starts = level.structureManager().startsForStructure(chunk, targets::containsKey);
-            for (StructureStart start : starts) {
-                if (!start.isValid()) continue;
-                StructureKind kind = targets.get(start.getStructure());
-                if (kind == null) continue;
-                placeForStructureStart(level, loadedChunk, start, kind, placedInChunk);
+        List<BlockPos> spawners = new ArrayList<>();
+        for (Map.Entry<BlockPos, BlockEntity> entry : loadedChunk.getBlockEntities().entrySet()) {
+            if (entry.getValue() instanceof SpawnerBlockEntity) {
+                spawners.add(entry.getKey().immutable());
             }
         }
+        if (spawners.isEmpty()) return;
+        spawners.sort(Comparator.comparingLong(BlockPos::asLong));
 
-        if (genMineshaftDungeon) {
-            placeForDungeons(level, loadedChunk, placedInChunk);
+        List<Pos> placedInChunk = new ArrayList<>();
+        int minDistSqr = VanillaStructureBoardRules.minBoardDistanceSqr(StructureKind.DUNGEON);
+        for (BlockPos spawnerPos : spawners) {
+            if (!loadedChunk.getBlockState(spawnerPos).is(Blocks.SPAWNER)) continue;
+            if (!isVanillaDungeon(level, spawnerPos)) continue;
+
+            long seed = VanillaStructureBoardRules.mixSeed(level.getSeed(), spawnerPos.asLong());
+            int quota = VanillaStructureBoardRules.quota(StructureKind.DUNGEON, seed);
+            if (quota <= 0) continue;
+
+            List<Pos> candidates = new ArrayList<>();
+            int y = spawnerPos.getY();
+            if (y <= level.getMinY() || y >= level.getMaxY() - 1) continue;
+
+            BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
+            for (int dx = -3; dx <= 3; dx++) {
+                for (int dz = -3; dz <= 3; dz++) {
+                    int x = spawnerPos.getX() + dx;
+                    int z = spawnerPos.getZ() + dz;
+                    if (SectionPos.blockToSectionCoord(x) != chunk.x
+                            || SectionPos.blockToSectionCoord(z) != chunk.z) {
+                        continue;
+                    }
+                    cursor.set(x, y, z);
+                    if (isSafeSpot(level, cursor)) {
+                        candidates.add(new Pos(x, y, z));
+                    }
+                }
+            }
+            if (candidates.isEmpty()) continue;
+
+            BoundingBox roomBox = new BoundingBox(
+                    spawnerPos.getX() - 4, y - 1, spawnerPos.getZ() - 4,
+                    spawnerPos.getX() + 4, y + 3, spawnerPos.getZ() + 4);
+            List<Pos> existing = collectExistingBoards(level, roomBox, placedInChunk);
+            List<Pos> selected = VanillaStructureBoardRules.selectBoards(
+                    candidates, existing, quota, minDistSqr, seed);
+            for (Pos pos : selected) {
+                if (placeBoard(level, new BlockPos(pos.x(), pos.y(), pos.z()))) {
+                    placedInChunk.add(pos);
+                }
+            }
         }
     }
 
@@ -96,69 +164,47 @@ public final class VanillaStructureStickyBoards {
         return map;
     }
 
-    private static boolean hasTargetReference(LevelChunk chunk, Map<Structure, StructureKind> targets) {
-        for (Structure structure : chunk.getAllReferences().keySet()) {
-            if (targets.containsKey(structure)) return true;
-        }
-        return false;
-    }
-
-    private static void placeForStructureStart(
-            ServerLevel level, LevelChunk chunk, StructureStart start, StructureKind kind, List<Pos> placedInChunk) {
-        BlockPos startPos = start.getChunkPos().getWorldPosition();
-        long seed = VanillaStructureBoardRules.mixSeed(level.getSeed(), startPos.asLong());
-        int quota = VanillaStructureBoardRules.quota(kind, seed);
-        if (quota <= 0) return;
-
-        int minDistSqr = VanillaStructureBoardRules.minBoardDistanceSqr(kind);
-        if (kind == StructureKind.JUNGLE_TEMPLE || kind == StructureKind.DESERT_PYRAMID) {
-            placeSinglePieceTemple(level, chunk, start, kind, seed, quota, minDistSqr, placedInChunk);
-        } else {
-            placeMultiPieceStructure(level, chunk, start, kind, seed, quota, minDistSqr, placedInChunk);
-        }
-    }
-
     private static void placeSinglePieceTemple(
-            ServerLevel level, LevelChunk chunk, StructureStart start, StructureKind kind,
-            long seed, int quota, int minDistSqr, List<Pos> placedInChunk) {
+            WorldGenLevel level, BoundingBox chunkBox, ChunkPos chunkPos, StructureStart start,
+            StructureKind kind, long seed, int quota, int minDistSqr) {
         List<StructurePiece> pieces = start.getPieces();
         if (pieces.isEmpty()) return;
 
-        BoundingBox wholeBox = start.getBoundingBox();
-        List<ChunkKey> eligibleChunks = collectInteriorChunks(wholeBox);
+        BoundingBox wholeBox = unionPieceBounds(pieces);
+        List<ChunkKey> eligibleChunks = collectInteriorChunks(wholeBox, kind);
         if (eligibleChunks.isEmpty()) return;
 
         Map<ChunkKey, Integer> allocation = VanillaStructureBoardRules.allocateQuotaAcrossChunks(eligibleChunks, quota, seed);
-        ChunkPos currentPos = chunk.getPos();
-        ChunkKey currentKey = new ChunkKey(currentPos.x, currentPos.z);
+        ChunkKey currentKey = new ChunkKey(chunkPos.x, chunkPos.z);
         int chunkQuota = allocation.getOrDefault(currentKey, 0);
         if (chunkQuota <= 0) return;
 
         int borderMargin = minDistSqr >= 16 ? 2 : 1;
-        boolean avoidWest = isUnloadedAssignedNeighbor(level, allocation, currentPos.x - 1, currentPos.z);
-        boolean avoidEast = isUnloadedAssignedNeighbor(level, allocation, currentPos.x + 1, currentPos.z);
-        boolean avoidNorth = isUnloadedAssignedNeighbor(level, allocation, currentPos.x, currentPos.z - 1);
-        boolean avoidSouth = isUnloadedAssignedNeighbor(level, allocation, currentPos.x, currentPos.z + 1);
+        boolean avoidWest = isUnloadedAssignedNeighbor(level, allocation, chunkPos.x - 1, chunkPos.z);
+        boolean avoidEast = isUnloadedAssignedNeighbor(level, allocation, chunkPos.x + 1, chunkPos.z);
+        boolean avoidNorth = isUnloadedAssignedNeighbor(level, allocation, chunkPos.x, chunkPos.z - 1);
+        boolean avoidSouth = isUnloadedAssignedNeighbor(level, allocation, chunkPos.x, chunkPos.z + 1);
 
-        int chunkMinX = currentPos.getMinBlockX() + (avoidWest ? borderMargin : 0);
-        int chunkMaxX = currentPos.getMaxBlockX() - (avoidEast ? borderMargin : 0);
-        int chunkMinZ = currentPos.getMinBlockZ() + (avoidNorth ? borderMargin : 0);
-        int chunkMaxZ = currentPos.getMaxBlockZ() - (avoidSouth ? borderMargin : 0);
+        int chunkMinX = Math.max(chunkBox.minX(), chunkPos.getMinBlockX()) + (avoidWest ? borderMargin : 0);
+        int chunkMaxX = Math.min(chunkBox.maxX(), chunkPos.getMaxBlockX()) - (avoidEast ? borderMargin : 0);
+        int chunkMinZ = Math.max(chunkBox.minZ(), chunkPos.getMinBlockZ()) + (avoidNorth ? borderMargin : 0);
+        int chunkMaxZ = Math.min(chunkBox.maxZ(), chunkPos.getMaxBlockZ()) - (avoidSouth ? borderMargin : 0);
         if (chunkMinX > chunkMaxX || chunkMinZ > chunkMaxZ) return;
 
-        List<Pos> candidates = new ArrayList<>();
+        List<Pos> primaryCandidates = new ArrayList<>();
+        List<Pos> fallbackCandidates = new ArrayList<>();
+        BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
         for (StructurePiece piece : pieces) {
             BoundingBox pieceBox = piece.getBoundingBox();
             Box ruleBox = toRuleBox(pieceBox);
             int minX = Math.max(pieceBox.minX(), chunkMinX);
             int maxX = Math.min(pieceBox.maxX(), chunkMaxX);
-            int minY = Math.max(pieceBox.minY(), level.getMinY() + 1);
-            int maxY = Math.min(pieceBox.maxY(), level.getMaxY() - 2);
+            int minY = Math.max(pieceBox.minY(), Math.max(chunkBox.minY(), level.getMinY() + 1));
+            int maxY = Math.min(pieceBox.maxY(), Math.min(chunkBox.maxY(), level.getMaxY() - 2));
             int minZ = Math.max(pieceBox.minZ(), chunkMinZ);
             int maxZ = Math.min(pieceBox.maxZ(), chunkMaxZ);
             if (minX > maxX || minY > maxY || minZ > maxZ) continue;
 
-            BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
             for (int x = minX; x <= maxX; x++) {
                 for (int z = minZ; z <= maxZ; z++) {
                     for (int y = minY; y <= maxY; y++) {
@@ -168,29 +214,37 @@ public final class VanillaStructureStickyBoards {
                             continue;
                         }
                         cursor.set(x, y, z);
-                        if (!hasCeiling(level, chunk, cursor, CEILING_MIN_OFFSET, CEILING_MAX_OFFSET)) continue;
-                        if (isSafeSpot(level, chunk, cursor)) {
-                            candidates.add(rulePos);
+                        if (!hasCeiling(level, cursor, CEILING_MIN_OFFSET, CEILING_MAX_OFFSET)) continue;
+                        if (isSafeSpot(level, cursor)) {
+                            boolean primary = kind == StructureKind.DESERT_PYRAMID
+                                    ? VanillaStructureBoardRules.isDesertPyramidPrimaryHall(rulePos, ruleBox)
+                                    : VanillaStructureBoardRules.isJungleTemplePrimaryFloor(rulePos, ruleBox);
+                            if (primary) {
+                                primaryCandidates.add(rulePos);
+                            } else {
+                                fallbackCandidates.add(rulePos);
+                            }
                         }
                     }
                 }
             }
         }
 
-        if (candidates.isEmpty()) return;
-        List<Pos> existing = collectExistingBoards(level, chunk, wholeBox, placedInChunk);
-        List<Pos> selected = VanillaStructureBoardRules.selectBoards(
-                candidates, existing, chunkQuota, minDistSqr, seed ^ ChunkPos.asLong(currentPos.x, currentPos.z));
+        if (primaryCandidates.isEmpty() && fallbackCandidates.isEmpty()) return;
+        List<Pos> existing = collectExistingBoards(level, wholeBox, List.of());
+        List<Pos> selected = VanillaStructureBoardRules.selectBoardsWithClusters(
+                primaryCandidates, fallbackCandidates, existing, chunkQuota, minDistSqr, 1,
+                seed ^ ChunkPos.asLong(chunkPos.x, chunkPos.z));
         for (Pos pos : selected) {
-            if (placeBoard(level, new BlockPos(pos.x(), pos.y(), pos.z()))) {
-                placedInChunk.add(pos);
-            }
+            placeBoard(level, new BlockPos(pos.x(), pos.y(), pos.z()));
         }
     }
 
-    private static List<ChunkKey> collectInteriorChunks(BoundingBox box) {
-        int insetX = box.getXSpan() >= 6 ? 2 : 0;
-        int insetZ = box.getZSpan() >= 6 ? 2 : 0;
+    private static List<ChunkKey> collectInteriorChunks(BoundingBox box, StructureKind kind) {
+        int defaultInsetX = box.getXSpan() >= 6 ? 2 : 0;
+        int defaultInsetZ = box.getZSpan() >= 6 ? 2 : 0;
+        int insetX = kind == StructureKind.DESERT_PYRAMID && box.getXSpan() >= 14 ? 4 : defaultInsetX;
+        int insetZ = kind == StructureKind.DESERT_PYRAMID && box.getZSpan() >= 14 ? 4 : defaultInsetZ;
         int inMinX = box.minX() + insetX;
         int inMaxX = box.maxX() - insetX;
         int inMinZ = box.minZ() + insetZ;
@@ -225,14 +279,14 @@ public final class VanillaStructureStickyBoards {
     }
 
     private static boolean isUnloadedAssignedNeighbor(
-            ServerLevel level, Map<ChunkKey, Integer> allocation, int cx, int cz) {
+            WorldGenLevel level, Map<ChunkKey, Integer> allocation, int cx, int cz) {
         return allocation.getOrDefault(new ChunkKey(cx, cz), 0) > 0
-                && level.getChunkSource().getChunkNow(cx, cz) == null;
+                && !level.hasChunk(cx, cz);
     }
 
     private static void placeMultiPieceStructure(
-            ServerLevel level, LevelChunk chunk, StructureStart start, StructureKind kind,
-            long seed, int quota, int minDistSqr, List<Pos> placedInChunk) {
+            WorldGenLevel level, BoundingBox chunkBox, ChunkPos chunkPos, StructureStart start,
+            StructureKind kind, long seed, int quota, int minDistSqr) {
         List<StructurePiece> pieces = start.getPieces();
         List<PieceSlice> eligible = new ArrayList<>();
         Map<Integer, StructurePiece> byIndex = new LinkedHashMap<>();
@@ -255,24 +309,27 @@ public final class VanillaStructureStickyBoards {
         }
         if (eligible.isEmpty()) return;
 
-        List<PieceSlice> chosen = VanillaStructureBoardRules.selectPieces(eligible, quota, minDistSqr, seed);
-        ChunkPos currentPos = chunk.getPos();
-        for (PieceSlice slice : chosen) {
-            if (slice.targetChunk().x() != currentPos.x || slice.targetChunk().z() != currentPos.z) continue;
+        int maxPairs = kind == StructureKind.STRONGHOLD ? 2 : 0;
+        Map<Integer, Integer> pieceQuotas = VanillaStructureBoardRules.allocatePieceQuotas(eligible, quota, minDistSqr, maxPairs, seed);
+        List<Pos> placedHere = new ArrayList<>();
+        for (PieceSlice slice : eligible) {
+            int pieceQuota = pieceQuotas.getOrDefault(slice.index(), 0);
+            if (pieceQuota <= 0) continue;
+            if (slice.targetChunk().x() != chunkPos.x || slice.targetChunk().z() != chunkPos.z) continue;
             StructurePiece piece = byIndex.get(slice.index());
             if (piece == null) continue;
 
             BoundingBox box = piece.getBoundingBox();
-            int minX = Math.max(box.minX(), currentPos.getMinBlockX());
-            int maxX = Math.min(box.maxX(), currentPos.getMaxBlockX());
-            int minY = Math.max(box.minY(), level.getMinY() + 1);
-            int maxY = Math.min(box.maxY(), level.getMaxY() - 2);
-            int minZ = Math.max(box.minZ(), currentPos.getMinBlockZ());
-            int maxZ = Math.min(box.maxZ(), currentPos.getMaxBlockZ());
+            int minX = Math.max(box.minX(), Math.max(chunkBox.minX(), chunkPos.getMinBlockX()));
+            int maxX = Math.min(box.maxX(), Math.min(chunkBox.maxX(), chunkPos.getMaxBlockX()));
+            int minY = Math.max(box.minY(), Math.max(chunkBox.minY(), level.getMinY() + 1));
+            int maxY = Math.min(box.maxY(), Math.min(chunkBox.maxY(), level.getMaxY() - 2));
+            int minZ = Math.max(box.minZ(), Math.max(chunkBox.minZ(), chunkPos.getMinBlockZ()));
+            int maxZ = Math.min(box.maxZ(), Math.min(chunkBox.maxZ(), chunkPos.getMaxBlockZ()));
             if (minX > maxX || minY > maxY || minZ > maxZ) continue;
 
             if (kind == StructureKind.STRONGHOLD
-                    && containsPortalInClip(chunk, minX, minY, minZ, maxX, maxY, maxZ)) {
+                    && containsPortalInClip(level, minX, minY, minZ, maxX, maxY, maxZ)) {
                 continue;
             }
 
@@ -282,7 +339,7 @@ public final class VanillaStructureStickyBoards {
                 for (int z = minZ; z <= maxZ; z++) {
                     for (int y = minY; y <= maxY; y++) {
                         cursor.set(x, y, z);
-                        if (isSafeSpot(level, chunk, cursor)) {
+                        if (isSafeSpot(level, cursor)) {
                             candidates.add(new Pos(x, y, z));
                         }
                     }
@@ -290,12 +347,12 @@ public final class VanillaStructureStickyBoards {
             }
             if (candidates.isEmpty()) continue;
 
-            List<Pos> existing = collectExistingBoards(level, chunk, box, placedInChunk);
-            List<Pos> selected = VanillaStructureBoardRules.selectBoards(
-                    candidates, existing, 1, minDistSqr, seed ^ slice.index());
+            List<Pos> existing = collectExistingBoards(level, box, placedHere);
+            List<Pos> selected = VanillaStructureBoardRules.selectBoardsWithClusters(
+                    candidates, List.of(), existing, pieceQuota, minDistSqr, pieceQuota >= 2 ? 1 : 0, seed ^ slice.index());
             for (Pos pos : selected) {
                 if (placeBoard(level, new BlockPos(pos.x(), pos.y(), pos.z()))) {
-                    placedInChunk.add(pos);
+                    placedHere.add(pos);
                 }
             }
         }
@@ -322,14 +379,14 @@ public final class VanillaStructureStickyBoards {
     }
 
     private static boolean containsPortalInClip(
-            LevelChunk chunk, int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {
+            WorldGenLevel level, int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
         for (int x = minX; x <= maxX; x++) {
             for (int z = minZ; z <= maxZ; z++) {
                 for (int y = minY; y <= maxY; y++) {
                     pos.set(x, y, z);
-                    BlockState state = chunk.getBlockState(pos);
-                    if (state.is(Blocks.END_PORTAL_FRAME) || state.is(Blocks.END_PORTAL)) {
+                    BlockState state = blockStateIfReadable(level, pos);
+                    if (state != null && (state.is(Blocks.END_PORTAL_FRAME) || state.is(Blocks.END_PORTAL))) {
                         return true;
                     }
                 }
@@ -338,62 +395,7 @@ public final class VanillaStructureStickyBoards {
         return false;
     }
 
-    private static void placeForDungeons(ServerLevel level, LevelChunk chunk, List<Pos> placedInChunk) {
-        List<BlockPos> spawners = new ArrayList<>();
-        for (Map.Entry<BlockPos, BlockEntity> entry : chunk.getBlockEntities().entrySet()) {
-            if (entry.getValue() instanceof SpawnerBlockEntity) {
-                spawners.add(entry.getKey().immutable());
-            }
-        }
-        if (spawners.isEmpty()) return;
-        spawners.sort(Comparator.comparingLong(BlockPos::asLong));
-
-        ChunkPos chunkPos = chunk.getPos();
-        int minDistSqr = VanillaStructureBoardRules.minBoardDistanceSqr(StructureKind.DUNGEON);
-        for (BlockPos spawnerPos : spawners) {
-            if (!chunk.getBlockState(spawnerPos).is(Blocks.SPAWNER)) continue;
-            if (!isVanillaDungeon(level, chunk, spawnerPos)) continue;
-
-            long seed = VanillaStructureBoardRules.mixSeed(level.getSeed(), spawnerPos.asLong());
-            int quota = VanillaStructureBoardRules.quota(StructureKind.DUNGEON, seed);
-            if (quota <= 0) continue;
-
-            List<Pos> candidates = new ArrayList<>();
-            int y = spawnerPos.getY();
-            if (y <= level.getMinY() || y >= level.getMaxY() - 1) continue;
-
-            BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
-            for (int dx = -3; dx <= 3; dx++) {
-                for (int dz = -3; dz <= 3; dz++) {
-                    int x = spawnerPos.getX() + dx;
-                    int z = spawnerPos.getZ() + dz;
-                    if (SectionPos.blockToSectionCoord(x) != chunkPos.x
-                            || SectionPos.blockToSectionCoord(z) != chunkPos.z) {
-                        continue;
-                    }
-                    cursor.set(x, y, z);
-                    if (isSafeSpot(level, chunk, cursor)) {
-                        candidates.add(new Pos(x, y, z));
-                    }
-                }
-            }
-            if (candidates.isEmpty()) continue;
-
-            BoundingBox roomBox = new BoundingBox(
-                    spawnerPos.getX() - 4, y - 1, spawnerPos.getZ() - 4,
-                    spawnerPos.getX() + 4, y + 3, spawnerPos.getZ() + 4);
-            List<Pos> existing = collectExistingBoards(level, chunk, roomBox, placedInChunk);
-            List<Pos> selected = VanillaStructureBoardRules.selectBoards(
-                    candidates, existing, quota, minDistSqr, seed);
-            for (Pos pos : selected) {
-                if (placeBoard(level, new BlockPos(pos.x(), pos.y(), pos.z()))) {
-                    placedInChunk.add(pos);
-                }
-            }
-        }
-    }
-
-    private static boolean isVanillaDungeon(ServerLevel level, LevelChunk chunk, BlockPos spawnerPos) {
+    private static boolean isVanillaDungeon(WorldGenLevel level, BlockPos spawnerPos) {
         int mossyFloor = 0;
         int cobbleWalls = 0;
         BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
@@ -401,7 +403,7 @@ public final class VanillaStructureStickyBoards {
         for (int dx = -3; dx <= 3; dx++) {
             for (int dz = -3; dz <= 3; dz++) {
                 cursor.set(spawnerPos.getX() + dx, floorY, spawnerPos.getZ() + dz);
-                BlockState state = blockStateIfLoaded(level, chunk, cursor);
+                BlockState state = blockStateIfReadable(level, cursor);
                 if (state != null && state.is(Blocks.MOSSY_COBBLESTONE)) mossyFloor++;
             }
         }
@@ -412,7 +414,7 @@ public final class VanillaStructureStickyBoards {
                 if (Math.abs(dx) < 3 && Math.abs(dz) < 3) continue;
                 for (int dy = 0; dy <= 2; dy++) {
                     cursor.set(spawnerPos.getX() + dx, spawnerPos.getY() + dy, spawnerPos.getZ() + dz);
-                    BlockState state = blockStateIfLoaded(level, chunk, cursor);
+                    BlockState state = blockStateIfReadable(level, cursor);
                     if (state != null && (state.is(Blocks.COBBLESTONE) || state.is(Blocks.MOSSY_COBBLESTONE))) {
                         cobbleWalls++;
                     }
@@ -422,14 +424,13 @@ public final class VanillaStructureStickyBoards {
         return cobbleWalls >= 4;
     }
 
-    private static boolean hasCeiling(
-            ServerLevel level, LevelChunk chunk, BlockPos pos, int minOffset, int maxOffset) {
+    private static boolean hasCeiling(WorldGenLevel level, BlockPos pos, int minOffset, int maxOffset) {
         int maxY = Math.min(level.getMaxY() - 1, pos.getY() + maxOffset);
         BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
         for (int y = pos.getY() + minOffset; y <= maxY; y++) {
             cursor.set(pos.getX(), y, pos.getZ());
-            BlockState state = chunk.getBlockState(cursor);
-            if (!state.isAir() && state.getFluidState().isEmpty()
+            BlockState state = blockStateIfReadable(level, cursor);
+            if (state != null && !state.isAir() && state.getFluidState().isEmpty()
                     && !state.is(BlockTags.LEAVES) && state.isSolidRender()) {
                 return true;
             }
@@ -437,16 +438,17 @@ public final class VanillaStructureStickyBoards {
         return false;
     }
 
-    private static boolean isSafeSpot(ServerLevel level, LevelChunk currentChunk, BlockPos pos) {
-        BlockState target = blockStateIfLoaded(level, currentChunk, pos);
+    private static boolean isSafeSpot(WorldGenLevel level, BlockPos pos) {
+        if (!level.ensureCanWrite(pos)) return false;
+        BlockState target = blockStateIfReadable(level, pos);
         if (target == null || !target.isAir() || !target.getFluidState().isEmpty()) return false;
 
         BlockPos abovePos = pos.above();
-        BlockState above = blockStateIfLoaded(level, currentChunk, abovePos);
+        BlockState above = blockStateIfReadable(level, abovePos);
         if (above == null || !above.isAir() || !above.getFluidState().isEmpty()) return false;
 
         BlockPos belowPos = pos.below();
-        BlockState below = blockStateIfLoaded(level, currentChunk, belowPos);
+        BlockState below = blockStateIfReadable(level, belowPos);
         if (below == null || !below.getFluidState().isEmpty() || below.hasBlockEntity()) return false;
         if (!below.isFaceSturdy(level, belowPos, Direction.UP)
                 || !below.isCollisionShapeFullBlock(level, belowPos)
@@ -460,7 +462,7 @@ public final class VanillaStructureStickyBoards {
                 for (int dz = -VanillaStructureBoardRules.HAZARD_RADIUS; dz <= VanillaStructureBoardRules.HAZARD_RADIUS; dz++) {
                     if (dx * dx + dy * dy + dz * dz > VanillaStructureBoardRules.HAZARD_RADIUS_SQR) continue;
                     cursor.set(pos.getX() + dx, pos.getY() + dy, pos.getZ() + dz);
-                    BlockState neighbor = blockStateIfLoaded(level, currentChunk, cursor);
+                    BlockState neighbor = blockStateIfReadable(level, cursor);
                     if (neighbor == null || isHazardState(neighbor)) return false;
                 }
             }
@@ -511,8 +513,8 @@ public final class VanillaStructureStickyBoards {
     }
 
     private static List<Pos> collectExistingBoards(
-            ServerLevel level, LevelChunk currentChunk, BoundingBox area, List<Pos> placedInChunk) {
-        List<Pos> found = new ArrayList<>(placedInChunk);
+            WorldGenLevel level, BoundingBox area, List<Pos> extraKnown) {
+        List<Pos> found = new ArrayList<>(extraKnown);
         int minX = area.minX() - 4;
         int maxX = area.maxX() + 4;
         int minY = Math.max(level.getMinY(), area.minY() - 4);
@@ -528,19 +530,16 @@ public final class VanillaStructureStickyBoards {
         BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
         for (int cx = minCx; cx <= maxCx; cx++) {
             for (int cz = minCz; cz <= maxCz; cz++) {
-                LevelChunk chunk = (cx == currentChunk.getPos().x && cz == currentChunk.getPos().z)
-                        ? currentChunk
-                        : level.getChunkSource().getChunkNow(cx, cz);
-                if (chunk == null) continue;
-                int x0 = Math.max(minX, chunk.getPos().getMinBlockX());
-                int x1 = Math.min(maxX, chunk.getPos().getMaxBlockX());
-                int z0 = Math.max(minZ, chunk.getPos().getMinBlockZ());
-                int z1 = Math.min(maxZ, chunk.getPos().getMaxBlockZ());
+                if (!level.hasChunk(cx, cz)) continue;
+                int x0 = Math.max(minX, cx << 4);
+                int x1 = Math.min(maxX, (cx << 4) + 15);
+                int z0 = Math.max(minZ, cz << 4);
+                int z1 = Math.min(maxZ, (cz << 4) + 15);
                 for (int x = x0; x <= x1; x++) {
                     for (int z = z0; z <= z1; z++) {
                         for (int y = minY; y <= maxY; y++) {
                             cursor.set(x, y, z);
-                            if (chunk.getBlockState(cursor).getBlock() instanceof StickyBoardBlock) {
+                            if (level.getBlockState(cursor).getBlock() instanceof StickyBoardBlock) {
                                 Pos boardPos = new Pos(x, y, z);
                                 if (!found.contains(boardPos)) found.add(boardPos);
                             }
@@ -552,26 +551,70 @@ public final class VanillaStructureStickyBoards {
         return found;
     }
 
-    private static BlockState blockStateIfLoaded(ServerLevel level, LevelChunk currentChunk, BlockPos pos) {
+    private static BlockState blockStateIfReadable(WorldGenLevel level, BlockPos pos) {
         if (pos.getY() < level.getMinY() || pos.getY() >= level.getMaxY()) return null;
-        int cx = SectionPos.blockToSectionCoord(pos.getX());
-        int cz = SectionPos.blockToSectionCoord(pos.getZ());
-        if (cx == currentChunk.getPos().x && cz == currentChunk.getPos().z) {
-            return currentChunk.getBlockState(pos);
+        if (!level.hasChunk(SectionPos.blockToSectionCoord(pos.getX()), SectionPos.blockToSectionCoord(pos.getZ()))) {
+            return null;
         }
-        LevelChunk neighbor = level.getChunkSource().getChunkNow(cx, cz);
-        return neighbor == null ? null : neighbor.getBlockState(pos);
+        return level.getBlockState(pos);
     }
 
-    private static boolean placeBoard(ServerLevel level, BlockPos pos) {
-        BlockState board = StickyBoardBlock.coatedState(7);
-        if (!level.getBlockState(pos).isAir() || !level.getBlockState(pos.above()).isAir()) return false;
+    private static boolean placeBoard(WorldGenLevel level, BlockPos pos) {
+        if (!level.ensureCanWrite(pos)) return false;
+        BlockState atPos = blockStateIfReadable(level, pos);
+        BlockState above = blockStateIfReadable(level, pos.above());
+        if (atPos == null || !atPos.isAir() || above == null || !above.isAir()) return false;
+        BlockState board = connectedBoardState(level, pos, StickyBoardBlock.coatedState(7));
         if (!board.canSurvive(level, pos)) return false;
-        if (!level.setBlock(pos, board, Block.UPDATE_ALL)) return false;
-        if (board.getBlock() instanceof StickyBoardBlock sticky) {
-            sticky.refreshConnections(level, pos);
+        if (!level.setBlock(pos, board, Block.UPDATE_CLIENTS)) return false;
+        for (Direction dir : Direction.Plane.HORIZONTAL) {
+            BlockPos neighborPos = pos.relative(dir);
+            if (!level.ensureCanWrite(neighborPos)) continue;
+            BlockState neighbor = blockStateIfReadable(level, neighborPos);
+            if (neighbor != null && neighbor.getBlock() instanceof StickyBoardBlock) {
+                BlockState updated = connectedBoardState(level, neighborPos, neighbor);
+                if (!updated.equals(neighbor)) {
+                    level.setBlock(neighborPos, updated, Block.UPDATE_CLIENTS);
+                }
+            }
         }
         return true;
+    }
+
+    private static BlockState connectedBoardState(WorldGenLevel level, BlockPos pos, BlockState base) {
+        BlockState state = base;
+        for (Direction dir : Direction.Plane.HORIZONTAL) {
+            BlockState neighbor = blockStateIfReadable(level, pos.relative(dir));
+            if (neighbor != null) {
+                state = state.setValue(connectionProperty(dir), neighbor.getBlock() instanceof StickyBoardBlock);
+            }
+        }
+        return state;
+    }
+
+    private static BooleanProperty connectionProperty(Direction direction) {
+        return switch (direction) {
+            case NORTH -> StickyBoardBlock.NORTH;
+            case EAST -> StickyBoardBlock.EAST;
+            case SOUTH -> StickyBoardBlock.SOUTH;
+            case WEST -> StickyBoardBlock.WEST;
+            default -> throw new IllegalArgumentException("Board connections must be horizontal");
+        };
+    }
+
+    private static BoundingBox unionPieceBounds(List<StructurePiece> pieces) {
+        int minX = Integer.MAX_VALUE, minY = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE;
+        int maxX = Integer.MIN_VALUE, maxY = Integer.MIN_VALUE, maxZ = Integer.MIN_VALUE;
+        for (StructurePiece piece : pieces) {
+            BoundingBox b = piece.getBoundingBox();
+            minX = Math.min(minX, b.minX());
+            minY = Math.min(minY, b.minY());
+            minZ = Math.min(minZ, b.minZ());
+            maxX = Math.max(maxX, b.maxX());
+            maxY = Math.max(maxY, b.maxY());
+            maxZ = Math.max(maxZ, b.maxZ());
+        }
+        return new BoundingBox(minX, minY, minZ, maxX, maxY, maxZ);
     }
 
     private static Box toRuleBox(BoundingBox box) {

@@ -120,7 +120,7 @@ public final class AdhesiveTetherRenderer extends EntityRenderer<AdhesiveTetherE
         double depth=com.mfqm.morefunquicksandmod.gameplay.QuicksandPhysics.state(target).depth;
         if(state.cuff) {
             var membrane=new java.util.ArrayList<CoatingVoxels.Quad>();
-            appendFaded(membrane,WetAdhesiveStyle.film(state.surface,depth,entity.side()),1);
+            appendFaded(membrane,WetAdhesiveStyle.film(state.surface,depth,entity.side(),entity.material()),1);
             state.membrane=java.util.List.copyOf(membrane);
         }
         boolean collectChecks=COLLECT_CHECK_STATE;
@@ -134,13 +134,13 @@ public final class AdhesiveTetherRenderer extends EntityRenderer<AdhesiveTetherE
             var anchor=RenderedAdhesiveSurface.root(cell,surfaceHeight,original,WetAdhesiveStyle.width(0,widthSeed,entity.material()),entity.getId(),i,density);
             if(anchor==null)continue;
             var localRoot=anchor.point().subtract(origin);
-            var suggested=WetAdhesiveStyle.endpoint(sampled.surface(),depth,seed,vector(anchor.point().subtract(targetPosition)));
-            var rayOrigin=sampled.surface().center().add(sampled.surface().up().scale(WetAdhesiveStyle.attachmentHeight(sampled.surface(),depth,seed)));
+            var suggested=WetAdhesiveStyle.endpoint(sampled.surface(),depth,seed,vector(anchor.point().subtract(targetPosition)),entity.material());
+            var rayOrigin=sampled.surface().center().add(sampled.surface().up().scale(WetAdhesiveStyle.attachmentHeight(sampled.surface(),depth,seed,entity.material())));
             var skin=skinIndex!=null
                     ?SkinSurfaceContact.project(rayOrigin.subtract(skinOffset),suggested.subtract(rayOrigin),skinIndex)
                     :SkinSurfaceContact.project(rayOrigin.subtract(skinOffset),suggested.subtract(rayOrigin),sampled.skin());
             CoatingVoxels.Vec attachedPoint=skin==null?suggested:skin.point().add(skinOffset).add(skin.normal().scale(.012/16));
-            var attached=entity.breaking()?point(WetAdhesiveStyle.endpoint(state.surface,depth,seed,vector(localRoot))):targetPosition.add(point(attachedPoint)).subtract(origin);
+            var attached=entity.breaking()?point(WetAdhesiveStyle.endpoint(state.surface,depth,seed,vector(localRoot),entity.material())):targetPosition.add(point(attachedPoint)).subtract(origin);
             var end=localRoot.add(attached.subtract(localRoot).scale(remaining));
             var delta=end.subtract(localRoot);
             double fade=entity.breaking()?1:CompactStrandStyle.opacity(delta.horizontalDistance(),end.y+origin.y-(cell.getY()+surfaceHeight),profile.maxDistance(),profile.verticalDistance());
