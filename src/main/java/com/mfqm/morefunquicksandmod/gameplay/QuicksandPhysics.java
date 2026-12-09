@@ -705,9 +705,10 @@ public final class QuicksandPhysics {
         boolean mire = contact != null && (contact.material == SinkingMaterial.LIQUID_MIRE || contact.material == SinkingMaterial.STABLE_LIQUID_MIRE);
         boolean inWaterOrRain = living.isInWaterOrRain() && !mire;
         boolean onStickyBoard = contact == null && state.material.equals("sticky_board");
+        boolean persistentSole = !ModConfig.SERVER_SPEC.isLoaded() || ModConfig.SERVER.persistentSoleResidue.get();
         if (inWaterOrRain) {
             if (state.soleResidueTicks > 0) {
-                state.soleResidueTicks = ResidualDragRules.nextSoleResidue(state.soleResidueTicks, 0, true);
+                state.soleResidueTicks = ResidualDragRules.nextSoleResidue(state.soleResidueTicks, 0, true, persistentSole);
                 state.residualStepDistance = 0;
             }
             if (state.coatingLevel > 0) {
@@ -716,8 +717,16 @@ public final class QuicksandPhysics {
             }
         } else if (contact == null && !onStickyBoard) {
             if (state.coatingLevel > 0) {
-                if (state.coatingTicks > 0) state.coatingTicks--;
-                else if (time % 40 == 0) state.coatingLevel--;
+                if (ResidualDragRules.keepSoleCoating(state.coatingType, state.coatingLevel, state.soleResidueTicks, persistentSole)) {
+                    state.coatingTicks = Math.max(state.coatingTicks, ResidualDragRules.MAX_SOLE_RESIDUE_TICKS);
+                } else if (state.coatingTicks > 0) {
+                    state.coatingTicks--;
+                } else if (time % 40 == 0) {
+                    state.coatingLevel--;
+                    if (ResidualDragRules.keepSoleCoating(state.coatingType, state.coatingLevel, state.soleResidueTicks, persistentSole)) {
+                        state.coatingTicks = ResidualDragRules.MAX_SOLE_RESIDUE_TICKS;
+                    }
+                }
             }
             if (state.soleResidueTicks > 0 && living.onGround() && !AdhesionController.exempt(living)
                     && Double.isFinite(state.previousX) && Double.isFinite(state.previousZ)) {
@@ -727,8 +736,8 @@ public final class QuicksandPhysics {
                     if (state.residualStepDistance >= ResidualDragRules.STEP_DISTANCE) {
                         int steps = (int) (state.residualStepDistance / ResidualDragRules.STEP_DISTANCE);
                         state.residualStepDistance -= steps * ResidualDragRules.STEP_DISTANCE;
-                        state.soleResidueTicks = ResidualDragRules.nextSoleResidue(state.soleResidueTicks, steps, false);
-                        if (state.coatingLevel == 1 && state.coatingTicks > 0) {
+                        state.soleResidueTicks = ResidualDragRules.nextSoleResidue(state.soleResidueTicks, steps, false, persistentSole);
+                        if (!persistentSole && state.coatingLevel == 1 && state.coatingTicks > 0) {
                             state.coatingTicks = Math.max(0, state.coatingTicks - steps * ResidualDragRules.STEP_DEPLETION_TICKS);
                             if (state.coatingTicks == 0) {
                                 state.coatingLevel = 0;

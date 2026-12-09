@@ -141,6 +141,7 @@ public final class GlueWorldgenPortChecks {
         }
         verifyTomb(level, results);
         verifyVanillaStructures(level, results);
+        verifyLegacyTerrainWaterExclusion(level, results);
         var params = new net.minecraft.world.level.storage.loot.LootParams.Builder(level)
                 .withParameter(net.minecraft.world.level.storage.loot.parameters.LootContextParams.ORIGIN, net.minecraft.world.phys.Vec3.atCenterOf(base))
                 .create(net.minecraft.world.level.storage.loot.parameters.LootContextParamSets.CHEST);
@@ -210,6 +211,76 @@ public final class GlueWorldgenPortChecks {
         } finally {
             ModConfig.SERVER.genStickyBoards.set(enabled);
             for (var entry : saved.entrySet()) level.setBlock(entry.getKey(), entry.getValue(), 2);
+        }
+    }
+
+    private static void verifyLegacyTerrainWaterExclusion(ServerLevel level, List<String> results) {
+        var terrainFeature = level.registryAccess().lookupOrThrow(Registries.CONFIGURED_FEATURE)
+                .getOrThrow(ResourceKey.create(Registries.CONFIGURED_FEATURE, Identifier.fromNamespaceAndPath("mfqm", "terrain"))).value();
+        var biomes = level.registryAccess().lookupOrThrow(Registries.BIOME);
+        var river = biomes.getOrThrow(Biomes.RIVER);
+        var ocean = biomes.getOrThrow(Biomes.OCEAN);
+        var plains = biomes.getOrThrow(Biomes.PLAINS);
+        var swamp = biomes.getOrThrow(Biomes.SWAMP);
+
+        BlockPos origin = new BlockPos(248, 220, 120);
+        var saved = new LinkedHashMap<BlockPos, BlockState>();
+        for (int x = -6; x <= 6; x++) {
+            for (int z = -6; z <= 6; z++) {
+                for (int y = -7; y <= 2; y++) {
+                    BlockPos at = origin.offset(x, y, z);
+                    level.getChunkAt(at);
+                    saved.put(at, level.getBlockState(at));
+                }
+            }
+        }
+        try {
+            // Solid dry terrain fixture: river and ocean biomes must reject all pit placement.
+            terrain(level, origin, false);
+            for (var biome : List.of(river, ocean)) {
+                WorldGenLevel aquaticLevel = fixture(level, biome, null);
+                for (int seed = 0; seed < 32; seed++) {
+                    require(!terrainFeature.place(aquaticLevel, level.getChunkSource().getGenerator(), RandomSource.create(seed), origin),
+                            "Aquatic biome must forbid legacy terrain pit placement: " + biome.getRegisteredName());
+                }
+                require(level.getBlockState(origin.below()).is(Blocks.DIRT),
+                        "Rejected aquatic pit must leave ground untouched: " + biome.getRegisteredName());
+            }
+
+            // Open-water surface fixture: even plains/swamp biomes must never generate pits on water.
+            for (int x = -6; x <= 6; x++) {
+                for (int z = -6; z <= 6; z++) {
+                    for (int y = -7; y <= 2; y++) {
+                        BlockState state = y <= -5 ? Blocks.DIRT.defaultBlockState()
+                                : y <= -1 ? Blocks.WATER.defaultBlockState()
+                                : Blocks.AIR.defaultBlockState();
+                        level.setBlock(origin.offset(x, y, z), state, 2);
+                    }
+                }
+            }
+            for (var biome : List.of(plains, swamp)) {
+                WorldGenLevel waterSurface = fixture(level, biome, null);
+                for (int seed = 0; seed < 32; seed++) {
+                    require(!terrainFeature.place(waterSurface, level.getChunkSource().getGenerator(), RandomSource.create(seed), origin),
+                            "Open-water surface must reject legacy terrain pit in " + biome.getRegisteredName());
+                }
+                require(level.getBlockState(origin.below()).is(Blocks.WATER),
+                        "Open-water surface must remain untouched in " + biome.getRegisteredName());
+            }
+
+            // Solid dry land in Plains should still generate a pit cleanly.
+            terrain(level, origin, false);
+            WorldGenLevel dryPlains = fixture(level, plains, null);
+            boolean placedOnLand = false;
+            for (int seed = 0; seed < 64 && !placedOnLand; seed++) {
+                placedOnLand = terrainFeature.place(dryPlains, level.getChunkSource().getGenerator(), RandomSource.create(seed), origin);
+            }
+            require(placedOnLand, "Solid dry land in plains must remain eligible for legacy terrain pits");
+            results.add("legacy terrain excludes river/ocean biomes and open-water surfaces while retaining dry-land pits");
+        } finally {
+            for (var entry : saved.entrySet()) {
+                level.setBlock(entry.getKey(), entry.getValue(), 2);
+            }
         }
     }
 

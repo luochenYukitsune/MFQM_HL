@@ -109,6 +109,7 @@ public final class ModConfig {
         public final ModConfigSpec.DoubleValue glueHookResistanceMultiplier, boardHookResistanceMultiplier, tarHookResistanceMultiplier, honeyHookResistanceMultiplier, slimeHookResistanceMultiplier;
         public final ModConfigSpec.BooleanValue residualStickyDrag;
         public final ModConfigSpec.DoubleValue residualDragMultiplier;
+        public final ModConfigSpec.BooleanValue persistentSoleResidue;
         public final ModConfigSpec.BooleanValue genGluePools, genStickyBoards;
         public final ModConfigSpec.BooleanValue genJungleTempleStickyBoards, genDesertPyramidStickyBoards, genStrongholdStickyBoards, genMineshaftDungeonStickyBoards;
         public final ModConfigSpec.IntValue gluePoolChance;
@@ -160,6 +161,8 @@ public final class ModConfig {
             residualStickyDrag = builder.comment("Apply residual sticky drag on footwear after leaving sticky media")
                     .define("residualStickyDrag", true);
             residualDragMultiplier = builder.defineInRange("residualDragMultiplier", 1.0, 0.0, 2.0);
+            persistentSoleResidue = builder.comment("Keep sticky sole residue, drag, footprints, and sole-level coating until washed off in water or rain instead of wearing off while walking")
+                    .define("persistentSoleResidue", true);
             genJungleTempleStickyBoards = builder.define("genJungleTempleStickyBoards", true);
             genDesertPyramidStickyBoards = builder.define("genDesertPyramidStickyBoards", true);
             genStrongholdStickyBoards = builder.define("genStrongholdStickyBoards", true);

@@ -855,6 +855,8 @@
   "mfqm.configuration.residualStickyDrag.tooltip": "离开黏性介质后，脚底残留胶质会在地面行走时产生物理阻尼，可通过走动磨掉或涉水洗净。服务器设置由服务器决定，并同步至客户端。",
   "mfqm.configuration.residualDragMultiplier": "残胶阻尼倍率",
   "mfqm.configuration.residualDragMultiplier.tooltip": "调节离开黏性介质后鞋底残胶造成的地面行走阻尼倍率，范围 0.0～2.0（默认 1.0）。服务器设置由服务器决定，并同步至客户端。",
+  "mfqm.configuration.persistentSoleResidue": "鞋底残胶持久保留（仅水洗清除）",
+  "mfqm.configuration.persistentSoleResidue.tooltip": "开启后，鞋底残留胶质、物理阻尼、脚印与鞋底涂覆不会随走动或时间自然脱落，需涉水或淋雨洗净；关闭后可随走动自然磨掉。服务器设置由服务器决定。",
   "mfqm.configuration.genJungleTempleStickyBoards": "丛林神庙生成粘鼠板",
   "mfqm.configuration.genJungleTempleStickyBoards.tooltip": "丛林神庙生成粘鼠板。服务器设置由服务器决定；世界生成设置仅影响新区块。",
   "mfqm.configuration.genDesertPyramidStickyBoards": "沙漠神殿生成粘鼠板",
