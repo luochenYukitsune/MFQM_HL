@@ -60,6 +60,7 @@ public final class SinkingState implements ValueIOSerializable {
     public net.minecraft.world.phys.Vec3 lastAnchorPosition;
     public int glueColor = 0;
     public int soleResidueTicks = 0;
+    public String soleResidueType = "";
     /** Transient walk distance accumulator and previous XZ for sole residue depletion. */
     public double residualStepDistance;
     public double previousX = Double.NaN;
@@ -93,6 +94,7 @@ public final class SinkingState implements ValueIOSerializable {
             state.adhesiveStrength=buffer.readDouble();state.adhesiveMaterial=buffer.readUtf(64);
             state.glueColor = Math.clamp(buffer.readVarInt(), 0, 15);
             state.soleResidueTicks = Math.clamp(buffer.readVarInt(), 0, 1200);
+            state.soleResidueType = buffer.readUtf(64);
             return state;
         }
         @Override public void encode(RegistryFriendlyByteBuf buffer, SinkingState state) {
@@ -125,6 +127,7 @@ public final class SinkingState implements ValueIOSerializable {
             buffer.writeDouble(state.adhesiveStrength);buffer.writeUtf(state.adhesiveMaterial,64);
             buffer.writeVarInt(Math.clamp(state.glueColor, 0, 15));
             buffer.writeVarInt(Math.clamp(state.soleResidueTicks, 0, 1200));
+            buffer.writeUtf(state.soleResidueType == null ? "" : state.soleResidueType, 64);
         }
     };
 
@@ -135,6 +138,7 @@ public final class SinkingState implements ValueIOSerializable {
         output.putString("coating_type", coatingType);
         output.putInt("glue_color", Math.clamp(glueColor, 0, 15));
         output.putInt("sole_residue_ticks", Math.clamp(soleResidueTicks, 0, 1200));
+        output.putString("sole_residue_type", soleResidueType == null ? "" : soleResidueType);
     }
     @Override public void deserialize(ValueInput input) {
         air = Math.clamp(input.getIntOr("air", 300), -1, 300);
@@ -144,5 +148,7 @@ public final class SinkingState implements ValueIOSerializable {
         if (coatingType.length() > 64) coatingType = "";
         glueColor = Math.clamp(input.getIntOr("glue_color", 0), 0, 15);
         soleResidueTicks = Math.clamp(input.getIntOr("sole_residue_ticks", 0), 0, 1200);
+        soleResidueType = input.getStringOr("sole_residue_type", "");
+        if (soleResidueType.length() > 64) soleResidueType = "";
     }
 }

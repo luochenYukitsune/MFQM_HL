@@ -179,7 +179,7 @@ public final class LegacyTerrainFeature extends Feature<NoneFeatureConfiguration
             int worldX = surface.getX() + x;
             int worldZ = surface.getZ() + z;
             if (!level.hasChunk(SectionPos.blockToSectionCoord(worldX), SectionPos.blockToSectionCoord(worldZ))) continue;
-            for (int y = -1; y <= 0; y++) {
+            for (int y = -site.depth; y <= 0; y++) {
                 if (!level.getBlockState(surface.offset(x, y, z)).getFluidState().isEmpty()) return false;
             }
         }

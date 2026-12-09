@@ -268,6 +268,23 @@ public final class GlueWorldgenPortChecks {
                         "Open-water surface must remain untouched in " + biome.getRegisteredName());
             }
 
+            // Subsurface rim water at pit depth must reject deep pits even when y=-1..0 is dry.
+            terrain(level, origin, false);
+            for (int x = -4; x <= 4; x++) {
+                for (int z = -4; z <= 4; z++) {
+                    int distSq = x * x + z * z;
+                    if (distSq > 4 && distSq <= 16) {
+                        level.setBlock(origin.offset(x, -2, z), Blocks.WATER.defaultBlockState(), 2);
+                    }
+                }
+            }
+            WorldGenLevel rimWater = fixture(level, plains, null);
+            for (int seed = 0; seed < 64; seed++) {
+                terrainFeature.place(rimWater, level.getChunkSource().getGenerator(), RandomSource.create(seed), origin);
+            }
+            require(level.getBlockState(origin.below(2)).is(Blocks.DIRT),
+                    "Rim water at pit depth must prevent deep pits from touching adjacent water");
+
             // Solid dry land in Plains should still generate a pit cleanly.
             terrain(level, origin, false);
             WorldGenLevel dryPlains = fixture(level, plains, null);

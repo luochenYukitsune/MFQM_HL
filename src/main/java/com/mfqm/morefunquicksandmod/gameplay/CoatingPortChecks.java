@@ -82,6 +82,7 @@ public final class CoatingPortChecks {
             state.coatingLevel = 1;
             state.coatingTicks = ResidualDragRules.MAX_SOLE_RESIDUE_TICKS;
             state.soleResidueTicks = ResidualDragRules.MAX_SOLE_RESIDUE_TICKS;
+            state.soleResidueType = "glue";
             state.residualStepDistance = 0;
             double z = start.getZ() + 0.5;
             double y = start.getY();
@@ -113,9 +114,12 @@ public final class CoatingPortChecks {
             state.coatingLevel = 1;
             state.coatingTicks = ResidualDragRules.MAX_SOLE_RESIDUE_TICKS;
             state.soleResidueTicks = ResidualDragRules.MAX_SOLE_RESIDUE_TICKS;
+            state.soleResidueType = "glue";
             state.residualStepDistance = 0;
             probe.setPos(start.getX() + 0.5, y, z);
             probe.setOnGround(true);
+            probe.baseTick();
+            require(!probe.isInWater(), "dry landing keeps stale water contact");
             state.previousX = probe.getX();
             state.previousZ = probe.getZ();
             for (int step = 1; step <= 16; step++) {
@@ -125,8 +129,36 @@ public final class CoatingPortChecks {
                 data.setGameTime(originalTime + 40 + step);
                 QuicksandPhysics.tick(probe, level);
             }
-            require(state.soleResidueTicks == 0 && state.coatingLevel == 0,
+            require(state.soleResidueTicks == 0 && state.soleResidueType.isEmpty() && state.coatingLevel == 0,
                     "disabling persistentSoleResidue restores walking wear-off");
+
+            ModConfig.SERVER.persistentSoleResidue.set(true);
+            AdhesionController.prepare(probe, level, null, true);
+            state.coatingType = "mud";
+            state.coatingLevel = 1;
+            state.coatingTicks = 2;
+            state.soleResidueTicks = ResidualDragRules.MAX_SOLE_RESIDUE_TICKS;
+            state.soleResidueType = "glue";
+            state.residualStepDistance = 0;
+            probe.setPos(start.getX() + 0.5, y, z);
+            probe.setOnGround(true);
+            probe.baseTick();
+            require(!probe.isInWater(), "dry landing keeps stale water contact before mud decay check");
+            state.previousX = probe.getX();
+            state.previousZ = probe.getZ();
+            for (int step = 1; step <= 45; step++) {
+                probe.setPos(start.getX() + 0.5 + step * 0.4, y, z);
+                probe.setOnGround(true);
+                state.lastTick = Long.MIN_VALUE;
+                data.setGameTime(originalTime + 60 + step);
+                QuicksandPhysics.tick(probe, level);
+            }
+            require(state.coatingLevel == 0 && state.coatingType.isEmpty(),
+                    "ordinary mud body coating decays normally");
+            require(state.soleResidueTicks == ResidualDragRules.MAX_SOLE_RESIDUE_TICKS
+                    && QuicksandPhysics.soleMaterial(state).equals("glue")
+                    && QuicksandPhysics.applyResidualDragInput(probe, new net.minecraft.world.phys.Vec3(0, 0, 1)).z < 1.0,
+                    "persistent sticky sole identity survives mud body coating decay");
         } finally {
             ModConfig.SERVER.persistentSoleResidue.set(originalPersistent);
             data.setGameTime(originalTime);
