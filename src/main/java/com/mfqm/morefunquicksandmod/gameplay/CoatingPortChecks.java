@@ -66,6 +66,8 @@ public final class CoatingPortChecks {
         var data = (net.minecraft.world.level.storage.ServerLevelData) level.getLevelData();
         long originalTime = level.getGameTime();
         boolean originalPersistent = ModConfig.SERVER.persistentSoleResidue.get();
+        boolean originalDrag = ModConfig.SERVER.residualStickyDrag.get();
+        double originalMultiplier = ModConfig.SERVER.residualDragMultiplier.get();
         for (int x = -1; x <= 24; x++) {
             for (int y = -1; y <= 2; y++) {
                 BlockPos cell = start.offset(x, y, 0);
@@ -77,6 +79,8 @@ public final class CoatingPortChecks {
         var state = QuicksandPhysics.state(probe);
         try {
             ModConfig.SERVER.persistentSoleResidue.set(true);
+            ModConfig.SERVER.residualStickyDrag.set(true);
+            ModConfig.SERVER.residualDragMultiplier.set(1.0);
             AdhesionController.prepare(probe, level, null, true);
             state.coatingType = "glue";
             state.coatingLevel = 1;
@@ -133,6 +137,8 @@ public final class CoatingPortChecks {
                     "disabling persistentSoleResidue restores walking wear-off");
 
             ModConfig.SERVER.persistentSoleResidue.set(true);
+            ModConfig.SERVER.residualStickyDrag.set(true);
+            ModConfig.SERVER.residualDragMultiplier.set(1.0);
             AdhesionController.prepare(probe, level, null, true);
             state.coatingType = "mud";
             state.coatingLevel = 1;
@@ -161,6 +167,8 @@ public final class CoatingPortChecks {
                     "persistent sticky sole identity survives mud body coating decay");
         } finally {
             ModConfig.SERVER.persistentSoleResidue.set(originalPersistent);
+            ModConfig.SERVER.residualStickyDrag.set(originalDrag);
+            ModConfig.SERVER.residualDragMultiplier.set(originalMultiplier);
             data.setGameTime(originalTime);
             AdhesionController.prepare(probe, level, null, true);
             probe.discard();
