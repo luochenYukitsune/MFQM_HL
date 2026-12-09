@@ -855,6 +855,8 @@
   "mfqm.configuration.residualStickyDrag.tooltip": "Замедляет ходьбу после выхода из липкой среды, пока клей на подошвах не сотрётся при шагах или не смоется водой. Управляется сервером.",
   "mfqm.configuration.residualDragMultiplier": "Множитель остаточного прилипания",
   "mfqm.configuration.residualDragMultiplier.tooltip": "Множитель замедления от остатков клея на подошвах (0.0–2.0, по умолчанию 1.0). Управляется сервером.",
+  "mfqm.configuration.persistentSoleResidue": "Стойкий клей на подошвах (до смывания)",
+  "mfqm.configuration.persistentSoleResidue.tooltip": "Если включено, остаточный клей на подошвах, замедление, следы и покрытие ступней не исчезают при ходьбе и смываются только водой или дождём. Управляется сервером.",
   "mfqm.configuration.genJungleTempleStickyBoards": "Ловушки в храмах джунглей",
   "mfqm.configuration.genJungleTempleStickyBoards.tooltip": "Генерировать клеевые ловушки в храмах джунглей. Настройки генерации влияют только на новые чанки.",
   "mfqm.configuration.genDesertPyramidStickyBoards": "Ловушки в пустынных храмах",

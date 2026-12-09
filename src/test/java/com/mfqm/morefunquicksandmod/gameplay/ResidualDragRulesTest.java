@@ -78,6 +78,30 @@ public final class ResidualDragRulesTest {
         check(ResidualDragRules.nextSoleResidue(1200, 15, false) == 0, "fifteen steps deplete completely to zero");
         check(ResidualDragRules.nextSoleResidue(100, Integer.MAX_VALUE, false) == 0, "extreme step count does not overflow");
         check(ResidualDragRules.nextSoleResidue(-10, 1, false) == 0, "negative current ticks clamp to zero");
+
+        check(ResidualDragRules.nextSoleResidue(1200, 15, false, true) == 1200,
+                "persistent sole residue does not wear off while walking");
+        check(ResidualDragRules.nextSoleResidue(1200, 0, true, true) == 0
+                && ResidualDragRules.nextSoleResidue(600, 3, true, true) == 0,
+                "water or rain still clears persistent sole residue immediately");
+        check(ResidualDragRules.nextSoleResidue(1200, 1, false, false) == 1115
+                && ResidualDragRules.nextSoleResidue(1200, 15, false, false) == 0,
+                "non-persistent mode preserves step depletion");
+
+        check(ResidualDragRules.keepSoleCoating("glue", 1, 1200, true),
+                "persistent mode retains sole-level glue coating");
+        check(ResidualDragRules.keepSoleCoating("tar", 1, 1, true),
+                "persistent mode retains sole-level tar coating while residue remains");
+        check(!ResidualDragRules.keepSoleCoating("glue", 2, 1200, true),
+                "higher coating levels still decay down to sole level");
+        check(!ResidualDragRules.keepSoleCoating("glue", 0, 1200, true),
+                "zero coating level is not retained");
+        check(!ResidualDragRules.keepSoleCoating("glue", 1, 0, true),
+                "sole coating stops retaining once sole residue is cleared");
+        check(!ResidualDragRules.keepSoleCoating("mud", 1, 1200, true),
+                "non-sticky mud coating decays naturally");
+        check(!ResidualDragRules.keepSoleCoating("glue", 1, 1200, false),
+                "non-persistent mode lets sole coating expire");
     }
 
     private static void close(double actual, double expected, String description) {

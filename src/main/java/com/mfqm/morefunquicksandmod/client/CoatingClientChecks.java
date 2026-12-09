@@ -289,7 +289,7 @@ public final class CoatingClientChecks {
                 for(var q:state.membrane)for(var p:java.util.List.of(q.a(),q.b(),q.c(),q.d())) {
                     var delta=p.subtract(state.surface.center());
                     require(Math.abs(delta.dot(state.surface.right()))<=state.surface.halfWidth()+WetAdhesiveStyle.THICKNESS+.002 && Math.abs(delta.dot(state.surface.front()))<=state.surface.halfDepth()+WetAdhesiveStyle.THICKNESS+.002,"actual film hugs native foot dimensions and orientation");
-                    require(delta.dot(state.surface.up())>=-.026 && delta.dot(state.surface.up())<=WetAdhesiveStyle.height(QuicksandPhysics.state(game.player).depth)+.001,"actual film height follows contact depth");
+                    require(delta.dot(state.surface.up())>=-.026 && delta.dot(state.surface.up())<=Math.min(WetAdhesiveStyle.height(QuicksandPhysics.state(game.player).depth,helper.material()),state.surface.calfHeight()*1.35)+.001,"actual film height follows contact depth");
                 }
             }
             var origin=new net.minecraft.world.phys.Vec3(state.x,state.y,state.z);
@@ -323,8 +323,8 @@ public final class CoatingClientChecks {
                     if(p.subtract(rootVector).length()>filament.rootWidth()*1.00001 && p.subtract(state.surface.center()).dot(state.surface.up())>=-.035)
                         require(p.subtract(filament.attachment().point()).dot(filament.attachment().normal())>=-1e-7,"whole thick body end stays outside its skin face");
                 }
-                double endpointHeight=endpoint.dot(state.surface.up()),filmHeight=WetAdhesiveStyle.height(QuicksandPhysics.state(game.player).depth);
-                require(endpointHeight>=Math.min(filmHeight*.25,state.surface.calfHeight())-1e-6 && endpointHeight<=state.surface.calfHeight()+1e-6,"body endpoint remains on sampled leg below its calf midpoint");
+                double endpointHeight=endpoint.dot(state.surface.up()),filmHeight=Math.min(WetAdhesiveStyle.height(QuicksandPhysics.state(game.player).depth,helper.material()),state.surface.calfHeight()*1.35);
+                require(endpointHeight>=-.02-1e-6 && endpointHeight<=filmHeight+1e-6,"body endpoint remains within depth- and material-scaled leg bounds");
             }
         }
         require(visibleBundles<=64 && visibleFilaments<=64*ModConfig.CLIENT.strandDensity.get() && visibleFilaments>=16,"nearby scene has bounded independent strands without branching");

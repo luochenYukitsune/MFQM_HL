@@ -28,7 +28,13 @@ public final class WetAdhesiveStyle {
                     double cx,double cy,double cz,double dx,double dy,double dz,
                     double nx,double ny,double nz,int color);
     }
-    public static double height(double depth) {return Double.isFinite(depth)?.08+.20*Math.clamp((depth-.15)/.85,0,1):0;}
+    public static boolean isBoardMaterial(String material) {return "sticky_board".equals(material);}
+    public static double height(double depth) {return height(depth,"glue");}
+    public static double height(double depth,String material) {
+        if(!Double.isFinite(depth))return 0;
+        if(isBoardMaterial(material))return .025;
+        return .035+.325*Math.clamp(depth/1.15,0,1);
+    }
     public static double width(double length,int variation) {return (.010+.006*CompactStrandStyle.variation(Integer.toUnsignedLong(variation)^0x8EBC6AF09C88C6E3L))/Math.sqrt(1+Math.max(0,length-.35)*1.2);}
     public static double width(double length,int variation,String material) {
         return width(length,variation)*("glue".equals(material) || "sticky_board".equals(material)?3:1);
@@ -43,8 +49,11 @@ public final class WetAdhesiveStyle {
     public static Vec endpoint(Frame f,double depth,long seed) {
         return endpoint(f,depth,seed,f.center.subtract(f.up));
     }
-    /** Connect the surface facing this root, rather than selecting a random side of the leg. */
     public static Vec endpoint(Frame f,double depth,long seed,Vec root) {
+        return endpoint(f,depth,seed,root,"glue");
+    }
+    /** Connect the surface facing this root, rather than selecting a random side of the leg. */
+    public static Vec endpoint(Frame f,double depth,long seed,Vec root,String material) {
         Vec towards=root.subtract(f.center);double x=towards.dot(f.right),z=towards.dot(f.front);
         if(Math.abs(x)+Math.abs(z)<1e-8){x=0;z=1;}
         double halfWidth=f.halfWidth+THICKNESS,halfDepth=f.halfDepth+THICKNESS;
@@ -64,13 +73,25 @@ public final class WetAdhesiveStyle {
         else if(position<=4*halfWidth+2*halfDepth){x=3*halfWidth+2*halfDepth-position;z=halfDepth;}
         else{x=-halfWidth;z=4*halfWidth+3*halfDepth-position;}
         return f.center.add(f.right.scale(x)).add(f.front.scale(z))
-                .add(f.up.scale(attachmentHeight(f,depth,seed)));
+                .add(f.up.scale(attachmentHeight(f,depth,seed,material)));
     }
-    /** Stable minority reaches the sampled calf midpoint; shallow film coverage stays at the ankle. */
+    /** Sticky boards remain locked to the sole rim; fluids scale attachment reach smoothly with sinking depth. */
     public static double attachmentHeight(Frame f,double depth,long seed) {
+        return attachmentHeight(f,depth,seed,"glue");
+    }
+    public static double attachmentHeight(Frame f,double depth,long seed,String material) {
         double calf=Math.max(0,f.calfHeight),variation=CompactStrandStyle.variation(seed^0x9E3779B97F4A7C15L);
-        if(CompactStrandStyle.variation(seed^0xD1B54A32D192ED03L)<.25)return calf*(.8+.2*variation);
-        return Math.min(height(depth)*(.25+.5*variation),calf);
+        double soleLow=-Math.min(.018,calf*.15);
+        if(isBoardMaterial(material)) {
+            double soleHigh=Math.min(.022,calf*.18);
+            return soleLow+(soleHigh-soleLow)*variation;
+        }
+        double maxReach=Math.min(height(depth,material),calf*1.35);
+        double floor=soleLow*(1-Math.clamp(depth/.35,0,1));
+        if(CompactStrandStyle.variation(seed^0xD1B54A32D192ED03L)<.25) {
+            return floor+(maxReach-floor)*(.78+.22*variation);
+        }
+        return floor+(maxReach-floor)*(.15+.65*variation);
     }
     private static double horizontalInset(double verticalRadius,double requestedRadius) {
         double expanded=Math.min(requestedRadius*2.0,.45);
@@ -97,7 +118,10 @@ public final class WetAdhesiveStyle {
         return new Root(new Vec(x+distance*Math.cos(angle),root.point.y(),z+distance*Math.sin(angle)),root.radius);
     }
     public static List<Quad> film(Frame f,double depth,long seed) {
-        double height=height(depth);if(height==0)return List.of();var quads=new ArrayList<Quad>();
+        return film(f,depth,seed,"glue");
+    }
+    public static List<Quad> film(Frame f,double depth,long seed,String material) {
+        double height=Math.min(height(depth,material),Math.max(0,f.calfHeight)*1.35);if(height<=0)return List.of();var quads=new ArrayList<Quad>();
         for(int i=0;i<8;i++) {
             int j=(i+1)%8;
             Vec a=edge(f,i,-.025,THICKNESS),b=edge(f,j,-.025,THICKNESS),c=edge(f,j,height*.45,THICKNESS),d=edge(f,i,height*.45,THICKNESS);

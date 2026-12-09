@@ -6,12 +6,16 @@ import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.Holder;
+import net.minecraft.core.SectionPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.tags.BiomeTags;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.level.WorldGenLevel;
+import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.RandomizableContainerBlockEntity;
 import net.minecraft.world.level.block.entity.SpawnerBlockEntity;
@@ -31,10 +35,12 @@ public final class LegacyTerrainFeature extends Feature<NoneFeatureConfiguration
         WorldGenLevel level = context.level();
         RandomSource random = context.random();
         BlockPos pos = context.origin();
-        Identifier biome = level.getBiome(pos).unwrapKey().orElseThrow().identifier();
+        Holder<Biome> biomeHolder = level.getBiome(pos);
+        Identifier biome = biomeHolder.unwrapKey().orElseThrow().identifier();
         if (!compatEnabled(biome.getNamespace())) return false;
         String path = biome.getPath();
         boolean nether = level.getLevel().dimension().equals(net.minecraft.world.level.Level.NETHER);
+        if (!nether && isAquaticBiome(biomeHolder, path)) return false;
         if (nether) {
             for (int n = 0; n < 32 && level.getBlockState(pos.below()).isAir(); n++) pos = pos.below();
             if (level.getBlockState(pos.below()).isAir()) return false;
@@ -116,6 +122,15 @@ public final class LegacyTerrainFeature extends Feature<NoneFeatureConfiguration
     private static void add(List<Site> sites, ModConfigSpec.BooleanValue flag, String block, int radius, int depth, int variant) {
         if (flag(flag)) sites.add(new Site(block, radius, depth, variant));
     }
+    public static boolean isAquaticBiome(Holder<Biome> biomeHolder, String path) {
+        if (biomeHolder != null && (biomeHolder.is(BiomeTags.IS_RIVER)
+                || biomeHolder.is(BiomeTags.IS_OCEAN)
+                || biomeHolder.is(BiomeTags.IS_DEEP_OCEAN))) {
+            return true;
+        }
+        return path != null && (path.contains("river") || path.contains("ocean"));
+    }
+
     public static boolean compatEnabled(String namespace) {
         if (!ModConfig.COMMON_SPEC.isLoaded()) return true;
         if (ModConfig.COMMON.forceCustomWorldGen.get()) return true;
@@ -136,12 +151,36 @@ public final class LegacyTerrainFeature extends Feature<NoneFeatureConfiguration
         return level.setBlock(pos, state, 2);
     }
     private static boolean pond(WorldGenLevel level, BlockPos surface, Site site, RandomSource random) {
-        if (surface.getY() - site.depth <= level.getMinY() || level.getBlockState(surface.below()).isAir() || level.getBlockState(surface.below()).is(Blocks.BEDROCK)) return false;
+        if (!level.getLevel().dimension().equals(net.minecraft.world.level.Level.NETHER)) {
+            Holder<Biome> biomeHolder = level.getBiome(surface);
+            String biomePath = biomeHolder.unwrapKey().map(k -> k.identifier().getPath()).orElse("");
+            if (isAquaticBiome(biomeHolder, biomePath)) return false;
+        }
+        if (surface.getY() - site.depth <= level.getMinY()) return false;
+        BlockState centerBelow = level.getBlockState(surface.below());
+        if (centerBelow.isAir() || centerBelow.is(Blocks.BEDROCK)
+                || !centerBelow.getFluidState().isEmpty()
+                || !level.getBlockState(surface).getFluidState().isEmpty()) {
+            return false;
+        }
         for (int x = -site.radius; x <= site.radius; x++) for (int z = -site.radius; z <= site.radius; z++) {
             if (x * x + z * z > site.radius * site.radius) continue;
             for (int y = -site.depth; y <= 1; y++) {
                 BlockPos pos = surface.offset(x, y, z);
-                if (!level.ensureCanWrite(pos) || level.getBlockState(pos).hasBlockEntity() || level.getBlockState(pos).is(Blocks.BEDROCK)) return false;
+                if (!level.ensureCanWrite(pos)) return false;
+                BlockState existing = level.getBlockState(pos);
+                if (existing.hasBlockEntity() || existing.is(Blocks.BEDROCK) || !existing.getFluidState().isEmpty()) return false;
+            }
+        }
+        int rimRadius = site.radius + 1;
+        for (int x = -rimRadius; x <= rimRadius; x++) for (int z = -rimRadius; z <= rimRadius; z++) {
+            int distSq = x * x + z * z;
+            if (distSq <= site.radius * site.radius || distSq > rimRadius * rimRadius) continue;
+            int worldX = surface.getX() + x;
+            int worldZ = surface.getZ() + z;
+            if (!level.hasChunk(SectionPos.blockToSectionCoord(worldX), SectionPos.blockToSectionCoord(worldZ))) continue;
+            for (int y = -site.depth; y <= 0; y++) {
+                if (!level.getBlockState(surface.offset(x, y, z)).getFluidState().isEmpty()) return false;
             }
         }
         for (int x = -site.radius; x <= site.radius; x++) for (int z = -site.radius; z <= site.radius; z++) {
@@ -190,10 +229,13 @@ public final class LegacyTerrainFeature extends Feature<NoneFeatureConfiguration
         return true;
     }
     private static boolean hive(WorldGenLevel level, BlockPos pos, RandomSource random) {
+        if (level.getBlockState(pos.below()).isAir() || !level.getBlockState(pos.below()).getFluidState().isEmpty()) return false;
         for (int x = -3; x <= 3; x++) for (int y = 0; y <= 5; y++) for (int z = -3; z <= 3; z++) {
             if (x * x + z * z > 10) continue;
             BlockPos at = pos.offset(x, y, z);
-            if (!level.ensureCanWrite(at) || level.isOutsideBuildHeight(at) || level.getBlockState(at).hasBlockEntity() || level.getBlockState(at).is(Blocks.BEDROCK)) return false;
+            if (!level.ensureCanWrite(at) || level.isOutsideBuildHeight(at)) return false;
+            BlockState existing = level.getBlockState(at);
+            if (existing.hasBlockEntity() || existing.is(Blocks.BEDROCK) || !existing.getFluidState().isEmpty()) return false;
         }
         for (int x = -3; x <= 3; x++) for (int y = 0; y <= 5; y++) for (int z = -3; z <= 3; z++) {
             if (x * x + z * z > 10) continue;

@@ -24,6 +24,7 @@ import net.minecraft.world.level.biome.Biomes;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
+import net.minecraft.world.level.levelgen.structure.BuiltinStructures;
 
 /** Actual feature and structure placement in the isolated port-check world. */
 public final class GlueWorldgenPortChecks {
@@ -139,6 +140,8 @@ public final class GlueWorldgenPortChecks {
             for (var entry : saved.entrySet()) level.setBlock(entry.getKey(), entry.getValue(), 2);
         }
         verifyTomb(level, results);
+        verifyVanillaStructures(level, results);
+        verifyLegacyTerrainWaterExclusion(level, results);
         var params = new net.minecraft.world.level.storage.loot.LootParams.Builder(level)
                 .withParameter(net.minecraft.world.level.storage.loot.parameters.LootContextParams.ORIGIN, net.minecraft.world.phys.Vec3.atCenterOf(base))
                 .create(net.minecraft.world.level.storage.loot.parameters.LootContextParamSets.CHEST);
@@ -208,6 +211,260 @@ public final class GlueWorldgenPortChecks {
         } finally {
             ModConfig.SERVER.genStickyBoards.set(enabled);
             for (var entry : saved.entrySet()) level.setBlock(entry.getKey(), entry.getValue(), 2);
+        }
+    }
+
+    private static void verifyLegacyTerrainWaterExclusion(ServerLevel level, List<String> results) {
+        var terrainFeature = level.registryAccess().lookupOrThrow(Registries.CONFIGURED_FEATURE)
+                .getOrThrow(ResourceKey.create(Registries.CONFIGURED_FEATURE, Identifier.fromNamespaceAndPath("mfqm", "terrain"))).value();
+        var biomes = level.registryAccess().lookupOrThrow(Registries.BIOME);
+        var river = biomes.getOrThrow(Biomes.RIVER);
+        var ocean = biomes.getOrThrow(Biomes.OCEAN);
+        var plains = biomes.getOrThrow(Biomes.PLAINS);
+        var swamp = biomes.getOrThrow(Biomes.SWAMP);
+
+        BlockPos origin = new BlockPos(248, 220, 120);
+        var saved = new LinkedHashMap<BlockPos, BlockState>();
+        for (int x = -6; x <= 6; x++) {
+            for (int z = -6; z <= 6; z++) {
+                for (int y = -7; y <= 2; y++) {
+                    BlockPos at = origin.offset(x, y, z);
+                    level.getChunkAt(at);
+                    saved.put(at, level.getBlockState(at));
+                }
+            }
+        }
+        try {
+            // Solid dry terrain fixture: river and ocean biomes must reject all pit placement.
+            terrain(level, origin, false);
+            for (var biome : List.of(river, ocean)) {
+                WorldGenLevel aquaticLevel = fixture(level, biome, null);
+                for (int seed = 0; seed < 32; seed++) {
+                    require(!terrainFeature.place(aquaticLevel, level.getChunkSource().getGenerator(), RandomSource.create(seed), origin),
+                            "Aquatic biome must forbid legacy terrain pit placement: " + biome.getRegisteredName());
+                }
+                require(level.getBlockState(origin.below()).is(Blocks.DIRT),
+                        "Rejected aquatic pit must leave ground untouched: " + biome.getRegisteredName());
+            }
+
+            // Open-water surface fixture: even plains/swamp biomes must never generate pits on water.
+            for (int x = -6; x <= 6; x++) {
+                for (int z = -6; z <= 6; z++) {
+                    for (int y = -7; y <= 2; y++) {
+                        BlockState state = y <= -5 ? Blocks.DIRT.defaultBlockState()
+                                : y <= -1 ? Blocks.WATER.defaultBlockState()
+                                : Blocks.AIR.defaultBlockState();
+                        level.setBlock(origin.offset(x, y, z), state, 2);
+                    }
+                }
+            }
+            for (var biome : List.of(plains, swamp)) {
+                WorldGenLevel waterSurface = fixture(level, biome, null);
+                for (int seed = 0; seed < 32; seed++) {
+                    require(!terrainFeature.place(waterSurface, level.getChunkSource().getGenerator(), RandomSource.create(seed), origin),
+                            "Open-water surface must reject legacy terrain pit in " + biome.getRegisteredName());
+                }
+                require(level.getBlockState(origin.below()).is(Blocks.WATER),
+                        "Open-water surface must remain untouched in " + biome.getRegisteredName());
+            }
+
+            // Subsurface rim water at pit depth must reject deep pits even when y=-1..0 is dry.
+            terrain(level, origin, false);
+            for (int x = -4; x <= 4; x++) {
+                for (int z = -4; z <= 4; z++) {
+                    int distSq = x * x + z * z;
+                    if (distSq > 4 && distSq <= 16) {
+                        level.setBlock(origin.offset(x, -2, z), Blocks.WATER.defaultBlockState(), 2);
+                    }
+                }
+            }
+            WorldGenLevel rimWater = fixture(level, plains, null);
+            for (int seed = 0; seed < 64; seed++) {
+                terrainFeature.place(rimWater, level.getChunkSource().getGenerator(), RandomSource.create(seed), origin);
+            }
+            require(level.getBlockState(origin.below(2)).is(Blocks.DIRT),
+                    "Rim water at pit depth must prevent deep pits from touching adjacent water");
+
+            // Solid dry land in Plains should still generate a pit cleanly.
+            terrain(level, origin, false);
+            WorldGenLevel dryPlains = fixture(level, plains, null);
+            boolean placedOnLand = false;
+            for (int seed = 0; seed < 64 && !placedOnLand; seed++) {
+                placedOnLand = terrainFeature.place(dryPlains, level.getChunkSource().getGenerator(), RandomSource.create(seed), origin);
+            }
+            require(placedOnLand, "Solid dry land in plains must remain eligible for legacy terrain pits");
+            results.add("legacy terrain excludes river/ocean biomes and open-water surfaces while retaining dry-land pits");
+        } finally {
+            for (var entry : saved.entrySet()) {
+                level.setBlock(entry.getKey(), entry.getValue(), 2);
+            }
+        }
+    }
+
+    private static void verifyVanillaStructures(ServerLevel level, List<String> results) {
+        var structures = level.registryAccess().lookupOrThrow(Registries.STRUCTURE);
+        boolean allEnabled = ModConfig.SERVER.genStickyBoards.get();
+        boolean jungleEnabled = ModConfig.SERVER.genJungleTempleStickyBoards.get();
+        boolean desertEnabled = ModConfig.SERVER.genDesertPyramidStickyBoards.get();
+        boolean strongholdEnabled = ModConfig.SERVER.genStrongholdStickyBoards.get();
+        try {
+            ModConfig.SERVER.genStickyBoards.set(true);
+            ModConfig.SERVER.genDesertPyramidStickyBoards.set(true);
+            var desert = structures.getOrThrow(BuiltinStructures.DESERT_PYRAMID);
+            var desertPlaced = generateAndPlaceStructure(level, desert, new ChunkPos(32, 32), true);
+            require(desertPlaced.boards().size() >= 2 && desertPlaced.boards().size() <= 4,
+                    "Desert pyramid must place 2..4 coated sticky boards via StructureStart.placeInChunk, got " + desertPlaced.boards().size());
+            int hallFloorY = desertPlaced.bounds().minY() + 1;
+            int centerX = Math.floorDiv(desertPlaced.bounds().minX() + desertPlaced.bounds().maxX(), 2);
+            int centerZ = Math.floorDiv(desertPlaced.bounds().minZ() + desertPlaced.bounds().maxZ(), 2);
+            boolean hasPrimaryHallBoard = false;
+            for (BlockPos boardPos : desertPlaced.boards()) {
+                require(Math.abs(boardPos.getX() - centerX) > 1 || Math.abs(boardPos.getZ() - centerZ) > 1,
+                        "Desert pyramid sticky board must not sit over 3x3 central pit: " + boardPos);
+                if (boardPos.getY() == hallFloorY) hasPrimaryHallBoard = true;
+            }
+            require(hasPrimaryHallBoard, "Desert pyramid must place at least one board on its primary hall floor");
+            ModConfig.SERVER.genDesertPyramidStickyBoards.set(false);
+            var desertDisabled = generateAndPlaceStructure(level, desert, new ChunkPos(36, 32), true);
+            require(desertDisabled.boards().isEmpty(), "Disabling desert pyramid toggle must place 0 boards");
+
+            ModConfig.SERVER.genJungleTempleStickyBoards.set(true);
+            var jungle = structures.getOrThrow(BuiltinStructures.JUNGLE_TEMPLE);
+            var junglePlaced = generateAndPlaceStructure(level, jungle, new ChunkPos(40, 40), true);
+            require(junglePlaced.boards().size() >= 2 && junglePlaced.boards().size() <= 4,
+                    "Jungle temple must place 2..4 coated sticky boards via StructureStart.placeInChunk, got " + junglePlaced.boards().size());
+            ModConfig.SERVER.genJungleTempleStickyBoards.set(false);
+            var jungleDisabled = generateAndPlaceStructure(level, jungle, new ChunkPos(44, 40), true);
+            require(jungleDisabled.boards().isEmpty(), "Disabling jungle temple toggle must place 0 boards");
+
+            ModConfig.SERVER.genStrongholdStickyBoards.set(true);
+            var stronghold = structures.getOrThrow(BuiltinStructures.STRONGHOLD);
+            var strongholdPlaced = generateAndPlaceStructure(level, stronghold, new ChunkPos(56, 56), false);
+            require(strongholdPlaced.boards().size() >= 2 && strongholdPlaced.boards().size() <= 8,
+                    "Stronghold must place 2..8 coated sticky boards via StructureStart.placeInChunk, got " + strongholdPlaced.boards().size());
+            ModConfig.SERVER.genStrongholdStickyBoards.set(false);
+            var strongholdDisabled = generateAndPlaceStructure(level, stronghold, new ChunkPos(72, 56), false);
+            require(strongholdDisabled.boards().isEmpty(), "Disabling stronghold toggle must place 0 boards");
+
+            results.add("vanilla desert pyramid, jungle temple and stronghold place coated sticky boards immediately via StructureStart.placeInChunk and respect toggles");
+        } finally {
+            ModConfig.SERVER.genStickyBoards.set(allEnabled);
+            ModConfig.SERVER.genJungleTempleStickyBoards.set(jungleEnabled);
+            ModConfig.SERVER.genDesertPyramidStickyBoards.set(desertEnabled);
+            ModConfig.SERVER.genStrongholdStickyBoards.set(strongholdEnabled);
+        }
+    }
+
+    private record PlacedStructureAudit(BoundingBox bounds, List<BlockPos> boards) {}
+
+    private static PlacedStructureAudit generateAndPlaceStructure(
+            ServerLevel level,
+            Holder<net.minecraft.world.level.levelgen.structure.Structure> structureHolder,
+            ChunkPos originChunk,
+            boolean prepareFlatGround) {
+        var saved = new LinkedHashMap<BlockPos, BlockState>();
+        try {
+            if (prepareFlatGround) {
+                for (int cx = originChunk.x; cx <= originChunk.x + 2; cx++) {
+                    for (int cz = originChunk.z; cz <= originChunk.z + 2; cz++) {
+                        var chunk = level.getChunk(cx, cz);
+                        int x0 = cx << 4, z0 = cz << 4;
+                        for (int x = x0; x < x0 + 16; x++) {
+                            for (int z = z0; z < z0 + 16; z++) {
+                                for (int y = 48; y <= 84; y++) {
+                                    BlockPos at = new BlockPos(x, y, z);
+                                    saved.putIfAbsent(at, level.getBlockState(at));
+                                    level.setBlock(at, y <= 63 ? Blocks.SANDSTONE.defaultBlockState() : Blocks.AIR.defaultBlockState(), 2);
+                                }
+                            }
+                        }
+                        net.minecraft.world.level.levelgen.Heightmap.primeHeightmaps(chunk,
+                                java.util.EnumSet.of(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES));
+                    }
+                }
+            }
+
+            var generator = level.getChunkSource().getGenerator();
+            var start = structureHolder.value().generate(
+                    structureHolder,
+                    level.dimension(),
+                    level.registryAccess(),
+                    generator,
+                    generator.getBiomeSource(),
+                    level.getChunkSource().randomState(),
+                    level.getStructureManager(),
+                    level.getSeed(),
+                    originChunk,
+                    0,
+                    level,
+                    biome -> true);
+            require(start.isValid(), "Generated test vanilla structure must be valid: " + structureHolder.getRegisteredName());
+
+            BoundingBox wholeBox = start.getBoundingBox();
+            int minCx = net.minecraft.core.SectionPos.blockToSectionCoord(wholeBox.minX());
+            int maxCx = net.minecraft.core.SectionPos.blockToSectionCoord(wholeBox.maxX());
+            int minCz = net.minecraft.core.SectionPos.blockToSectionCoord(wholeBox.minZ());
+            int maxCz = net.minecraft.core.SectionPos.blockToSectionCoord(wholeBox.maxZ());
+            for (int cx = minCx - 1; cx <= maxCx + 1; cx++) {
+                for (int cz = minCz - 1; cz <= maxCz + 1; cz++) {
+                    level.getChunk(cx, cz);
+                }
+            }
+            if (!prepareFlatGround) {
+                for (var piece : start.getPieces()) {
+                    BoundingBox box = piece.getBoundingBox();
+                    for (int x = box.minX(); x <= box.maxX(); x++) {
+                        for (int z = box.minZ(); z <= box.maxZ(); z++) {
+                            for (int y = Math.max(level.getMinY(), box.minY()); y <= Math.min(level.getMaxY() - 1, box.maxY()); y++) {
+                                BlockPos at = new BlockPos(x, y, z);
+                                saved.putIfAbsent(at, level.getBlockState(at));
+                            }
+                        }
+                    }
+                }
+            }
+
+            for (int cx = minCx; cx <= maxCx; cx++) {
+                for (int cz = minCz; cz <= maxCz; cz++) {
+                    ChunkPos chunkPos = new ChunkPos(cx, cz);
+                    BoundingBox chunkSlice = new BoundingBox(
+                            chunkPos.getMinBlockX(), level.getMinY(), chunkPos.getMinBlockZ(),
+                            chunkPos.getMaxBlockX(), level.getMaxY() - 1, chunkPos.getMaxBlockZ());
+                    start.placeInChunk(level, level.structureManager(), generator, level.getRandom(), chunkSlice, chunkPos);
+                }
+            }
+
+            int actualMinX = Integer.MAX_VALUE, actualMinY = Integer.MAX_VALUE, actualMinZ = Integer.MAX_VALUE;
+            int actualMaxX = Integer.MIN_VALUE, actualMaxY = Integer.MIN_VALUE, actualMaxZ = Integer.MIN_VALUE;
+            var boards = new ArrayList<BlockPos>();
+            var seen = new java.util.HashSet<BlockPos>();
+            for (var piece : start.getPieces()) {
+                BoundingBox box = piece.getBoundingBox();
+                actualMinX = Math.min(actualMinX, box.minX());
+                actualMinY = Math.min(actualMinY, box.minY());
+                actualMinZ = Math.min(actualMinZ, box.minZ());
+                actualMaxX = Math.max(actualMaxX, box.maxX());
+                actualMaxY = Math.max(actualMaxY, box.maxY());
+                actualMaxZ = Math.max(actualMaxZ, box.maxZ());
+                for (int x = box.minX(); x <= box.maxX(); x++) {
+                    for (int z = box.minZ(); z <= box.maxZ(); z++) {
+                        for (int y = Math.max(level.getMinY(), box.minY()); y <= Math.min(level.getMaxY() - 1, box.maxY()); y++) {
+                            BlockPos at = new BlockPos(x, y, z);
+                            BlockState state = level.getBlockState(at);
+                            if (state.getBlock() instanceof StickyBoardBlock && seen.add(at.immutable())) {
+                                require(StickyBoardBlock.isCoated(state) && state.canSurvive(level, at),
+                                        "Placed structure sticky board must be coated and supported at " + at);
+                                boards.add(at.immutable());
+                            }
+                        }
+                    }
+                }
+            }
+            return new PlacedStructureAudit(new BoundingBox(actualMinX, actualMinY, actualMinZ, actualMaxX, actualMaxY, actualMaxZ), List.copyOf(boards));
+        } finally {
+            for (var entry : saved.entrySet()) {
+                level.setBlock(entry.getKey(), entry.getValue(), 2);
+            }
         }
     }
 

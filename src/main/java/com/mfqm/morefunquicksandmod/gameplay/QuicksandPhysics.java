@@ -254,6 +254,7 @@ public final class QuicksandPhysics {
         boolean previousEye = state.eyesCovered;
         String previousMaterial = state.material;
         int previousSole = state.soleResidueTicks;
+        String previousSoleType = state.soleResidueType;
         int previousColor = state.glueColor;
         var contact = findContact(entity, level);
         if (entity instanceof LivingEntity living && AdhesionController.exempt(living)) contact = null;
@@ -281,6 +282,7 @@ public final class QuicksandPhysics {
                 updateCoating(living, contact, state);
                 if (ResidualDragRules.isStickyCoating(contact.material.id)) {
                     state.soleResidueTicks = ResidualDragRules.MAX_SOLE_RESIDUE_TICKS;
+                    state.soleResidueType = contact.material.id;
                 }
                 if (contact.material == SinkingMaterial.GLUE) {
                     state.glueColor = GlueColors.colorOfBlockId(id(contact.block)).getId();
@@ -290,6 +292,7 @@ public final class QuicksandPhysics {
                 visualEntities(living, contact, state, level);
             } else if (state.material.equals("sticky_board")) {
                 state.soleResidueTicks = ResidualDragRules.MAX_SOLE_RESIDUE_TICKS;
+                state.soleResidueType = "sticky_board";
             }
             washCoating(living, contact, state, time);
             AdhesionController.finish(living,level);
@@ -307,6 +310,7 @@ public final class QuicksandPhysics {
         if (entity instanceof LivingEntity && (time % 5 == 0 || previousEye != state.eyesCovered
                 || !previousMaterial.equals(state.material)
                 || (previousSole == 0) != (state.soleResidueTicks == 0)
+                || !previousSoleType.equals(state.soleResidueType)
                 || previousColor != state.glueColor)) {
             entity.syncData(ModAttachmentTypes.SINKING_STATE.get());
         }
@@ -436,7 +440,7 @@ public final class QuicksandPhysics {
         if (!SyncedAdhesiveConfig.residualStickyDrag(client)) {
             return input;
         }
-        double drag = ResidualDragRules.dragFactor(state.coatingType, state.soleResidueTicks,
+        double drag = ResidualDragRules.dragFactor(soleMaterial(state), state.soleResidueTicks,
                 SyncedAdhesiveConfig.residualDragMultiplier(client));
         if (drag <= 0.0) {
             return input;
@@ -688,6 +692,13 @@ public final class QuicksandPhysics {
         return Math.min(4, load);
     }
 
+    public static String soleMaterial(SinkingState state) {
+        if (state.soleResidueType != null && !state.soleResidueType.isEmpty()) {
+            return ResidualDragRules.isStickyCoating(state.soleResidueType) ? state.soleResidueType : "";
+        }
+        return ResidualDragRules.isStickyCoating(state.coatingType) ? state.coatingType : "";
+    }
+
     private static void updateCoating(LivingEntity living, Contact contact, SinkingState state) {
         if (!(living instanceof Player) || contact.material == SinkingMaterial.ACID || contact.material == SinkingMaterial.DENSE_WEB || contact.material == SinkingMaterial.SOFT_SNOW || contact.material == SinkingMaterial.SINKING_RUG) return;
         // Crouching changes the collision height, not the skin's leg/torso UV.
@@ -705,21 +716,36 @@ public final class QuicksandPhysics {
         boolean mire = contact != null && (contact.material == SinkingMaterial.LIQUID_MIRE || contact.material == SinkingMaterial.STABLE_LIQUID_MIRE);
         boolean inWaterOrRain = living.isInWaterOrRain() && !mire;
         boolean onStickyBoard = contact == null && state.material.equals("sticky_board");
+        boolean persistentSole = !ModConfig.SERVER_SPEC.isLoaded() || ModConfig.SERVER.persistentSoleResidue.get();
+        String soleMaterial = soleMaterial(state);
         if (inWaterOrRain) {
             if (state.soleResidueTicks > 0) {
-                state.soleResidueTicks = ResidualDragRules.nextSoleResidue(state.soleResidueTicks, 0, true);
+                state.soleResidueTicks = ResidualDragRules.nextSoleResidue(state.soleResidueTicks, 0, true, persistentSole);
                 state.residualStepDistance = 0;
             }
+            if (state.soleResidueTicks <= 0) state.soleResidueType = "";
             if (state.coatingLevel > 0) {
                 state.coatingTicks = Math.max(0, state.coatingTicks - 40);
                 if (time % 16 == 0) state.coatingLevel--;
             }
         } else if (contact == null && !onStickyBoard) {
             if (state.coatingLevel > 0) {
-                if (state.coatingTicks > 0) state.coatingTicks--;
-                else if (time % 40 == 0) state.coatingLevel--;
+                if (ResidualDragRules.keepSoleCoating(state.coatingType, state.coatingLevel, state.soleResidueTicks, persistentSole)) {
+                    state.coatingTicks = Math.max(state.coatingTicks, ResidualDragRules.MAX_SOLE_RESIDUE_TICKS);
+                } else if (state.coatingTicks > 0) {
+                    state.coatingTicks--;
+                } else if (time % 40 == 0) {
+                    state.coatingLevel--;
+                    if (ResidualDragRules.keepSoleCoating(state.coatingType, state.coatingLevel, state.soleResidueTicks, persistentSole)) {
+                        state.coatingTicks = ResidualDragRules.MAX_SOLE_RESIDUE_TICKS;
+                    }
+                }
             }
-            if (state.soleResidueTicks > 0 && living.onGround() && !AdhesionController.exempt(living)
+            if (state.soleResidueTicks > 0 && soleMaterial.isEmpty()) {
+                state.soleResidueTicks = 0;
+                state.soleResidueType = "";
+                state.residualStepDistance = 0;
+            } else if (state.soleResidueTicks > 0 && living.onGround() && !AdhesionController.exempt(living)
                     && Double.isFinite(state.previousX) && Double.isFinite(state.previousZ)) {
                 double stepMove = Math.hypot(living.getX() - state.previousX, living.getZ() - state.previousZ);
                 if (stepMove > 1e-4 && stepMove < 2.0) {
@@ -727,8 +753,10 @@ public final class QuicksandPhysics {
                     if (state.residualStepDistance >= ResidualDragRules.STEP_DISTANCE) {
                         int steps = (int) (state.residualStepDistance / ResidualDragRules.STEP_DISTANCE);
                         state.residualStepDistance -= steps * ResidualDragRules.STEP_DISTANCE;
-                        state.soleResidueTicks = ResidualDragRules.nextSoleResidue(state.soleResidueTicks, steps, false);
-                        if (state.coatingLevel == 1 && state.coatingTicks > 0) {
+                        state.soleResidueTicks = ResidualDragRules.nextSoleResidue(state.soleResidueTicks, steps, false, persistentSole);
+                        if (state.soleResidueTicks <= 0) state.soleResidueType = "";
+                        if (!persistentSole && state.coatingLevel == 1 && state.coatingTicks > 0
+                                && ResidualDragRules.isStickyCoating(state.coatingType)) {
                             state.coatingTicks = Math.max(0, state.coatingTicks - steps * ResidualDragRules.STEP_DEPLETION_TICKS);
                             if (state.coatingTicks == 0) {
                                 state.coatingLevel = 0;
@@ -744,6 +772,7 @@ public final class QuicksandPhysics {
                 }
             } else if (state.soleResidueTicks <= 0) {
                 state.residualStepDistance = 0;
+                state.soleResidueType = "";
             }
         }
         if (state.coatingLevel <= 0) { state.coatingType = ""; state.coatingTicks = 0; }

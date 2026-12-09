@@ -39,7 +39,7 @@ public final class LegacyChunkConversions {
     }
     public static void convert(ServerLevel level, ChunkPos chunk) {
         convertLegacyBlocks(level, chunk);
-        VanillaStructureStickyBoards.place(level, chunk);
+        VanillaStructureStickyBoards.placeDungeons(level, chunk);
     }
     private static void convertLegacyBlocks(ServerLevel level, ChunkPos chunk) {
         boolean temple = level.dimension().equals(Level.OVERWORLD) && ModConfig.SERVER.genTempleQuicksand.get();

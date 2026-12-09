@@ -855,6 +855,8 @@
   "mfqm.configuration.residualStickyDrag.tooltip": "Apply physical walking drag while adhesive residue remains on footwear after leaving sticky media; wears off by walking or washing in water. Server-controlled and synced.",
   "mfqm.configuration.residualDragMultiplier": "Residual drag multiplier",
   "mfqm.configuration.residualDragMultiplier.tooltip": "Multiplier for residual sticky drag on footwear after leaving sticky media (0.0-2.0, default 1.0). Server-controlled and synced.",
+  "mfqm.configuration.persistentSoleResidue": "Persistent sole residue (wash-only)",
+  "mfqm.configuration.persistentSoleResidue.tooltip": "When enabled, sticky sole residue, drag, footprints, and sole-level coating persist until washed off in water or rain instead of wearing off while walking. Server-controlled.",
   "mfqm.configuration.genJungleTempleStickyBoards": "Generate sticky boards in jungle temples",
   "mfqm.configuration.genJungleTempleStickyBoards.tooltip": "Generate coated sticky boards inside jungle temples. Server-controlled; worldgen settings only affect new chunks.",
   "mfqm.configuration.genDesertPyramidStickyBoards": "Generate sticky boards in desert pyramids",

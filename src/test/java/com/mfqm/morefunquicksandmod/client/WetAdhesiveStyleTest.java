@@ -6,8 +6,11 @@ import java.util.List;
 public final class WetAdhesiveStyleTest {
     private static int checks;
     public static void main(String[] args) {
-        check(WetAdhesiveStyle.height(.08)>=.08 && WetAdhesiveStyle.height(.15)<=.12,"shallow glue wraps soles and ankles");
-        check(WetAdhesiveStyle.height(.8)>.2 && WetAdhesiveStyle.height(3)<=.28,"only deep contact extends to lower calf");
+        check(Math.abs(WetAdhesiveStyle.height(.08,"sticky_board")-.025)<1e-9 && Math.abs(WetAdhesiveStyle.height(.8,"sticky_board")-.025)<1e-9,"sticky boards keep a thin sole-rim film");
+        check(WetAdhesiveStyle.height(.08,"glue")<WetAdhesiveStyle.height(.35,"glue")
+                && WetAdhesiveStyle.height(.35,"glue")<WetAdhesiveStyle.height(.8,"glue")
+                && WetAdhesiveStyle.height(.8,"glue")<WetAdhesiveStyle.height(1.2,"glue")
+                && WetAdhesiveStyle.height(3,"glue")<=.361,"fluid film grows smoothly from sole/ankle to knee");
         check(WetAdhesiveStyle.height(Double.NaN)==0,"invalid depth cannot produce geometry");
         check(WetAdhesiveStyle.width(.8,1)<WetAdhesiveStyle.width(.1,1),"pulling a strand makes it thinner");
         check(WetAdhesiveStyle.width(.2,0)!=WetAdhesiveStyle.width(.2,2),"separate contacts have different strand widths");
@@ -77,23 +80,43 @@ public final class WetAdhesiveStyleTest {
         check(WetAdhesiveStyle.width(.8,0,"glue")>=.024,"extended glue strip remains clearly visible without changing the body endpoint");
         var heights=new java.util.HashSet<Double>();
         var frame=new WetAdhesiveStyle.Frame(new Vec(0,0,0),new Vec(0,1,0),new Vec(1,0,0),new Vec(0,0,1),.135,.135);
+        for(double boardDepth:new double[]{.08,.8}) {
+            var boardFilm=WetAdhesiveStyle.film(frame,boardDepth,17,"sticky_board");
+            for(var q:boardFilm)for(var p:List.of(q.a(),q.b(),q.c(),q.d())) {
+                double y=p.subtract(frame.center()).dot(frame.up());
+                check(y>=-.026 && y<=.026,"sticky board film stays locked to the sole rim");
+            }
+            for(long seed=0;seed<256;seed++) {
+                double ah=WetAdhesiveStyle.attachmentHeight(frame,boardDepth,seed,"sticky_board");
+                check(ah>=-.018-1e-9 && ah<=.022+1e-9,"sticky board attachments never spike to calf: "+ah);
+            }
+        }
+        for(long seed=0;seed<256;seed++) {
+            double shallowH=WetAdhesiveStyle.attachmentHeight(frame,.10,seed,"glue");
+            check(shallowH>=-.018-1e-9 && shallowH<=WetAdhesiveStyle.height(.10,"glue")+1e-9,"shallow fluid stays at sole/ankle without calf spikes");
+            double medH=WetAdhesiveStyle.attachmentHeight(frame,.55,seed,"glue");
+            check(medH<=WetAdhesiveStyle.height(.55,"glue")+1e-9 && medH<=frame.calfHeight(),"medium depth scales proportionally to calf");
+            double deepH=WetAdhesiveStyle.attachmentHeight(frame,1.2,seed,"glue");
+            check(deepH<=frame.calfHeight()*1.35+1e-9 && deepH<=WetAdhesiveStyle.height(1.2,"glue")+1e-9,"deep immersion reaches up to knee bound");
+        }
         for(long seed=0;seed<32;seed++) {
-            var endpoint=WetAdhesiveStyle.endpoint(frame,.8,seed,new Vec(.4,0,0));double h=endpoint.y();heights.add(h);
-            check(h>=WetAdhesiveStyle.height(.8)*.25 && h<=frame.calfHeight(),"raised endpoints stop at the sampled mid-calf");
-            check(endpoint.equals(WetAdhesiveStyle.endpoint(frame,.8,seed,new Vec(.4,0,0))),"random raised endpoint does not flicker between frames");
+            var endpoint=WetAdhesiveStyle.endpoint(frame,.8,seed,new Vec(.4,0,0),"glue");double h=endpoint.y();heights.add(h);
+            check(h>=0 && h<=WetAdhesiveStyle.height(.8,"glue")+1e-9,"mid-depth fluid attachments stay within depth cap");
+            check(endpoint.equals(WetAdhesiveStyle.endpoint(frame,.8,seed,new Vec(.4,0,0),"glue")),"random endpoint does not flicker between frames");
         }
         check(heights.size()>16,"body endpoints use varied stable heights rather than a narrow ring");
-        int raised=0;
+        int upperReach=0;
+        double deepCap=WetAdhesiveStyle.height(.8,"glue");
         for(long seed=0;seed<4096;seed++) {
-            var p=WetAdhesiveStyle.endpoint(frame,.1,seed,new Vec(.4,0,0));
-            if(p.y()>WetAdhesiveStyle.height(.1))raised++;
-            check(p.y()<=frame.calfHeight(),"no attachment passes the actual calf midpoint");
+            var p=WetAdhesiveStyle.endpoint(frame,.8,seed,new Vec(.4,0,0),"glue");
+            if(p.y()>=deepCap*.78-1e-9)upperReach++;
+            check(p.y()<=deepCap+1e-9 && p.y()<=frame.calfHeight()*1.35+1e-9,"no deep attachment passes scaled reach");
         }
-        check(raised>4096*.20 && raised<4096*.30,"approximately a quarter of strands attach higher, leaving most at the ankle");
+        check(upperReach>4096*.20 && upperReach<4096*.30,"deep fluid sends about a quarter of strands to upper reach");
         var smallRotated=new WetAdhesiveStyle.Frame(new Vec(2,3,4),new Vec(1,0,0),new Vec(0,0,1),new Vec(0,1,0),.04,.04,.10);
         for(long seed=0;seed<128;seed++) {
-            var p=WetAdhesiveStyle.endpoint(smallRotated,.8,seed,new Vec(2,4,4)).subtract(smallRotated.center());
-            check(p.dot(smallRotated.up())<=.10+1e-8,"small/rotated legs limit height in native model space");
+            var p=WetAdhesiveStyle.endpoint(smallRotated,.8,seed,new Vec(2,4,4),"glue").subtract(smallRotated.center());
+            check(p.dot(smallRotated.up())<=.10*1.35+1e-8,"small/rotated legs limit height proportionally in native model space");
             check(Math.abs(p.dot(smallRotated.front())-(.04+WetAdhesiveStyle.THICKNESS))<1e-8,"raised attachment still hugs root-facing leg surface");
         }
         for(double height:new double[]{.02,.0625,.15,.89})for(var desired:List.of(new Vec(.01,.9,.01),new Vec(.5,.9,.5),new Vec(.99,.9,.99))) {

@@ -82,15 +82,19 @@ public final class ClientFootprintTracker {
             return;
         }
         SinkingState state = QuicksandPhysics.state(player);
-        boolean hasResidue = state.soleResidueTicks > 0 || (state.coatingLevel > 0 && state.coatingTicks > 50);
+        String soleMaterial = state.soleResidueTicks > 0 ? QuicksandPhysics.soleMaterial(state) : "";
+        boolean hasSoleResidue = !soleMaterial.isEmpty();
+        boolean hasBodyCoating = state.coatingLevel > 0 && state.coatingTicks > 50;
+        boolean hasResidue = hasSoleResidue || hasBodyCoating;
         if (!hasResidue) {
             track.distance = 0.0;
             track.lastCoatingType = "";
             track.lastGlueColor = 0;
             return;
         }
-        if (state.coatingType != null && !state.coatingType.isEmpty()) {
-            track.lastCoatingType = state.coatingType;
+        String activeMaterial = hasSoleResidue ? soleMaterial : state.coatingType;
+        if (activeMaterial != null && !activeMaterial.isEmpty()) {
+            track.lastCoatingType = activeMaterial;
             track.lastGlueColor = state.glueColor;
         }
         if (!player.onGround() || player.isInWater()) return;
@@ -119,8 +123,8 @@ public final class ClientFootprintTracker {
         }
         if (surfaceY == null) return;
 
-        String coating = (state.coatingType != null && !state.coatingType.isEmpty()) ? state.coatingType : track.lastCoatingType;
-        int glueColorId = (state.coatingType != null && !state.coatingType.isEmpty()) ? state.glueColor : track.lastGlueColor;
+        String coating = (activeMaterial != null && !activeMaterial.isEmpty()) ? activeMaterial : track.lastCoatingType;
+        int glueColorId = (activeMaterial != null && !activeMaterial.isEmpty()) ? state.glueColor : track.lastGlueColor;
         int rgb = footprintRgb(coating, glueColorId);
         level.addParticle(
                 new ModParticles.StickyFootprintOptions(rgb, yaw, track.leftFoot),

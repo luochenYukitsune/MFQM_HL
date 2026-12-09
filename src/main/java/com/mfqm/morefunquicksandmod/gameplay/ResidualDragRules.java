@@ -34,8 +34,17 @@ public final class ResidualDragRules {
     }
 
     public static int nextSoleResidue(int currentTicks, int steps, boolean inWaterOrRain) {
+        return nextSoleResidue(currentTicks, steps, inWaterOrRain, false);
+    }
+
+    public static int nextSoleResidue(int currentTicks, int steps, boolean inWaterOrRain, boolean persistent) {
         if (inWaterOrRain || currentTicks <= 0) return 0;
+        if (persistent) return Math.min(currentTicks, MAX_SOLE_RESIDUE_TICKS);
         long depletion = (long) Math.max(0, steps) * STEP_DEPLETION_TICKS;
         return (int) Math.max(0L, (long) currentTicks - depletion);
+    }
+
+    public static boolean keepSoleCoating(String coatingType, int coatingLevel, int soleResidueTicks, boolean persistent) {
+        return persistent && coatingLevel == 1 && soleResidueTicks > 0 && isStickyCoating(coatingType);
     }
 }
