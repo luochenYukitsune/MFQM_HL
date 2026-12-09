@@ -3,15 +3,15 @@ package com.mfqm.morefunquicksandmod.gameplay;
 import com.mfqm.morefunquicksandmod.registry.ModBlocks;
 import io.netty.buffer.Unpooled;
 import net.minecraft.core.BlockPos;
-import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.storage.ServerLevelData;
 import net.minecraft.world.phys.Vec3;
+import net.minecraftforge.event.entity.living.LivingEvent;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -27,9 +27,9 @@ public final class ViscosityPortChecks {
         original.contactTicks=18;original.externalMotionTicks=4;original.externalMotionSequence=9;
         original.preparedTick=100;original.nativeTravelTick=101;
         original.adhesiveOrigin=new Vec3(12.5,64,-.5);original.adhesiveStrength=.42;original.adhesiveMaterial="sticky_board";
-        var buffer=new RegistryFriendlyByteBuf(Unpooled.buffer(),level.registryAccess());
+        var buffer=new FriendlyByteBuf(Unpooled.buffer());
         SinkingState decoded;
-        try {SinkingState.STREAM_CODEC.encode(buffer,original);decoded=SinkingState.STREAM_CODEC.decode(buffer);}
+        try {original.writeSync(buffer);decoded=SinkingState.readSync(buffer);}
         finally {buffer.release();}
         require(decoded.cachedLoad==2.25 && decoded.rescueTicks==6 && decoded.rescueSequence==7,"load and rescue snapshot round trip");
         require(decoded.totalStruggleSink==.075 && decoded.adhesiveForce.equals(original.adhesiveForce),"sink total and bounded pull round trip");
@@ -45,7 +45,7 @@ public final class ViscosityPortChecks {
 
         var saved=new LinkedHashMap<BlockPos,BlockState>();
         var data=(ServerLevelData)level.getLevelData();long clock=level.getGameTime();
-        var pig=EntityType.PIG.create(level,EntitySpawnReason.TRIGGERED);
+        var pig=EntityType.PIG.create(level);
         require(pig!=null,"create viscosity probe");
         try {
             for(int x=-1;x<=1;x++)for(int z=-1;z<=1;z++)for(int y=-1;y<=2;y++) {
@@ -63,7 +63,7 @@ public final class ViscosityPortChecks {
             passed.add("direct server physics callers retain one motion and one air update without native travel");
 
             data.setGameTime(clock+401);pig.setDeltaMovement(Vec3.ZERO);
-            QuicksandPhysics.beforeEntityTick(new net.neoforged.neoforge.event.tick.EntityTickEvent.Pre(pig));
+            QuicksandPhysics.beforeEntityTick(new LivingEvent.LivingTickEvent(pig));
             double before=pig.getZ();pig.travel(new Vec3(0,0,1));
             require(pig.getZ()>before && pig.getZ()-before<.02,"native solid sinking travel limits actual input displacement");
             require(state.nativeTravelTick==level.getGameTime(),"native travel records its server tick");
@@ -76,7 +76,7 @@ public final class ViscosityPortChecks {
             pig.setPos(origin.getX()+.5,origin.getY()+.025,origin.getZ()+.5);pig.setDeltaMovement(Vec3.ZERO);
             var contact=QuicksandPhysics.findContact(pig,level);
             require(contact!=null && contact.material()==SinkingMaterial.TAR && contact.depth()<.12,"thin flowing tar detects feet independently of eyes");
-            QuicksandPhysics.beforeEntityTick(new net.neoforged.neoforge.event.tick.EntityTickEvent.Pre(pig));
+            QuicksandPhysics.beforeEntityTick(new LivingEvent.LivingTickEvent(pig));
             before=pig.getZ();pig.travel(new Vec3(0,0,1));
             double step=pig.getZ()-before;
             double ordinaryAcceleration=.02*pig.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED)/.1;

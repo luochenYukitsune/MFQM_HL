@@ -5,7 +5,13 @@
   "recipe": {
     "type": "minecraft:crafting_shapeless",
     "category": "misc",
-    "ingredients": ["mfqm:fertilizer"],
-    "result": {"count": 1}
+    "ingredients": [
+      {
+        "item": "mfqm:fertilizer"
+      }
+    ],
+    "result": {
+      "count": 1
+    }
   }
 }

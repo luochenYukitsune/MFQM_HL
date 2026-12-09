@@ -4,8 +4,25 @@
   "recipe": {
     "type": "minecraft:crafting_shaped",
     "category": "misc",
-    "pattern": ["wmw", "mbm", "wmw"],
-    "key": {"m": "#mfqm:compat/bop/mud", "w": "minecraft:water_bucket", "b": "minecraft:bucket"},
-    "result": {"id": "mfqm:mire_bucket", "count": 1}
+    "pattern": [
+      "wmw",
+      "mbm",
+      "wmw"
+    ],
+    "key": {
+      "m": {
+        "tag": "mfqm:compat/bop/mud"
+      },
+      "w": {
+        "item": "minecraft:water_bucket"
+      },
+      "b": {
+        "item": "minecraft:bucket"
+      }
+    },
+    "result": {
+      "item": "mfqm:mire_bucket",
+      "count": 1
+    }
   }
 }

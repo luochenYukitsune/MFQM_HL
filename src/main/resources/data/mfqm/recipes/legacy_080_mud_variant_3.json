@@ -1,0 +1,21 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "result": {
+    "item": "mfqm:mud_variant_3",
+    "count": 4
+  },
+  "pattern": [
+    " m ",
+    "mwm",
+    " m "
+  ],
+  "key": {
+    "m": {
+      "item": "mfqm:mud_variant_2"
+    },
+    "w": {
+      "item": "minecraft:water_bucket"
+    }
+  }
+}

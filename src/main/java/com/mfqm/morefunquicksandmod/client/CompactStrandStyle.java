@@ -1,5 +1,7 @@
 package com.mfqm.morefunquicksandmod.client;
 
+import com.mfqm.morefunquicksandmod.CompatMath;
+
 /** Pure cosmetic policy. Server contact lifetimes, forces and activity ranges are unchanged. */
 public final class CompactStrandStyle {
     public static final int MAX_DENSITY=128;
@@ -21,8 +23,8 @@ public final class CompactStrandStyle {
         double h=Math.abs(horizontal),v=Math.abs(vertical);
         double hStart=maxHorizontal*.85,hEnd=maxHorizontal+HORIZONTAL_MARGIN;
         double vStart=maxVertical*.85,vEnd=maxVertical+VERTICAL_MARGIN;
-        return Math.clamp((hEnd-h)/(hEnd-hStart),0,1)
-                *Math.clamp((vEnd-v)/(vEnd-vStart),0,1);
+        return CompatMath.clamp((hEnd-h)/(hEnd-hStart),0,1)
+                *CompatMath.clamp((vEnd-v)/(vEnd-vStart),0,1);
     }
     public static double angle(long seed,int index) {
         if(index<0 || index>=MAX_DENSITY)throw new IllegalArgumentException("Invalid strand index");

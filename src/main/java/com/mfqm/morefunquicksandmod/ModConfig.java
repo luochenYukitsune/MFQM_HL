@@ -1,120 +1,130 @@
 package com.mfqm.morefunquicksandmod;
 
-import net.neoforged.neoforge.common.ModConfigSpec;
+import com.electronwill.nightconfig.core.CommentedConfig;
+import com.electronwill.nightconfig.core.UnmodifiableConfig;
+import com.electronwill.nightconfig.core.file.FileWatcher;
+import net.minecraftforge.common.ForgeConfigSpec;
+import net.minecraftforge.eventbus.api.IEventBus;
+import net.minecraftforge.fml.event.config.ModConfigEvent;
 import org.apache.commons.lang3.tuple.Pair;
+
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.List;
 
 public final class ModConfig {
     public static final ServerConfig SERVER;
-    public static final ModConfigSpec SERVER_SPEC;
+    public static final ForgeConfigSpec SERVER_SPEC;
     public static final ClientConfig CLIENT;
-    public static final ModConfigSpec CLIENT_SPEC;
+    public static final ForgeConfigSpec CLIENT_SPEC;
     public static final CommonConfig COMMON;
-    public static final ModConfigSpec COMMON_SPEC;
+    public static final ForgeConfigSpec COMMON_SPEC;
 
     static {
-        Pair<ServerConfig, ModConfigSpec> serverPair = new ModConfigSpec.Builder().configure(ServerConfig::new);
+        Pair<ServerConfig, ForgeConfigSpec> serverPair = new ForgeConfigSpec.Builder().configure(ServerConfig::new);
         SERVER = serverPair.getLeft();
         SERVER_SPEC = serverPair.getRight();
 
-        Pair<ClientConfig, ModConfigSpec> clientPair = new ModConfigSpec.Builder().configure(ClientConfig::new);
+        Pair<ClientConfig, ForgeConfigSpec> clientPair = new ForgeConfigSpec.Builder().configure(ClientConfig::new);
         CLIENT = clientPair.getLeft();
         CLIENT_SPEC = clientPair.getRight();
 
-        Pair<CommonConfig, ModConfigSpec> commonPair = new ModConfigSpec.Builder().configure(CommonConfig::new);
+        Pair<CommonConfig, ForgeConfigSpec> commonPair = new ForgeConfigSpec.Builder().configure(CommonConfig::new);
         COMMON = commonPair.getLeft();
         COMMON_SPEC = commonPair.getRight();
     }
 
     public static final class ServerConfig {
         // Worldgen toggles (~33 entries)
-        public final ModConfigSpec.BooleanValue genMud;
-        public final ModConfigSpec.BooleanValue genMire;
-        public final ModConfigSpec.BooleanValue genDeepMud;
-        public final ModConfigSpec.BooleanValue genLiquidMire;
-        public final ModConfigSpec.BooleanValue genMoor;
-        public final ModConfigSpec.BooleanValue genBog;
-        public final ModConfigSpec.BooleanValue genMorass;
-        public final ModConfigSpec.BooleanValue genQuicksand;
-        public final ModConfigSpec.BooleanValue genSoftQuicksand;
-        public final ModConfigSpec.BooleanValue genSoftQuicksandForest;
-        public final ModConfigSpec.BooleanValue genJungleQuicksand;
-        public final ModConfigSpec.BooleanValue genSinkingSand;
-        public final ModConfigSpec.BooleanValue genSoftSnow;
-        public final ModConfigSpec.BooleanValue genHardenedClay;
-        public final ModConfigSpec.BooleanValue genSinkingClay;
-        public final ModConfigSpec.BooleanValue genLarvae;
-        public final ModConfigSpec.BooleanValue genWeb;
-        public final ModConfigSpec.BooleanValue genWebSpawner;
-        public final ModConfigSpec.BooleanValue genTar;
-        public final ModConfigSpec.BooleanValue genSlime;
-        public final ModConfigSpec.BooleanValue genCorruptedSand;
-        public final ModConfigSpec.BooleanValue genMeat;
-        public final ModConfigSpec.BooleanValue genMeatSwallow;
-        public final ModConfigSpec.BooleanValue genWastePit;
-        public final ModConfigSpec.BooleanValue genMucusBlossom;
-        public final ModConfigSpec.BooleanValue genMoss;
-        public final ModConfigSpec.BooleanValue genBrownClay;
-        public final ModConfigSpec.BooleanValue genMineralClay;
-        public final ModConfigSpec.BooleanValue genWax;
-        public final ModConfigSpec.BooleanValue genBeeHive;
-        public final ModConfigSpec.BooleanValue genNetherHoney;
-        public final ModConfigSpec.BooleanValue genGravelPit;
-        public final ModConfigSpec.BooleanValue genDesertTombs;
-        public final ModConfigSpec.BooleanValue genHardenedClayPath;
-        public final ModConfigSpec.BooleanValue genNetherWastePit;
-        public final ModConfigSpec.BooleanValue genTempleQuicksand;
-        public final ModConfigSpec.BooleanValue genMarshReforming;
-        public final ModConfigSpec.BooleanValue customSwampWaterColor;
-        public final ModConfigSpec.BooleanValue enableCustomSlimes;
-        public final ModConfigSpec.BooleanValue enableHandRescue;
-        public final ModConfigSpec.IntValue altitudeShift;
+        public final ForgeConfigSpec.BooleanValue genMud;
+        public final ForgeConfigSpec.BooleanValue genMire;
+        public final ForgeConfigSpec.BooleanValue genDeepMud;
+        public final ForgeConfigSpec.BooleanValue genLiquidMire;
+        public final ForgeConfigSpec.BooleanValue genMoor;
+        public final ForgeConfigSpec.BooleanValue genBog;
+        public final ForgeConfigSpec.BooleanValue genMorass;
+        public final ForgeConfigSpec.BooleanValue genQuicksand;
+        public final ForgeConfigSpec.BooleanValue genSoftQuicksand;
+        public final ForgeConfigSpec.BooleanValue genSoftQuicksandForest;
+        public final ForgeConfigSpec.BooleanValue genJungleQuicksand;
+        public final ForgeConfigSpec.BooleanValue genSinkingSand;
+        public final ForgeConfigSpec.BooleanValue genSoftSnow;
+        public final ForgeConfigSpec.BooleanValue genHardenedClay;
+        public final ForgeConfigSpec.BooleanValue genSinkingClay;
+        public final ForgeConfigSpec.BooleanValue genLarvae;
+        public final ForgeConfigSpec.BooleanValue genWeb;
+        public final ForgeConfigSpec.BooleanValue genWebSpawner;
+        public final ForgeConfigSpec.BooleanValue genTar;
+        public final ForgeConfigSpec.BooleanValue genSlime;
+        public final ForgeConfigSpec.BooleanValue genCorruptedSand;
+        public final ForgeConfigSpec.BooleanValue genMeat;
+        public final ForgeConfigSpec.BooleanValue genMeatSwallow;
+        public final ForgeConfigSpec.BooleanValue genWastePit;
+        public final ForgeConfigSpec.BooleanValue genMucusBlossom;
+        public final ForgeConfigSpec.BooleanValue genMoss;
+        public final ForgeConfigSpec.BooleanValue genBrownClay;
+        public final ForgeConfigSpec.BooleanValue genMineralClay;
+        public final ForgeConfigSpec.BooleanValue genWax;
+        public final ForgeConfigSpec.BooleanValue genBeeHive;
+        public final ForgeConfigSpec.BooleanValue genNetherHoney;
+        public final ForgeConfigSpec.BooleanValue genGravelPit;
+        public final ForgeConfigSpec.BooleanValue genDesertTombs;
+        public final ForgeConfigSpec.BooleanValue genHardenedClayPath;
+        public final ForgeConfigSpec.BooleanValue genNetherWastePit;
+        public final ForgeConfigSpec.BooleanValue genTempleQuicksand;
+        public final ForgeConfigSpec.BooleanValue genMarshReforming;
+        public final ForgeConfigSpec.BooleanValue customSwampWaterColor;
+        public final ForgeConfigSpec.BooleanValue enableCustomSlimes;
+        public final ForgeConfigSpec.BooleanValue enableHandRescue;
+        public final ForgeConfigSpec.IntValue altitudeShift;
 
         // Mob spawn toggles
-        public final ModConfigSpec.BooleanValue spawnVoreSlime;
-        public final ModConfigSpec.BooleanValue spawnMuddyBlob;
-        public final ModConfigSpec.BooleanValue spawnSandBlob;
-        public final ModConfigSpec.BooleanValue spawnTarSlime;
+        public final ForgeConfigSpec.BooleanValue spawnVoreSlime;
+        public final ForgeConfigSpec.BooleanValue spawnMuddyBlob;
+        public final ForgeConfigSpec.BooleanValue spawnSandBlob;
+        public final ForgeConfigSpec.BooleanValue spawnTarSlime;
 
         // Runtime recipe/acquisition toggles; never omit registrations or datagen output.
-        public final ModConfigSpec.BooleanValue enableWadingBoots;
-        public final ModConfigSpec.BooleanValue enableLongStick;
-        public final ModConfigSpec.BooleanValue enableRope;
-        public final ModConfigSpec.BooleanValue enableGrapplingHook;
-        public final ModConfigSpec.BooleanValue enableLifeJacket;
-        public final ModConfigSpec.BooleanValue enableGasMask;
-        public final ModConfigSpec.BooleanValue enableSinkingPotion;
-        public final ModConfigSpec.BooleanValue enableLiqGun;
+        public final ForgeConfigSpec.BooleanValue enableWadingBoots;
+        public final ForgeConfigSpec.BooleanValue enableLongStick;
+        public final ForgeConfigSpec.BooleanValue enableRope;
+        public final ForgeConfigSpec.BooleanValue enableGrapplingHook;
+        public final ForgeConfigSpec.BooleanValue enableLifeJacket;
+        public final ForgeConfigSpec.BooleanValue enableGasMask;
+        public final ForgeConfigSpec.BooleanValue enableSinkingPotion;
+        public final ForgeConfigSpec.BooleanValue enableLiqGun;
 
         // Option toggles
-        public final ModConfigSpec.BooleanValue hotTar;
-        public final ModConfigSpec.BooleanValue tentaclesInFlesh;
-        public final ModConfigSpec.BooleanValue mudTentacles;
-        public final ModConfigSpec.BooleanValue gasSlurry;
-        public final ModConfigSpec.BooleanValue bubblesOnSurface;
-        public final ModConfigSpec.BooleanValue tarTreads;
-        public final ModConfigSpec.BooleanValue hookAsRider;
-        public final ModConfigSpec.BooleanValue realisticSuffocation;
-        public final ModConfigSpec.BooleanValue realisticMobSuffocation;
-        public final ModConfigSpec.BooleanValue realisticBoots;
-        public final ModConfigSpec.BooleanValue realisticArmor;
-        public final ModConfigSpec.BooleanValue weightCalc;
-        public final ModConfigSpec.DoubleValue damageMultiplier;
-        public final ModConfigSpec.BooleanValue adhesiveBonds;
-        public final ModConfigSpec.BooleanValue creativeGroundPhysics;
-        public final ModConfigSpec.DoubleValue glueBondDistance, honeyBondDistance, tarBondDistance, slimeBondDistance, mudBondDistance;
-        public final ModConfigSpec.DoubleValue glueActivityRadius, honeyActivityRadius, tarActivityRadius, slimeActivityRadius, mudActivityRadius, boardActivityRadius;
-        public final ModConfigSpec.DoubleValue bootLossChance;
-        public final ModConfigSpec.DoubleValue glueVerticalDistance,honeyVerticalDistance,tarVerticalDistance,slimeVerticalDistance,boardVerticalDistance;
-        public final ModConfigSpec.DoubleValue glueViscosityMultiplier, boardViscosityMultiplier, tarViscosityMultiplier, honeyViscosityMultiplier, slimeViscosityMultiplier;
-        public final ModConfigSpec.DoubleValue glueHookResistanceMultiplier, boardHookResistanceMultiplier, tarHookResistanceMultiplier, honeyHookResistanceMultiplier, slimeHookResistanceMultiplier;
-        public final ModConfigSpec.BooleanValue residualStickyDrag;
-        public final ModConfigSpec.DoubleValue residualDragMultiplier;
-        public final ModConfigSpec.BooleanValue genGluePools, genStickyBoards;
-        public final ModConfigSpec.BooleanValue genJungleTempleStickyBoards, genDesertPyramidStickyBoards, genStrongholdStickyBoards, genMineshaftDungeonStickyBoards;
-        public final ModConfigSpec.IntValue gluePoolChance;
-        public final ModConfigSpec.IntValue gluePoolShallowDepth, gluePoolMinDeepDepth, gluePoolMaxDeepDepth;
+        public final ForgeConfigSpec.BooleanValue hotTar;
+        public final ForgeConfigSpec.BooleanValue tentaclesInFlesh;
+        public final ForgeConfigSpec.BooleanValue mudTentacles;
+        public final ForgeConfigSpec.BooleanValue gasSlurry;
+        public final ForgeConfigSpec.BooleanValue bubblesOnSurface;
+        public final ForgeConfigSpec.BooleanValue tarTreads;
+        public final ForgeConfigSpec.BooleanValue hookAsRider;
+        public final ForgeConfigSpec.BooleanValue realisticSuffocation;
+        public final ForgeConfigSpec.BooleanValue realisticMobSuffocation;
+        public final ForgeConfigSpec.BooleanValue realisticBoots;
+        public final ForgeConfigSpec.BooleanValue realisticArmor;
+        public final ForgeConfigSpec.BooleanValue weightCalc;
+        public final ForgeConfigSpec.DoubleValue damageMultiplier;
+        public final ForgeConfigSpec.BooleanValue adhesiveBonds;
+        public final ForgeConfigSpec.BooleanValue creativeGroundPhysics;
+        public final ForgeConfigSpec.DoubleValue glueBondDistance, honeyBondDistance, tarBondDistance, slimeBondDistance, mudBondDistance;
+        public final ForgeConfigSpec.DoubleValue glueActivityRadius, honeyActivityRadius, tarActivityRadius, slimeActivityRadius, mudActivityRadius, boardActivityRadius;
+        public final ForgeConfigSpec.DoubleValue bootLossChance;
+        public final ForgeConfigSpec.DoubleValue glueVerticalDistance,honeyVerticalDistance,tarVerticalDistance,slimeVerticalDistance,boardVerticalDistance;
+        public final ForgeConfigSpec.DoubleValue glueViscosityMultiplier, boardViscosityMultiplier, tarViscosityMultiplier, honeyViscosityMultiplier, slimeViscosityMultiplier;
+        public final ForgeConfigSpec.DoubleValue glueHookResistanceMultiplier, boardHookResistanceMultiplier, tarHookResistanceMultiplier, honeyHookResistanceMultiplier, slimeHookResistanceMultiplier;
+        public final ForgeConfigSpec.BooleanValue residualStickyDrag;
+        public final ForgeConfigSpec.DoubleValue residualDragMultiplier;
+        public final ForgeConfigSpec.BooleanValue persistentSoleResidue;
+        public final ForgeConfigSpec.BooleanValue genGluePools, genStickyBoards;
+        public final ForgeConfigSpec.BooleanValue genJungleTempleStickyBoards, genDesertPyramidStickyBoards, genStrongholdStickyBoards, genMineshaftDungeonStickyBoards;
+        public final ForgeConfigSpec.IntValue gluePoolChance;
+        public final ForgeConfigSpec.IntValue gluePoolShallowDepth, gluePoolMinDeepDepth, gluePoolMaxDeepDepth;
 
-        ServerConfig(ModConfigSpec.Builder builder) {
+        ServerConfig(ForgeConfigSpec.Builder builder) {
             builder.push("adhesive");
             adhesiveBonds = builder.define("adhesiveBonds", true);
             glueVerticalDistance=builder.defineInRange("glueVerticalDistance",4.,.25,16);
@@ -160,6 +170,8 @@ public final class ModConfig {
             residualStickyDrag = builder.comment("Apply residual sticky drag on footwear after leaving sticky media")
                     .define("residualStickyDrag", true);
             residualDragMultiplier = builder.defineInRange("residualDragMultiplier", 1.0, 0.0, 2.0);
+            persistentSoleResidue = builder.comment("Keep sticky sole residue, drag, footprints, and sole-level coating until washed off in water or rain instead of wearing off while walking")
+                    .define("persistentSoleResidue", true);
             genJungleTempleStickyBoards = builder.define("genJungleTempleStickyBoards", true);
             genDesertPyramidStickyBoards = builder.define("genDesertPyramidStickyBoards", true);
             genStrongholdStickyBoards = builder.define("genStrongholdStickyBoards", true);
@@ -246,23 +258,23 @@ public final class ModConfig {
     }
 
     public static final class ClientConfig {
-        public final ModConfigSpec.BooleanValue forceFirstPerson;
-        public final ModConfigSpec.BooleanValue coverPlayerWithMud;
-        public final ModConfigSpec.BooleanValue customAirHud;
-        public final ModConfigSpec.BooleanValue quicksandOpacity;
-        public final ModConfigSpec.BooleanValue bubbleEffects;
-        public final ModConfigSpec.BooleanValue tarTreadsEffect;
-        public final ModConfigSpec.BooleanValue struggleAnimation, struggleCamera, adhesiveTethers;
-        public final ModConfigSpec.BooleanValue stickyFootprints;
-        public final ModConfigSpec.BooleanValue enableStruggleKey;
-        public final ModConfigSpec.BooleanValue glueCoating3d;
-        public final ModConfigSpec.DoubleValue coatingOpacity,coatingThickness;
-        public final ModConfigSpec.IntValue strandDisplayLimit,strandDensity;
+        public final ForgeConfigSpec.BooleanValue forceFirstPerson;
+        public final ForgeConfigSpec.BooleanValue coverPlayerWithMud;
+        public final ForgeConfigSpec.BooleanValue customAirHud;
+        public final ForgeConfigSpec.BooleanValue quicksandOpacity;
+        public final ForgeConfigSpec.BooleanValue bubbleEffects;
+        public final ForgeConfigSpec.BooleanValue tarTreadsEffect;
+        public final ForgeConfigSpec.BooleanValue struggleAnimation, struggleCamera, adhesiveTethers;
+        public final ForgeConfigSpec.BooleanValue stickyFootprints;
+        public final ForgeConfigSpec.BooleanValue enableStruggleKey;
+        public final ForgeConfigSpec.BooleanValue glueCoating3d;
+        public final ForgeConfigSpec.DoubleValue coatingOpacity,coatingThickness;
+        public final ForgeConfigSpec.IntValue strandDisplayLimit,strandDensity;
         public final java.util.Map<String,MaterialVisuals> materialVisuals;
-        public record MaterialVisuals(ModConfigSpec.DoubleValue opacity,ModConfigSpec.DoubleValue thickness,ModConfigSpec.IntValue strands){}
+        public record MaterialVisuals(ForgeConfigSpec.DoubleValue opacity,ForgeConfigSpec.DoubleValue thickness,ForgeConfigSpec.IntValue strands){}
         public MaterialVisuals visuals(String family){return materialVisuals.get(family);}
 
-        ClientConfig(ModConfigSpec.Builder builder) {
+        ClientConfig(ForgeConfigSpec.Builder builder) {
             builder.push("controls");
             enableStruggleKey = builder.comment("Opt in to the dedicated struggle key (default F); no automatic hints")
                     .define("enableStruggleKey", false);
@@ -302,16 +314,16 @@ public final class ModConfig {
     }
 
     public static final class CommonConfig {
-        public final ModConfigSpec.BooleanValue biomesOPlenty;
-        public final ModConfigSpec.BooleanValue defaultWorld;
-        public final ModConfigSpec.BooleanValue twilightForest;
-        public final ModConfigSpec.BooleanValue betweenlands;
-        public final ModConfigSpec.BooleanValue abyssalcraft;
-        public final ModConfigSpec.BooleanValue wildycraft;
-        public final ModConfigSpec.BooleanValue adventOfAscension;
-        public final ModConfigSpec.BooleanValue extraUtilities;
-        public final ModConfigSpec.BooleanValue forceCustomWorldGen;
-        CommonConfig(ModConfigSpec.Builder builder) {
+        public final ForgeConfigSpec.BooleanValue biomesOPlenty;
+        public final ForgeConfigSpec.BooleanValue defaultWorld;
+        public final ForgeConfigSpec.BooleanValue twilightForest;
+        public final ForgeConfigSpec.BooleanValue betweenlands;
+        public final ForgeConfigSpec.BooleanValue abyssalcraft;
+        public final ForgeConfigSpec.BooleanValue wildycraft;
+        public final ForgeConfigSpec.BooleanValue adventOfAscension;
+        public final ForgeConfigSpec.BooleanValue extraUtilities;
+        public final ForgeConfigSpec.BooleanValue forceCustomWorldGen;
+        CommonConfig(ForgeConfigSpec.Builder builder) {
             builder.push("compat");
             biomesOPlenty = builder.define("biomesOPlenty", true);
             defaultWorld = builder.define("defaultWorld", true);
@@ -324,6 +336,62 @@ public final class ModConfig {
             forceCustomWorldGen = builder.define("forceCustomWorldGen", false);
             builder.pop();
         }
+    }
+
+    static void register(IEventBus modEventBus) {
+        modEventBus.addListener(ModConfig::onConfigLoading);
+        modEventBus.addListener(ModConfig::onConfigReloading);
+    }
+
+    private static boolean isCheckMode() {
+        return Boolean.getBoolean("mfqm.portChecks")
+                || Boolean.getBoolean("mfqm.naturalGlueChecks")
+                || Boolean.getBoolean("mfqm.clientChecks")
+                || Boolean.getBoolean("mfqm.viscosityChecks")
+                || Boolean.getBoolean("mfqm.shaderChecks")
+                || Boolean.getBoolean("mfqm.coatingChecks")
+                || Boolean.getBoolean("mfqm.adhesiveVisualChecks")
+                || Boolean.getBoolean("mfqm.dynamicAdhesionChecks")
+                || !System.getProperty("mfqm.persistencePhase", "").isEmpty();
+    }
+
+    private static void onConfigLoading(ModConfigEvent.Loading event) {
+        if (!isCheckMode()) return;
+        net.minecraftforge.fml.config.ModConfig config = event.getConfig();
+        if (!MFQM.MOD_ID.equals(config.getModId())) return;
+        silenceWatch(config);
+        // Automated checks toggle config values rapidly; detach to a concurrent in-memory
+        // snapshot so NightConfig autosave + FileWatcher never clobber in-flight check state.
+        if (config.getSpec() instanceof ForgeConfigSpec spec && config.getConfigData() != null) {
+            spec.setConfig(copyInMemory(config.getConfigData()));
+            spec.afterReload();
+        }
+    }
+
+    private static void onConfigReloading(ModConfigEvent.Reloading event) {
+        if (!isCheckMode()) return;
+        net.minecraftforge.fml.config.ModConfig config = event.getConfig();
+        if (!MFQM.MOD_ID.equals(config.getModId())) return;
+        silenceWatch(config);
+    }
+
+    private static void silenceWatch(net.minecraftforge.fml.config.ModConfig config) {
+        Path path = config.getFullPath();
+        if (path == null) return;
+        try {
+            // Keep the NightConfig entry intact so ConfigFileTypeHandler.unload removes it cleanly on shutdown.
+            FileWatcher.defaultInstance().setWatch(path, () -> {});
+        } catch (IOException | RuntimeException ignored) {
+        }
+    }
+
+    private static CommentedConfig copyInMemory(UnmodifiableConfig source) {
+        CommentedConfig copy = CommentedConfig.inMemoryConcurrent();
+        for (UnmodifiableConfig.Entry entry : source.entrySet()) {
+            Object value = entry.getRawValue();
+            copy.set(List.of(entry.getKey()), value instanceof UnmodifiableConfig nested ? copyInMemory(nested) : value);
+        }
+        return copy;
     }
 
     private ModConfig() {}

@@ -1,15 +1,15 @@
 package com.mfqm.morefunquicksandmod.blockentity;
 
+import com.mfqm.morefunquicksandmod.CompatMath;
 import com.mfqm.morefunquicksandmod.registry.ModBlockEntities;
 import net.minecraft.core.BlockPos;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.storage.ValueInput;
-import net.minecraft.world.level.storage.ValueOutput;
 import net.minecraft.world.phys.AABB;
 
 public final class MechanismBlockEntity extends BlockEntity {
@@ -34,6 +34,6 @@ public final class MechanismBlockEntity extends BlockEntity {
             entity.setChanged();
         }
     }
-    @Override protected void saveAdditional(ValueOutput output) { super.saveAdditional(output); output.putInt("phase", phase); }
-    @Override protected void loadAdditional(ValueInput input) { super.loadAdditional(input); phase = Math.clamp(input.getIntOr("phase", 0), 0, 39); }
+    @Override protected void saveAdditional(CompoundTag tag) { super.saveAdditional(tag); tag.putInt("phase", phase); }
+    @Override public void load(CompoundTag tag) { super.load(tag); phase = CompatMath.clamp(tag.getInt("phase"), 0, 39); }
 }

@@ -1,5 +1,6 @@
 package com.mfqm.morefunquicksandmod.entity;
 
+import com.mfqm.morefunquicksandmod.CompatMath;
 import com.mfqm.morefunquicksandmod.block.StickyBoardBlock;
 import com.mfqm.morefunquicksandmod.gameplay.GlueColors;
 import com.mfqm.morefunquicksandmod.gameplay.QuicksandPhysics;
@@ -7,6 +8,9 @@ import com.mfqm.morefunquicksandmod.registry.ModEntities;
 import com.mfqm.morefunquicksandmod.registry.ModItems;
 import java.util.function.Predicate;
 import net.minecraft.core.BlockPos;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtUtils;
+import net.minecraft.nbt.Tag;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
@@ -16,7 +20,6 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
@@ -24,8 +27,6 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.level.storage.ValueInput;
-import net.minecraft.world.level.storage.ValueOutput;
 import net.minecraft.world.phys.Vec3;
 
 /** The actual equipment, not a visual copy. Unloading never drops it a second time. */
@@ -37,7 +38,7 @@ public final class StuckBootsEntity extends Entity {
     private long lastRopeTick = Long.MIN_VALUE;
 
     public StuckBootsEntity(EntityType<? extends StuckBootsEntity> type, Level level) { super(type, level); setNoGravity(true); }
-    @Override protected void defineSynchedData(SynchedEntityData.Builder builder) { builder.define(STACK, ItemStack.EMPTY); }
+    @Override protected void defineSynchedData() { entityData.define(STACK, ItemStack.EMPTY); }
     public ItemStack stack() { return entityData.get(STACK).copy(); }
     public BlockPos anchor() { return anchor; }
     @Override public boolean isPickable() { return !isRemoved() && !entityData.get(STACK).isEmpty(); }
@@ -50,10 +51,10 @@ public final class StuckBootsEntity extends Entity {
     /** Injection seam lets checks reproduce a rejected world insertion without clearing equipment. */
     static boolean tryLeaveBehind(LivingEntity victim, BlockPos anchor, Predicate<StuckBootsEntity> insert) {
         if (!(victim.level() instanceof ServerLevel level) || !victim.isAlive() || victim.isSpectator()
-                || victim.hasInfiniteMaterials() || !mediumPresent(level, anchor)) return false;
+                || (victim instanceof Player p && p.getAbilities().instabuild) || !mediumPresent(level, anchor)) return false;
         ItemStack original = victim.getItemBySlot(EquipmentSlot.FEET);
         if (original.isEmpty()) return false;
-        StuckBootsEntity entity = ModEntities.STUCK_BOOTS.get().create(level, EntitySpawnReason.TRIGGERED);
+        StuckBootsEntity entity = ModEntities.STUCK_BOOTS.get().create(level);
         if (entity == null) return false;
         entity.anchor = anchor.immutable();
         ItemStack snapshot = original.copy();
@@ -131,16 +132,16 @@ public final class StuckBootsEntity extends Entity {
             entityData.set(STACK, ItemStack.EMPTY); discard(); return true;
         } finally { transferring = false; }
     }
-    @Override public boolean hurtServer(ServerLevel level, DamageSource source, float amount) { return false; }
-    @Override protected void addAdditionalSaveData(ValueOutput output) {
-        output.store("Item", ItemStack.CODEC, entityData.get(STACK));
-        output.store("Anchor", BlockPos.CODEC, anchor);
-        output.putDouble("RopeProgress", ropeProgress);
+    @Override public boolean hurt(DamageSource source, float amount) { return false; }
+    @Override protected void addAdditionalSaveData(CompoundTag tag) {
+        tag.put("Item", entityData.get(STACK).save(new CompoundTag()));
+        tag.put("Anchor", NbtUtils.writeBlockPos(anchor));
+        tag.putDouble("RopeProgress", ropeProgress);
     }
-    @Override protected void readAdditionalSaveData(ValueInput input) {
-        entityData.set(STACK, input.read("Item", ItemStack.CODEC).orElse(ItemStack.EMPTY));
-        anchor = input.read("Anchor", BlockPos.CODEC).orElse(blockPosition()).immutable();
-        double progress = input.getDoubleOr("RopeProgress", 0);
-        ropeProgress = Double.isFinite(progress) ? Math.clamp(progress, 0, 1) : 0;
+    @Override protected void readAdditionalSaveData(CompoundTag tag) {
+        entityData.set(STACK, tag.contains("Item", Tag.TAG_COMPOUND) ? ItemStack.of(tag.getCompound("Item")) : ItemStack.EMPTY);
+        anchor = tag.contains("Anchor", Tag.TAG_COMPOUND) ? NbtUtils.readBlockPos(tag.getCompound("Anchor")).immutable() : blockPosition().immutable();
+        double progress = tag.getDouble("RopeProgress");
+        ropeProgress = Double.isFinite(progress) ? CompatMath.clamp(progress, 0, 1) : 0;
     }
 }

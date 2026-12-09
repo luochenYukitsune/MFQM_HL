@@ -6,6 +6,9 @@ import com.mfqm.morefunquicksandmod.registry.ModEntities;
 import com.mfqm.morefunquicksandmod.registry.ModItems;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
@@ -21,10 +24,10 @@ import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.MobSpawnType;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.goal.FloatGoal;
@@ -32,12 +35,13 @@ import net.minecraft.world.entity.ai.goal.LookAtPlayerGoal;
 import net.minecraft.world.entity.ai.goal.target.NearestAttackableTargetGoal;
 import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.DiggerItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.SwordItem;
+import net.minecraft.world.item.TridentItem;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.ServerLevelAccessor;
-import net.minecraft.world.level.storage.ValueInput;
-import net.minecraft.world.level.storage.ValueOutput;
 import net.minecraft.world.phys.Vec3;
 
 /** The four legacy blobs share geometry but retain separate capture, combat and habitat rules. */
@@ -83,7 +87,7 @@ public final class BlobEntity extends Monster {
         goalSelector.addGoal(5, new LookAtPlayerGoal(this, Player.class, 12));
         targetSelector.addGoal(1, new NearestAttackableTargetGoal<>(this, Player.class, true));
     }
-    @Override protected void defineSynchedData(SynchedEntityData.Builder builder) { super.defineSynchedData(builder); builder.define(DEPTH, 0F); }
+    @Override protected void defineSynchedData() { super.defineSynchedData(); entityData.define(DEPTH, 0F); }
     public float swallowDepth() { return entityData.get(DEPTH); }
     private void setDepth(float value) { entityData.set(DEPTH, Mth.clamp(value, 0, 14)); }
     @Override public void tick() {
@@ -97,10 +101,10 @@ public final class BlobEntity extends Monster {
         if (attackDelay > 0) --attackDelay;
         Kind kind = kind();
         if (kind == Kind.SAND && (isInWater() || server.isRainingAt(blockPosition())) && tickCount % 20 == 0)
-            super.hurtServer(server, damageSources().drown(), 1);
+            super.hurt(damageSources().drown(), 1);
         LivingEntity victim = getFirstPassenger() instanceof LivingEntity living ? living : null;
         if (victim != null) {
-            if (victim.level() != level() || !victim.isAlive() || victim.isSpectator() || victim.hasInfiniteMaterials() || isInWater()) { releasePassenger(victim); return; }
+            if (victim.level() != level() || !victim.isAlive() || victim.isSpectator() || (victim instanceof Player p && p.getAbilities().instabuild) || isInWater()) { releasePassenger(victim); return; }
             float depth = swallowDepth() + kind.sink;
             if (--pullDelay <= 0) {
                 pullDelay = kind.pullTicks + random.nextInt(10); depth += kind.pulse; squish = 1.5F;
@@ -111,13 +115,13 @@ public final class BlobEntity extends Monster {
             setDepth(depth);
             if (swallowDepth() <= 0) { releasePassenger(victim); return; }
             if (kind != Kind.SAND && tickCount % 20 == 0) {
-                victim.addEffect(new MobEffectInstance(MobEffects.MINING_FATIGUE, 100, kind.effect, false, false));
+                victim.addEffect(new MobEffectInstance(MobEffects.DIG_SLOWDOWN, 100, kind.effect, false, false));
                 victim.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 100, kind.effect, false, false));
-                if (kind == Kind.MUD || kind == Kind.TAR) victim.addEffect(new MobEffectInstance(MobEffects.SLOWNESS, 100, kind == Kind.TAR ? 3 : 0, false, false));
+                if (kind == Kind.MUD || kind == Kind.TAR) victim.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 100, kind == Kind.TAR ? 3 : 0, false, false));
             }
             if (kind != Kind.SAND) QuicksandPhysics.coat(victim, kind.coating, Mth.clamp((int)(depth * 0.8F), 1, 10), kind == Kind.VORE ? 500 : 1000);
             if (depth >= 12.5F && tickCount % (kind == Kind.TAR ? 2 : 4) == 0 && random.nextInt(5) == 0)
-                victim.hurtServer(server, kind == Kind.SAND ? damageSources().inWall() : damageSources().drown(),
+                victim.hurt(kind == Kind.SAND ? damageSources().inWall() : damageSources().drown(),
                         (float)(victim.getMaxHealth() * 0.1 * ModConfig.SERVER.damageMultiplier.get()));
             setDeltaMovement(getDeltaMovement().multiply(0.2, 1, 0.2));
         } else {
@@ -131,12 +135,12 @@ public final class BlobEntity extends Monster {
                 if (target != null) getLookControl().setLookAt(target, 30, 30);
                 playSound(SoundEvents.SLIME_JUMP, 0.5F, 0.7F);
             }
-            if (target instanceof Player player && !player.hasInfiniteMaterials() && !player.isPassenger()
+            if (target instanceof Player player && !player.getAbilities().instabuild && !player.isPassenger()
                     && attackDelay == 0 && getBoundingBox().inflate(0.15).intersects(player.getBoundingBox()) && hasLineOfSight(player)) {
                 attackDelay = 20;
-                if (doHurtTarget(server, player)) {
+                if (doHurtTarget(player)) {
                     float normalizedHealth = player.getHealth() / Math.max(1, player.getMaxHealth() / 20);
-                    if (!isInWater() && random.nextInt(Math.max(1, (int)(normalizedHealth / 4))) == 0 && player.startRiding(this, true, true)) {
+                    if (!isInWater() && random.nextInt(Math.max(1, (int)(normalizedHealth / 4))) == 0 && player.startRiding(this, true)) {
                         setDepth(0.5F); pullDelay = kind.pullTicks;
                     }
                 }
@@ -160,27 +164,28 @@ public final class BlobEntity extends Monster {
         victim.setDeltaMovement(victim.getDeltaMovement().add(0, 0.25, 0));
         victim.hurtMarked = true;
     }
-    @Override public boolean hurtServer(ServerLevel server, DamageSource source, float damage) {
+    @Override public boolean hurt(DamageSource source, float damage) {
+        if (!(level() instanceof ServerLevel server)) return super.hurt(source, damage);
         Kind kind = kind();
         Player theftTarget = null;
         ItemStack theftStack = ItemStack.EMPTY;
         ItemStack theftSnapshot = ItemStack.EMPTY;
-        if (kind == Kind.TAR && source.is(DamageTypeTags.IS_FIRE)) { damage *= 2; igniteForSeconds(5); }
+        if (kind == Kind.TAR && source.is(DamageTypeTags.IS_FIRE)) { damage *= 2; setSecondsOnFire(5); }
         if ((kind == Kind.MUD || kind == Kind.TAR) && server.getDifficulty() == Difficulty.HARD
                 && source.getEntity() instanceof Player player && source.getDirectEntity() == player
-                && !player.hasInfiniteMaterials() && damage < 3F * getMaxHealth()/25F && damage < getHealth()
-                && stolenItems.size() < 5 && (player.getMainHandItem().is(ItemTags.MELEE_WEAPON_ENCHANTABLE) || player.getMainHandItem().is(ItemTags.MINING_ENCHANTABLE))) {
+                && !player.getAbilities().instabuild && damage < 3F * getMaxHealth()/25F && damage < getHealth()
+                && stolenItems.size() < 5 && isStealableTool(player.getMainHandItem())) {
             theftTarget = player; theftStack = player.getMainHandItem(); theftSnapshot = theftStack.copy();
         }
         if (kind == Kind.SAND && !source.is(DamageTypeTags.IS_DROWNING)) {
             damage *= 0.2F;
             if (splitDelay == 0 && source.getDirectEntity() instanceof Player && random.nextInt(5) == 0 && getHealth() > damage) {
                 splitDelay = 200;
-                BlobEntity split = ModEntities.SAND_BLOB.get().create(server, EntitySpawnReason.TRIGGERED);
+                BlobEntity split = ModEntities.SAND_BLOB.get().create(server);
                 if (split != null) { split.setPos(getX()+0.8, getY(), getZ()); split.splitDelay = 200; server.addFreshEntity(split); setHealth(getMaxHealth()); }
             }
         }
-        boolean result = super.hurtServer(server, source, damage);
+        boolean result = super.hurt(source, damage);
         // Damage hooks and invulnerability may reject a hit or change its held item.
         // Transfer only the exact equipment that qualified for an accepted, nonlethal hit.
         if (result && isAlive() && theftTarget != null && stolenItems.size() < 5
@@ -195,10 +200,13 @@ public final class BlobEntity extends Monster {
         }
         return result;
     }
-    @Override protected void dropCustomDeathLoot(ServerLevel server, DamageSource source, boolean recentlyHit) {
-        super.dropCustomDeathLoot(server, source, recentlyHit);
-        int looting = source.getEntity() instanceof LivingEntity attacker
-                ? net.minecraft.world.item.enchantment.EnchantmentHelper.getEnchantmentLevel(server.registryAccess().lookupOrThrow(net.minecraft.core.registries.Registries.ENCHANTMENT).getOrThrow(net.minecraft.world.item.enchantment.Enchantments.LOOTING), attacker) : 0;
+    private static boolean isStealableTool(ItemStack stack) {
+        return stack.is(ItemTags.TOOLS) || stack.getItem() instanceof SwordItem
+                || stack.getItem() instanceof DiggerItem || stack.getItem() instanceof TridentItem;
+    }
+    @Override protected void dropCustomDeathLoot(DamageSource source, int looting, boolean recentlyHit) {
+        super.dropCustomDeathLoot(source, looting, recentlyHit);
+        if (!(level() instanceof ServerLevel server)) return;
         if (kind() == Kind.SAND) {
             dropCount(server, Items.SLIME_BALL, Math.max(0, (random.nextInt(2) + random.nextInt(1 + looting)) * 2 - 2));
             dropCount(server, ModItems.byId("soft_quicksand"), Math.max(0, random.nextInt(2) + random.nextInt(1 + looting) - 1));
@@ -209,9 +217,9 @@ public final class BlobEntity extends Monster {
             if (kind() == Kind.TAR) dropCount(server, Items.COAL, 1 + random.nextInt(4) + random.nextInt(1 + looting));
         }
     }
-    @Override protected void dropEquipment(ServerLevel server) {
-        super.dropEquipment(server);
-        returnStolenItems(server);
+    @Override protected void dropEquipment() {
+        super.dropEquipment();
+        if (level() instanceof ServerLevel server) returnStolenItems(server);
     }
     @Override public void remove(RemovalReason reason) {
         // Unloading and dimension transfer preserve the saved inventory. Destructive
@@ -223,22 +231,31 @@ public final class BlobEntity extends Monster {
         if (stolenItems.isEmpty()) return;
         var items = java.util.List.copyOf(stolenItems);
         stolenItems.clear();
-        for (ItemStack stack : items) spawnAtLocation(server, stack);
+        for (ItemStack stack : items) spawnAtLocation(stack);
     }
-    private void dropCount(ServerLevel level, net.minecraft.world.item.Item item, int amount) { if (amount > 0) spawnAtLocation(level, new ItemStack(item, amount)); }
+    private void dropCount(ServerLevel level, net.minecraft.world.item.Item item, int amount) { if (amount > 0) spawnAtLocation(new ItemStack(item, amount)); }
     @Override public boolean removeWhenFarAway(double distance) { return stolenItems.isEmpty() && getPassengers().isEmpty(); }
     @Override protected SoundEvent getHurtSound(DamageSource source) { return SoundEvents.SLIME_HURT; }
     @Override protected SoundEvent getDeathSound() { return SoundEvents.SLIME_DEATH; }
-    @Override protected void addAdditionalSaveData(ValueOutput output) {
-        super.addAdditionalSaveData(output); output.putFloat("SwallowDepth", swallowDepth()); output.putInt("SplitCooldown", splitDelay);
-        var list = output.list("StolenItems", ItemStack.CODEC); stolenItems.forEach(list::add);
+    @Override public void addAdditionalSaveData(CompoundTag tag) {
+        super.addAdditionalSaveData(tag); tag.putFloat("SwallowDepth", swallowDepth()); tag.putInt("SplitCooldown", splitDelay);
+        ListTag list = new ListTag();
+        for (ItemStack stack : stolenItems) {
+            if (!stack.isEmpty()) list.add(stack.save(new CompoundTag()));
+        }
+        tag.put("StolenItems", list);
     }
-    @Override protected void readAdditionalSaveData(ValueInput input) {
-        super.readAdditionalSaveData(input); setDepth(input.getFloatOr("SwallowDepth", 0)); splitDelay = Math.max(0, input.getIntOr("SplitCooldown", 0));
-        stolenItems.clear(); for (ItemStack stack : input.listOrEmpty("StolenItems", ItemStack.CODEC)) if (stolenItems.size() < 5 && !stack.isEmpty()) stolenItems.add(stack);
+    @Override public void readAdditionalSaveData(CompoundTag tag) {
+        super.readAdditionalSaveData(tag); setDepth(tag.getFloat("SwallowDepth")); splitDelay = Math.max(0, tag.getInt("SplitCooldown"));
+        stolenItems.clear();
+        ListTag list = tag.getList("StolenItems", Tag.TAG_COMPOUND);
+        for (int i = 0; i < list.size() && stolenItems.size() < 5; i++) {
+            ItemStack stack = ItemStack.of(list.getCompound(i));
+            if (!stack.isEmpty()) stolenItems.add(stack);
+        }
         if (!stolenItems.isEmpty()) setPersistenceRequired();
     }
-    public static boolean canSpawn(EntityType<BlobEntity> type, ServerLevelAccessor level, EntitySpawnReason reason, BlockPos pos, RandomSource random) {
+    public static boolean canSpawn(EntityType<BlobEntity> type, ServerLevelAccessor level, MobSpawnType reason, BlockPos pos, RandomSource random) {
         if (level.getDifficulty() == Difficulty.PEACEFUL || !ModConfig.SERVER.enableCustomSlimes.get()) return false;
         String id = BuiltInRegistries.ENTITY_TYPE.getKey(type).getPath();
         boolean enabled = switch (id) { case "muddy_blob" -> ModConfig.SERVER.spawnMuddyBlob.get(); case "sand_blob" -> ModConfig.SERVER.spawnSandBlob.get(); case "tar_slime" -> ModConfig.SERVER.spawnTarSlime.get(); default -> ModConfig.SERVER.spawnVoreSlime.get(); };

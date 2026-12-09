@@ -1,8 +1,8 @@
 package com.mfqm.morefunquicksandmod.worldgen;
 
+import com.google.gson.JsonDeserializationContext;
+import com.google.gson.JsonObject;
 import com.mfqm.morefunquicksandmod.MFQM;
-import com.mojang.serialization.MapCodec;
-import com.mojang.serialization.codecs.RecordCodecBuilder;
 import java.util.List;
 import java.util.function.Consumer;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -15,17 +15,15 @@ import net.minecraft.world.level.storage.loot.entries.LootPoolEntryType;
 import net.minecraft.world.level.storage.loot.entries.LootPoolSingletonContainer;
 import net.minecraft.world.level.storage.loot.functions.LootItemFunction;
 import net.minecraft.world.level.storage.loot.predicates.LootItemCondition;
-import net.neoforged.neoforge.registries.DeferredHolder;
-import net.neoforged.neoforge.registries.DeferredRegister;
+import net.minecraftforge.registries.DeferredRegister;
+import net.minecraftforge.registries.RegistryObject;
 
 /** Hive bonus uses actual registered items in place of obsolete numeric item IDs. */
 public final class RegistryBonusLootEntry extends LootPoolSingletonContainer {
-    public static final MapCodec<RegistryBonusLootEntry> CODEC = RecordCodecBuilder.mapCodec(instance ->
-            singletonFields(instance).apply(instance, RegistryBonusLootEntry::new));
     public static final DeferredRegister<LootPoolEntryType> TYPES = DeferredRegister.create(Registries.LOOT_POOL_ENTRY_TYPE, MFQM.MOD_ID);
-    private static final DeferredHolder<LootPoolEntryType, LootPoolEntryType> TYPE = TYPES.register("registry_bonus", () -> new LootPoolEntryType(CODEC));
+    private static final RegistryObject<LootPoolEntryType> TYPE = TYPES.register("registry_bonus", () -> new LootPoolEntryType(new Serializer()));
     private static List<Item> candidates;
-    private RegistryBonusLootEntry(int weight, int quality, List<LootItemCondition> conditions, List<LootItemFunction> functions) {
+    private RegistryBonusLootEntry(int weight, int quality, LootItemCondition[] conditions, LootItemFunction[] functions) {
         super(weight, quality, conditions, functions);
     }
     @Override public LootPoolEntryType getType() { return TYPE.get(); }
@@ -43,5 +41,13 @@ public final class RegistryBonusLootEntry extends LootPoolSingletonContainer {
         } else count = 1 + random.nextInt(max);
         stack.setCount(Math.min(count, stack.getMaxStackSize()));
         output.accept(stack);
+    }
+
+    public static final class Serializer extends LootPoolSingletonContainer.Serializer<RegistryBonusLootEntry> {
+        @Override
+        protected RegistryBonusLootEntry deserialize(JsonObject json, JsonDeserializationContext context,
+                int weight, int quality, LootItemCondition[] conditions, LootItemFunction[] functions) {
+            return new RegistryBonusLootEntry(weight, quality, conditions, functions);
+        }
     }
 }

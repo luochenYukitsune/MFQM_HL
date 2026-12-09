@@ -5,6 +5,10 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.particles.BlockParticleOption;
 import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtUtils;
+import net.minecraft.nbt.Tag;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
@@ -12,14 +16,12 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.entity.EntityType;
-import net.minecraft.world.entity.projectile.throwableitemprojectile.ThrowableItemProjectile;
+import net.minecraft.world.entity.projectile.ThrowableItemProjectile;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.storage.ValueInput;
-import net.minecraft.world.level.storage.ValueOutput;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 
@@ -30,7 +32,7 @@ public final class LiquidProjectileEntity extends ThrowableItemProjectile {
     public void setMedium(BlockState state) { entityData.set(MEDIUM, state); }
     public BlockState medium() { return entityData.get(MEDIUM); }
     @Override protected Item getDefaultItem() { return Items.SPLASH_POTION; }
-    @Override protected void defineSynchedData(SynchedEntityData.Builder builder) { super.defineSynchedData(builder); builder.define(MEDIUM, Blocks.AIR.defaultBlockState()); }
+    @Override protected void defineSynchedData() { super.defineSynchedData(); entityData.define(MEDIUM, Blocks.AIR.defaultBlockState()); }
     @Override public void tick() {
         super.tick(); if (tickCount > 200 && !level().isClientSide()) discard();
         if (level().isClientSide() && !medium().isAir()) level().addParticle(new BlockParticleOption(ParticleTypes.BLOCK, medium()), getX(), getY(), getZ(), 0,0,0);
@@ -59,6 +61,9 @@ public final class LiquidProjectileEntity extends ThrowableItemProjectile {
                 com.mfqm.morefunquicksandmod.gameplay.MediumReactions.fuse(level, pos);
         }
     }
-    @Override protected void addAdditionalSaveData(ValueOutput output) { super.addAdditionalSaveData(output); output.store("Medium", BlockState.CODEC, medium()); }
-    @Override protected void readAdditionalSaveData(ValueInput input) { super.readAdditionalSaveData(input); setMedium(input.read("Medium", BlockState.CODEC).orElse(Blocks.AIR.defaultBlockState())); }
+    @Override public void addAdditionalSaveData(CompoundTag tag) { super.addAdditionalSaveData(tag); tag.put("Medium", NbtUtils.writeBlockState(medium())); }
+    @Override public void readAdditionalSaveData(CompoundTag tag) {
+        super.readAdditionalSaveData(tag);
+        setMedium(tag.contains("Medium", Tag.TAG_COMPOUND) ? NbtUtils.readBlockState(level().holderLookup(Registries.BLOCK), tag.getCompound("Medium")) : Blocks.AIR.defaultBlockState());
+    }
 }

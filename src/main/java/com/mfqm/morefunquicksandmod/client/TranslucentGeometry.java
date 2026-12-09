@@ -4,11 +4,11 @@ import com.mfqm.morefunquicksandmod.MFQM;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.renderer.texture.OverlayTexture;
-import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceLocation;
 
 /** Texture alpha survives shader packs that discard vertex alpha. Each tile has a uniform alpha. */
 final class TranslucentGeometry {
-    static final Identifier TEXTURE=Identifier.fromNamespaceAndPath(MFQM.MOD_ID,"textures/entity/translucent_alpha.png");
+    static final ResourceLocation TEXTURE=MFQM.id("textures/entity/translucent_alpha.png");
     static void quad(VertexConsumer vertices,PoseStack.Pose matrix,CoatingVoxels.Quad q,int color,int light,double textureOpacity) {
         int tint=CoatingAppearance.tint(q.color(),color,textureOpacity);
         int alpha=tint>>>24;
@@ -40,12 +40,12 @@ final class TranslucentGeometry {
         vertexRaw(vertices,matrix,dx,dy,dz,tnx,tny,tnz,opaque,light,u0,v1);
     }
     private static void vertexRaw(VertexConsumer out,PoseStack.Pose matrix,float x,float y,float z,float nx,float ny,float nz,int color,int light,float u,float v) {
-        out.addVertex(matrix,x,y,z).setColor(color).setUv(u,v)
-                .setOverlay(OverlayTexture.NO_OVERLAY).setLight(light).setNormal(nx,ny,nz);
+        out.vertex(matrix.pose(),x,y,z).color(color).uv(u,v)
+                .overlayCoords(OverlayTexture.NO_OVERLAY).uv2(light).normal(nx,ny,nz).endVertex();
     }
     private static void vertex(VertexConsumer out,PoseStack.Pose matrix,CoatingVoxels.Vec p,CoatingVoxels.Vec n,int color,int light,float u,float v) {
-        out.addVertex(matrix,(float)p.x(),(float)p.y(),(float)p.z()).setColor(color).setUv(u,v)
-                .setOverlay(OverlayTexture.NO_OVERLAY).setLight(light).setNormal(matrix,(float)n.x(),(float)n.y(),(float)n.z());
+        out.vertex(matrix.pose(),(float)p.x(),(float)p.y(),(float)p.z()).color(color).uv(u,v)
+                .overlayCoords(OverlayTexture.NO_OVERLAY).uv2(light).normal(matrix.normal(),(float)n.x(),(float)n.y(),(float)n.z()).endVertex();
     }
     static void texturedQuad(VertexConsumer vertices,PoseStack.Pose matrix,CoatingVoxels.Quad q,double[] uv,int color,int light) {
         int opaque=color|0xff000000;

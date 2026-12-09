@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [1.20.1-forge]
   pull_request:
-    branches: [main]
+    branches: [1.20.1-forge]
   workflow_dispatch:
 
 permissions:
@@ -22,11 +22,11 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up JDK 21
+      - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: '17'
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -41,14 +41,14 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install pillow numpy
 
-      - name: Build JAR and run 13 Java assertion suites
+      - name: Build JAR and run 17 Java assertion suites
         run: sh ./gradlew build --no-daemon --stacktrace --console=plain
 
       - name: Verify built JAR and ported resources
         shell: bash
         run: |
           shopt -s nullglob
-          jars=(build/libs/MFQM-neoforge-*.jar)
+          jars=(build/libs/MFQM-forge-1.20.1-*.jar)
           mod_jars=()
           for f in "${jars[@]}"; do
             case "$f" in
@@ -91,6 +91,7 @@ jobs:
               Path("docs/adhesive-gameplay.md"),
               Path("docs/shader-compatibility.md"),
               Path("docs/ci-automation.md"),
+              Path("docs/forge-1.20.1-research.md"),
           ]
           excluded = {Path("tools/test_smoke_installed_client.py")}
           bad_pattern = re.compile(r"(?:[A-Za-z]:[/\\](?:Users|download|mc)[/\\]|/" + r"Users/)", re.I)
@@ -119,9 +120,9 @@ jobs:
       - name: Upload built mod JAR
         uses: actions/upload-artifact@v4
         with:
-          name: mfqm-mod-jar
+          name: MFQM-forge-1.20.1-jar
           path: |
-            build/libs/MFQM-neoforge-*.jar
+            build/libs/MFQM-forge-1.20.1-*.jar
             !build/libs/*-sources.jar
             !build/libs/*-javadoc.jar
           if-no-files-found: error

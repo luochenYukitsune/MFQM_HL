@@ -1,5 +1,7 @@
 package com.mfqm.morefunquicksandmod.gameplay;
 
+import com.mfqm.morefunquicksandmod.CompatMath;
+
 /** Pure bounded movement and finite short-hop rules, independent of rendering and Minecraft. */
 public final class AdhesiveMotion {
     public record Point(double x,double y,double z) {}
@@ -45,7 +47,7 @@ public final class AdhesiveMotion {
     }
     public static double restLength(double fullRadius) { return fullRadius*.95; }
     public static double radius(double fullRadius,double maxDistance,double strength) {
-        return fullRadius+(maxDistance*1.25-fullRadius)*(1-Math.clamp(strength,0,1));
+        return fullRadius+(maxDistance*1.25-fullRadius)*(1-CompatMath.clamp(strength,0,1));
     }
     public static double inputScale(String material,double depth,double strength) {
         return inputScale(material, depth, strength, 1.0);
@@ -53,7 +55,7 @@ public final class AdhesiveMotion {
     public static double inputScale(String material,double depth,double strength,double viscosity) {
         if(!Double.isFinite(viscosity) || viscosity<0)throw new IllegalArgumentException("Invalid viscosity");
         double base=switch(material){case "sticky_board"->1.5;case "glue"->.65;case "tar"->.85;case "honey"->1.1;default->.8;};
-        return base/(1+Math.max(0,depth)*.6)*(1+.25*(1-Math.clamp(strength,0,1)))/Math.max(0.1,viscosity);
+        return base/(1+Math.max(0,depth)*.6)*(1+.25*(1-CompatMath.clamp(strength,0,1)))/Math.max(0.1,viscosity);
     }
     private AdhesiveMotion(){}
 }

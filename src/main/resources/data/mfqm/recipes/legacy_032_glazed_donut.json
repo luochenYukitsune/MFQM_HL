@@ -1,0 +1,25 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "result": {
+    "item": "mfqm:glazed_donut",
+    "count": 4
+  },
+  "ingredients": [
+    {
+      "item": "mfqm:donut"
+    },
+    {
+      "item": "mfqm:donut"
+    },
+    {
+      "item": "mfqm:donut"
+    },
+    {
+      "item": "mfqm:donut"
+    },
+    {
+      "item": "mfqm:chocolate_bucket"
+    }
+  ]
+}

@@ -1,5 +1,6 @@
 package com.mfqm.morefunquicksandmod.worldgen;
 
+import com.mfqm.morefunquicksandmod.MFQM;
 import com.mfqm.morefunquicksandmod.ModConfig;
 import com.mfqm.morefunquicksandmod.block.StickyBoardBlock;
 import java.util.ArrayList;
@@ -7,7 +8,7 @@ import java.util.HashSet;
 import java.util.List;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.ServerLevelAccessor;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
@@ -16,7 +17,7 @@ import net.minecraft.world.level.levelgen.structure.templatesystem.StructurePlac
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplateManager;
 
 public final class DesertTombPiece extends TemplateStructurePiece {
-    private static final Identifier TEMPLATE = Identifier.fromNamespaceAndPath("mfqm", "desert_tomb");
+    private static final ResourceLocation TEMPLATE = MFQM.id("desert_tomb");
     public DesertTombPiece(StructureTemplateManager manager, BlockPos pos) {
         super(ModWorldgen.TOMB_PIECE.get(), 0, manager, TEMPLATE, TEMPLATE.toString(), new StructurePlaceSettings(), pos);
     }

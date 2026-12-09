@@ -26,8 +26,8 @@ class ReleaseHelperTests(unittest.TestCase):
             (
                 f"org.gradle.jvmargs=-Xmx4G{eol}"
                 f"mod_version={mod_version}{eol}"
-                f"neo_version=21.11.45{eol}"
-                f"minecraft_version=1.21.11{eol}"
+                f"forge_version=1.20.1-47.4.28{eol}"
+                f"minecraft_version=1.20.1{eol}"
             ).encode("utf-8")
         )
         try:
@@ -164,6 +164,8 @@ class ReleaseHelperTests(unittest.TestCase):
             self.assertLess(notes.index("修复粘着贴图路径分隔符兼容问题"), notes.index("normalize linux manifest path"))
             self.assertLess(notes.index("新增自动发版工作流"), notes.index("add workflow"))
             self.assertIn("### 文档与说明\n\n- docs: 修正玩法文档说明 (`6666666`)", notes)
+            self.assertIn("MFQM-forge-1.20.1-0.7.7-inside.jar", notes)
+            self.assertIn("Forge 47.4.28 / Java 17", notes)
             self.assertIn("SHA256SUMS-0.7.7-inside.txt", notes)
             self.assertNotIn("MFQM-icon.png", notes)
             self.assertNotIn("-source.zip", notes)

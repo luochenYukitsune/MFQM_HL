@@ -5,8 +5,13 @@ import com.mfqm.morefunquicksandmod.gameplay.QuicksandPhysics;
 import com.mfqm.morefunquicksandmod.gameplay.SyncedAdhesiveConfig;
 import com.mfqm.morefunquicksandmod.ModConfig;
 import com.mfqm.morefunquicksandmod.registry.ModItems;
+import java.lang.ref.WeakReference;
+import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtUtils;
+import net.minecraft.nbt.Tag;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
@@ -16,15 +21,13 @@ import net.minecraft.sounds.SoundEvents;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.EntityReference;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.entity.projectile.ProjectileUtil;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.level.storage.ValueInput;
-import net.minecraft.world.level.storage.ValueOutput;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
@@ -36,7 +39,8 @@ public final class ConnectorEntity extends Projectile {
     private static final EntityDataAccessor<Integer> TARGET_ID = SynchedEntityData.defineId(ConnectorEntity.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Float> LENGTH = SynchedEntityData.defineId(ConnectorEntity.class, EntityDataSerializers.FLOAT);
     private static final EntityDataAccessor<Boolean> ATTACHED = SynchedEntityData.defineId(ConnectorEntity.class, EntityDataSerializers.BOOLEAN);
-    private EntityReference<Entity> grabbed;
+    private UUID grabbed;
+    private WeakReference<Entity> grabbedRef;
     private BlockPos support;
     private float strain;
     private long lastControlTick = Long.MIN_VALUE;
@@ -46,10 +50,25 @@ public final class ConnectorEntity extends Projectile {
     public double maxLength() { return kind().equals("hook") ? 48 : kind().equals("rescue") ? 1.5 : 32; }
     public float ropeLength() { return entityData.get(LENGTH); }
     public boolean attached() { return entityData.get(ATTACHED); }
-    public void bindTarget(Entity target) { grabbed = EntityReference.of(target); entityData.set(TARGET_ID, target.getId()); setPos(target.getX(),target.getY()+target.getBbHeight()*0.5,target.getZ()); attach(); }
+    private Entity resolveGrabbed() {
+        Entity cached = grabbedRef == null ? null : grabbedRef.get();
+        if (cached != null) {
+            if (!cached.isRemoved()) return cached;
+            grabbedRef = null;
+        }
+        if (grabbed != null && level() instanceof ServerLevel server) {
+            Entity resolved = server.getEntity(grabbed);
+            if (resolved != null) {
+                grabbedRef = new WeakReference<>(resolved);
+                return resolved;
+            }
+        }
+        return null;
+    }
+    public void bindTarget(Entity target) { grabbed = target.getUUID(); grabbedRef = new WeakReference<>(target); entityData.set(TARGET_ID, target.getId()); setPos(target.getX(),target.getY()+target.getBbHeight()*0.5,target.getZ()); attach(); }
     @Override public void setOwner(Entity entity) { super.setOwner(entity); entityData.set(OWNER_ID, entity == null ? -1 : entity.getId()); }
     public Entity visibleOwner() { return level().isClientSide() ? level().getEntity(entityData.get(OWNER_ID)) : getOwner(); }
-    public Entity visibleTarget() { return level().isClientSide() ? level().getEntity(entityData.get(TARGET_ID)) : EntityReference.get(grabbed, level(), Entity.class); }
+    public Entity visibleTarget() { return level().isClientSide() ? level().getEntity(entityData.get(TARGET_ID)) : resolveGrabbed(); }
     public boolean isOwnedBy(ServerPlayer player) { return getOwner() == player && player.level() == level(); }
     public boolean holdingTool(ServerPlayer player) {
         String item = kind().equals("hook") ? "grappling_hook" : kind().equals("rescue") ? "rescuing" : "rope";
@@ -63,8 +82,8 @@ public final class ConnectorEntity extends Projectile {
         float change = action == 1 ? 0.15F : -0.15F;
         entityData.set(LENGTH, net.minecraft.util.Mth.clamp(ropeLength()+change, 0.5F, (float)maxLength()));
     }
-    @Override protected void defineSynchedData(SynchedEntityData.Builder builder) {
-        builder.define(OWNER_ID, -1); builder.define(TARGET_ID, -1); builder.define(LENGTH, 1.5F); builder.define(ATTACHED, false);
+    @Override protected void defineSynchedData() {
+        entityData.define(OWNER_ID, -1); entityData.define(TARGET_ID, -1); entityData.define(LENGTH, 1.5F); entityData.define(ATTACHED, false);
     }
     @Override public void tick() {
         super.tick();
@@ -81,7 +100,7 @@ public final class ConnectorEntity extends Projectile {
             if (distanceToSqr(player) > maxLength()*maxLength() || tickCount > 100) discard();
             return;
         }
-        Entity target = EntityReference.get(grabbed, level(), Entity.class);
+        Entity target = resolveGrabbed();
         if (grabbed != null) {
             if (target == null || !target.isAlive() || target.level()!=level()) { discard(); return; }
             setPos(target.getX(), target.getY()+target.getBbHeight()*0.5, target.getZ()); entityData.set(TARGET_ID, target.getId());
@@ -106,7 +125,7 @@ public final class ConnectorEntity extends Projectile {
                 player.hurtMarked = true;
                 strain += (float)Math.max(0, stretch - (kind().equals("hook") ? 6 : 3))*0.05F*(float)Math.max(1.0, hookResistance);
             }
-            if (strain>2 && tickCount%16==0 && !player.hasInfiniteMaterials()) {
+            if (strain>2 && tickCount%16==0 && !player.getAbilities().instabuild) {
                 ItemStack tool=player.getMainHandItem().is(ModItems.byId(kind().equals("hook")?"grappling_hook":"rope"))?player.getMainHandItem():player.getOffhandItem();
                 if(tool.isDamageableItem()){
                     if(tool.getDamageValue()+2>=tool.getMaxDamage()){breakConnection(player,true);return;}
@@ -123,12 +142,12 @@ public final class ConnectorEntity extends Projectile {
     }
     @Override protected void onHitEntity(EntityHitResult hit) {
         Entity target = hit.getEntity();
-        if (target == getOwner() || target.isSpectator() || (target instanceof LivingEntity living && living.hasInfiniteMaterials())) return;
+        if (target == getOwner() || target.isSpectator() || (target instanceof Player p && p.getAbilities().instabuild)) return;
         if (!(target instanceof LivingEntity) && !(kind().equals("rope") && target instanceof StuckBootsEntity)) return;
-        if(kind().equals("hook") && target instanceof LivingEntity living && level() instanceof ServerLevel server)living.hurtServer(server,damageSources().thrown(this,getOwner()),1.5F);
+        if(kind().equals("hook") && target instanceof LivingEntity living && !level().isClientSide())living.hurt(damageSources().thrown(this,getOwner()),1.5F);
         bindTarget(target);
         // Legacy HookAsRider was a helper mounting workaround, not permission to mount the player.
-        if(target instanceof LivingEntity && ModConfig.SERVER.hookAsRider.get() && !(target instanceof BlobEntity) && !(target instanceof net.minecraft.world.entity.player.Player))startRiding(target,false,true);
+        if(target instanceof LivingEntity && ModConfig.SERVER.hookAsRider.get() && !(target instanceof BlobEntity) && !(target instanceof Player))startRiding(target,false);
     }
     @Override protected void onHitBlock(BlockHitResult hit) {
         var state = level().getBlockState(hit.getBlockPos());
@@ -185,13 +204,13 @@ public final class ConnectorEntity extends Projectile {
     private void breakConnection(ServerPlayer player, boolean damaged) {
         if (damaged && kind().equals("hook")) {
             ItemStack held = player.getMainHandItem().is(ModItems.byId("grappling_hook")) ? player.getMainHandItem() : player.getOffhandItem();
-            if (!player.hasInfiniteMaterials()) { held.shrink(1); player.getInventory().placeItemBackInInventory(new ItemStack(ModItems.byId("broken_grappling_hook"))); }
-            spawnAtLocation(player.level(), ModItems.byId("hook"));
+            if (!player.getAbilities().instabuild) { held.shrink(1); player.getInventory().placeItemBackInInventory(new ItemStack(ModItems.byId("broken_grappling_hook"))); }
+            spawnAtLocation(ModItems.byId("hook"));
         }
-        if(damaged && kind().equals("rope") && !player.hasInfiniteMaterials()){
+        if(damaged && kind().equals("rope") && !player.getAbilities().instabuild){
             ItemStack held=player.getMainHandItem().is(ModItems.byId("rope"))?player.getMainHandItem():player.getOffhandItem();if(held.is(ModItems.byId("rope")))held.shrink(1);
         }
-        playSound(SoundEvents.ITEM_BREAK.value(), 0.7F, 0.8F); discard();
+        playSound(SoundEvents.ITEM_BREAK, 0.7F, 0.8F); discard();
     }
     @Override public void remove(Entity.RemovalReason reason){
         if(reason.shouldDestroy() && !level().isClientSide() && kind().equals("rescue") && getOwner() instanceof ServerPlayer player){
@@ -200,16 +219,21 @@ public final class ConnectorEntity extends Projectile {
         }
         super.remove(reason);
     }
-    @Override public boolean hurtServer(ServerLevel server, DamageSource source, float damage) { return false; }
-    @Override protected void addAdditionalSaveData(ValueOutput output) {
-        super.addAdditionalSaveData(output); EntityReference.store(grabbed, output, "Grabbed");
-        if (support != null) output.store("Support", BlockPos.CODEC, support);
-        output.putBoolean("Attached", attached()); output.putFloat("Length", ropeLength()); output.putFloat("Strain", strain);
+    @Override public boolean hurt(DamageSource source, float damage) { return false; }
+    @Override protected void addAdditionalSaveData(CompoundTag tag) {
+        super.addAdditionalSaveData(tag);
+        if (grabbed != null) tag.putUUID("Grabbed", grabbed);
+        if (support != null) tag.put("Support", NbtUtils.writeBlockPos(support));
+        tag.putBoolean("Attached", attached()); tag.putFloat("Length", ropeLength()); tag.putFloat("Strain", strain);
     }
-    @Override protected void readAdditionalSaveData(ValueInput input) {
-        super.readAdditionalSaveData(input); grabbed = input.read("Grabbed", EntityReference.<Entity>codec()).orElse(null);
-        support = input.read("Support", BlockPos.CODEC).orElse(null); entityData.set(ATTACHED, input.getBooleanOr("Attached", false));
-        entityData.set(LENGTH, net.minecraft.util.Mth.clamp(input.getFloatOr("Length", 1.5F), 0.5F, (float)maxLength()));
-        strain = Math.max(0, input.getFloatOr("Strain", 0));
+    @Override protected void readAdditionalSaveData(CompoundTag tag) {
+        super.readAdditionalSaveData(tag);
+        grabbed = tag.hasUUID("Grabbed") ? tag.getUUID("Grabbed") : null;
+        grabbedRef = null;
+        support = tag.contains("Support", Tag.TAG_COMPOUND) ? NbtUtils.readBlockPos(tag.getCompound("Support")) : null;
+        entityData.set(ATTACHED, tag.getBoolean("Attached"));
+        float len = tag.contains("Length", Tag.TAG_ANY_NUMERIC) ? tag.getFloat("Length") : 1.5F;
+        entityData.set(LENGTH, net.minecraft.util.Mth.clamp(len, 0.5F, (float)maxLength()));
+        strain = Math.max(0, tag.getFloat("Strain"));
     }
 }

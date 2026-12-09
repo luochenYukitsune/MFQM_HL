@@ -1,0 +1,13 @@
+{
+  "type": "minecraft:smelting",
+  "category": "misc",
+  "ingredient": {
+    "item": "mfqm:chocolate_powder_bucket"
+  },
+  "result": {
+    "item": "mfqm:chocolate_bucket",
+    "count": 1
+  },
+  "experience": 0.0,
+  "cookingtime": 200
+}

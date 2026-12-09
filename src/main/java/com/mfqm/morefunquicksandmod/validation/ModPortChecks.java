@@ -9,12 +9,17 @@ import com.mfqm.morefunquicksandmod.worldgen.LegacyStructures;
 import com.mfqm.morefunquicksandmod.worldgen.LegacyChunkConversions;
 import java.util.ArrayList;
 import net.minecraft.core.BlockPos;
-import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.TransientCraftingContainer;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Blocks;
-import net.neoforged.bus.api.IEventBus;
-import net.neoforged.neoforge.event.server.ServerStartedEvent;
+import net.minecraftforge.event.OnDatapackSyncEvent;
+import net.minecraftforge.event.server.ServerStartedEvent;
+import net.minecraftforge.eventbus.api.IEventBus;
 
 /** Explicit -PmfqmPortChecks runner. Use only the isolated validation world. */
 public final class ModPortChecks {
@@ -25,14 +30,14 @@ public final class ModPortChecks {
         bus.addListener(com.mfqm.morefunquicksandmod.entity.BootPersistenceChecks::tick);
         bus.addListener(com.mfqm.morefunquicksandmod.worldgen.NaturalGlueChecks::tick);
     }
-    private static void reloaded(net.neoforged.neoforge.event.OnDatapackSyncEvent event) {
+    private static void reloaded(OnDatapackSyncEvent event) {
         if (!initialChecksComplete || event.getPlayer() != null) return;
         try {
             verifyAcquisitionRecipe(event.getPlayerList().getServer().overworld());
             var server = event.getPlayerList().getServer();
             for (String result : com.mfqm.morefunquicksandmod.compat.CompatRecipeChecks.verifyLive(server.overworld()))
                 MFQM.LOGGER.info("MFQM_RELOAD_PASS {}", result);
-            long compat = server.getRecipeManager().getRecipes().stream().filter(holder -> holder.id().identifier().getNamespace().equals("mfqm") && holder.id().identifier().getPath().startsWith("compat/")).count();
+            long compat = server.getRecipeManager().getRecipes().stream().filter(recipe -> recipe.getId().getNamespace().equals("mfqm") && recipe.getId().getPath().startsWith("compat/")).count();
             MFQM.LOGGER.info("MFQM_RELOAD_CHECKS_COMPLETE longStick={} compat={}", com.mfqm.morefunquicksandmod.ModConfig.SERVER.enableLongStick.get(), compat);
         } catch (Throwable failure) {
             MFQM.LOGGER.error("MFQM_RELOAD_CHECKS_FAILED", failure);
@@ -67,7 +72,7 @@ public final class ModPortChecks {
     }
     private static java.util.List<String> worldgen(ServerLevel level) {
         var results = new ArrayList<String>();
-        var template = level.getStructureManager().get(Identifier.fromNamespaceAndPath("mfqm", "desert_tomb")).orElseThrow();
+        var template = level.getStructureManager().get(MFQM.id("desert_tomb")).orElseThrow();
         if (!template.getSize().equals(new net.minecraft.core.Vec3i(48, 20, 27))) throw new IllegalStateException("Tomb dimensions differ from original");
         results.add("legacy desert tomb NBT resolves with original 48x20x27 dimensions");
         BlockPos base = new BlockPos(144, 240, 96);
@@ -88,8 +93,7 @@ public final class ModPortChecks {
                 .withParameter(net.minecraft.world.level.storage.loot.parameters.LootContextParams.ORIGIN, net.minecraft.world.phys.Vec3.atCenterOf(base))
                 .create(net.minecraft.world.level.storage.loot.parameters.LootContextParamSets.CHEST);
         for (String name : java.util.List.of("desert_tomb", "desert_tomb_rare", "honey")) {
-            var key = net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.LOOT_TABLE, Identifier.fromNamespaceAndPath("mfqm", "chests/" + name));
-            var table = level.getServer().reloadableRegistries().getLootTable(key);
+            var table = level.getServer().getLootData().getLootTable(MFQM.id("chests/" + name));
             if (table == net.minecraft.world.level.storage.loot.LootTable.EMPTY) throw new IllegalStateException("Missing chest table " + name);
             for (int seed = 1; seed <= 8; seed++) for (var item : table.getRandomItems(params, seed))
                 if (item.isEmpty() || item.getCount() > item.getMaxStackSize()) throw new IllegalStateException("Invalid chest reward " + name);
@@ -116,13 +120,16 @@ public final class ModPortChecks {
         return results;
     }
     private static void verifyAcquisitionRecipe(ServerLevel level) {
-        var recipeKey = net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.RECIPE, Identifier.fromNamespaceAndPath("mfqm", "legacy_014_long_stick"));
+        var recipeKey = MFQM.id("legacy_014_long_stick");
         boolean enabled = com.mfqm.morefunquicksandmod.ModConfig.SERVER.enableLongStick.get();
         if (level.getServer().getRecipeManager().byKey(recipeKey).isPresent() != enabled) throw new IllegalStateException("Recipe availability ignores server config");
-        var input = net.minecraft.world.item.crafting.CraftingInput.of(3, 3, java.util.List.of(
-                net.minecraft.world.item.ItemStack.EMPTY, net.minecraft.world.item.ItemStack.EMPTY, new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.STICK),
-                net.minecraft.world.item.ItemStack.EMPTY, new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.SLIME_BALL), net.minecraft.world.item.ItemStack.EMPTY,
-                new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.STICK), net.minecraft.world.item.ItemStack.EMPTY, net.minecraft.world.item.ItemStack.EMPTY));
+        var input = new TransientCraftingContainer(new AbstractContainerMenu(null, 0) {
+            @Override public ItemStack quickMoveStack(Player player, int index) { return ItemStack.EMPTY; }
+            @Override public boolean stillValid(Player player) { return false; }
+        }, 3, 3);
+        input.setItem(2, new ItemStack(Items.STICK));
+        input.setItem(4, new ItemStack(Items.SLIME_BALL));
+        input.setItem(6, new ItemStack(Items.STICK));
         var crafted = level.getServer().getRecipeManager().getRecipeFor(net.minecraft.world.item.crafting.RecipeType.CRAFTING, input, level);
         if (crafted.isPresent() != enabled) throw new IllegalStateException("Actual crafting ignores server config");
     }

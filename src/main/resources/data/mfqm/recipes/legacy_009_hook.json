@@ -1,0 +1,27 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "result": {
+    "item": "mfqm:hook",
+    "count": 1
+  },
+  "pattern": [
+    " i ",
+    "iri",
+    "i i"
+  ],
+  "key": {
+    "i": {
+      "item": "minecraft:iron_ingot"
+    },
+    "r": {
+      "item": "minecraft:redstone"
+    }
+  },
+  "forge:conditions": [
+    {
+      "type": "mfqm:item_enabled",
+      "item": "hook"
+    }
+  ]
+}

@@ -2,6 +2,7 @@ package com.mfqm.morefunquicksandmod.item;
 
 import com.mfqm.morefunquicksandmod.gameplay.GlueColors;
 import com.mfqm.morefunquicksandmod.registry.ModBlocks;
+import javax.annotation.Nullable;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
@@ -9,7 +10,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionHand;
-import net.minecraft.world.InteractionResult;
+import net.minecraft.world.InteractionResultHolder;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.Item;
@@ -20,7 +21,6 @@ import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.level.block.entity.FuelValues;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.gameevent.GameEvent;
 import net.minecraft.world.phys.BlockHitResult;
@@ -35,28 +35,28 @@ public final class LegacyBucketItem extends Item {
         super(properties.stacksTo(1).craftRemainder(Items.BUCKET));
         this.block = block; this.variant = variant; this.fuel = fuel;
     }
-    @Override public InteractionResult use(Level level, Player player, InteractionHand hand) {
+    @Override public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
         ItemStack stack = player.getItemInHand(hand);
         BlockHitResult hit = getPlayerPOVHitResult(level, player, ClipContext.Fluid.NONE);
-        if (hit.getType() != HitResult.Type.BLOCK) return InteractionResult.PASS;
+        if (hit.getType() != HitResult.Type.BLOCK) return InteractionResultHolder.pass(stack);
         BlockPos clicked = hit.getBlockPos();
         BlockPos pos = level.getBlockState(clicked).canBeReplaced() ? clicked : clicked.relative(hit.getDirection());
-        if (!level.mayInteract(player, clicked) || !player.mayUseItemAt(pos, hit.getDirection(), stack)) return InteractionResult.FAIL;
+        if (!level.mayInteract(player, clicked) || !player.mayUseItemAt(pos, hit.getDirection(), stack)) return InteractionResultHolder.fail(stack);
         if (block.equals("slurry") && hit.getDirection() == Direction.UP && FertilizerItem.grow(level, clicked, player, 3)) {
             if (!level.isClientSide()) player.setItemInHand(hand, ItemUtils.createFilledResult(stack, player, new ItemStack(Items.BUCKET)));
-            return InteractionResult.SUCCESS;
+            return InteractionResultHolder.sidedSuccess(player.getItemInHand(hand), level.isClientSide());
         }
-        if (!level.getBlockState(pos).canBeReplaced()) return InteractionResult.FAIL;
+        if (!level.getBlockState(pos).canBeReplaced()) return InteractionResultHolder.fail(stack);
         if (level instanceof ServerLevel) {
             String targetBlock = block.equals("glue") ? GlueColors.fluidId(GlueColors.bucketColor(stack)) : block;
             BlockState state = targetBlock.equals("minecraft:sand") ? Blocks.SAND.defaultBlockState() : ModBlocks.byId(targetBlock).defaultBlockState();
             if (state.hasProperty(LegacyBlockItem.VARIANT)) state = state.setValue(LegacyBlockItem.VARIANT, variant);
-            if (!level.setBlock(pos, state, 3)) return InteractionResult.FAIL;
+            if (!level.setBlock(pos, state, 3)) return InteractionResultHolder.fail(stack);
             level.playSound(null, pos, SoundEvents.BUCKET_EMPTY, SoundSource.BLOCKS, 1, 1);
             level.gameEvent(player, GameEvent.FLUID_PLACE, pos);
             player.setItemInHand(hand, ItemUtils.createFilledResult(stack, player, new ItemStack(Items.BUCKET)));
         }
-        return InteractionResult.SUCCESS;
+        return InteractionResultHolder.sidedSuccess(player.getItemInHand(hand), level.isClientSide());
     }
     @Override public Component getName(ItemStack stack) {
         if (block.equals("glue")) {
@@ -68,7 +68,7 @@ public final class LegacyBucketItem extends Item {
         }
         return super.getName(stack);
     }
-    @Override public int getBurnTime(ItemStack stack, RecipeType<?> recipeType, FuelValues values) {
-        return fuel > 0 ? fuel : super.getBurnTime(stack, recipeType, values);
+    @Override public int getBurnTime(ItemStack stack, @Nullable RecipeType<?> recipeType) {
+        return fuel > 0 ? fuel : super.getBurnTime(stack, recipeType);
     }
 }

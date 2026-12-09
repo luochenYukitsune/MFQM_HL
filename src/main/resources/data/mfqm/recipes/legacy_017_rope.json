@@ -1,0 +1,27 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "result": {
+    "item": "mfqm:rope",
+    "count": 1
+  },
+  "pattern": [
+    "xxs",
+    "xx ",
+    "xxs"
+  ],
+  "key": {
+    "x": {
+      "item": "minecraft:string"
+    },
+    "s": {
+      "item": "minecraft:slime_ball"
+    }
+  },
+  "forge:conditions": [
+    {
+      "type": "mfqm:item_enabled",
+      "item": "rope"
+    }
+  ]
+}

@@ -6,26 +6,23 @@ import com.mfqm.morefunquicksandmod.registry.ModItems;
 import com.mojang.authlib.GameProfile;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.server.level.ClientInformation;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.util.ProblemReporter;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.EntitySpawnReason;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.storage.TagValueInput;
-import net.minecraft.world.level.storage.TagValueOutput;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.neoforge.common.util.FakePlayer;
+import net.minecraftforge.common.util.FakePlayer;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -41,7 +38,7 @@ public final class EntityPortChecks {
         AABB area=new AABB(origin).inflate(8);
         var existingItems=level.getEntitiesOfClass(ItemEntity.class,area).stream().map(Entity::getUUID).collect(java.util.stream.Collectors.toSet());
         GameProfile profile=new GameProfile(UUID.fromString("0786af38-a8cd-4e11-8c97-c49f129d1a62"),"MFQMEntityProbe");
-        ServerPlayer player=new ServerPlayer(level.getServer(),level,profile,ClientInformation.createDefault());
+        ServerPlayer player=new ServerPlayer(level.getServer(),level,profile);
         // FakePlayer supplies a packet sink; use a normal ServerPlayer because FakePlayer forbids all mounts.
         player.connection=new FakePlayer(level,profile).connection;
         player.setPos(origin.getX()+.5,origin.getY()+.1,origin.getZ()+.5);
@@ -50,7 +47,7 @@ public final class EntityPortChecks {
             for (String id : List.of("vore_slime", "muddy_blob", "sand_blob", "tar_slime", "bee", "tentacles", "mud_tentacles", "bubble", "tar_treads", "slime_hole", "long_stick", "rope", "hook", "rescue", "sinking_potion", "liquid_ball", "adhesive_tether", "stuck_boots"))
                 require(net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(ModEntities.byId(id)).getPath().equals(id), "exact entity identity " + id);
             for(var holder:ModEntities.ENTITIES.getEntries()){
-                Entity entity=holder.get().create(level,EntitySpawnReason.TRIGGERED);require(entity!=null,"create "+holder.getId());probes.add(entity);
+                Entity entity=holder.get().create(level);require(entity!=null,"create "+holder.getId());probes.add(entity);
                 entity.setPos(origin.getX()+.5,origin.getY()+2,origin.getZ()+.5);
                 require(level.addFreshEntity(entity),"spawn "+holder.getId());
                 if(entity instanceof BlobEntity blob){require(blob.getMaxHealth()==blob.kind().health,"health "+blob.kind());require(blob.getAttributeValue(Attributes.ATTACK_DAMAGE)==blob.kind().damage,"attack "+blob.kind());}
@@ -60,27 +57,27 @@ public final class EntityPortChecks {
             for(int dy=-1;dy<=3;dy++)for(int dx=-1;dx<=1;dx++)for(int dz=-1;dz<=1;dz++){
                 BlockPos pos=origin.offset(dx,dy,dz);require(level.hasChunkAt(pos),"probe loaded");saved.put(pos,level.getBlockState(pos));level.setBlock(pos,dy==-1?Blocks.STONE.defaultBlockState():Blocks.AIR.defaultBlockState(),2);
             }
-            BlobEntity mud=ModEntities.MUDDY_BLOB.get().create(level,EntitySpawnReason.TRIGGERED);require(mud!=null,"mud blob");probes.add(mud);mud.setPos(player.position());
-            require(player.startRiding(mud,true,true),"capture actual player passenger");mud.tick();
+            BlobEntity mud=ModEntities.MUDDY_BLOB.get().create(level);require(mud!=null,"mud blob");probes.add(mud);mud.setPos(player.position());
+            require(player.startRiding(mud,true),"capture actual player passenger");mud.tick();
             require(player.getVehicle()==mud && mud.swallowDepth()>0,"captured passenger sinks");
             mud.rescuePassenger(player,1);require(player.getVehicle()==null && mud.swallowDepth()==0,"rescue releases captured passenger");
             passed.add("actual player passenger capture, synchronized swallow depth, and rescue release");
             level.getServer().setDifficulty(Difficulty.HARD,true);
             player.setItemInHand(InteractionHand.MAIN_HAND,new ItemStack(Items.WOODEN_SWORD));
-            mud.hurtServer(level,level.damageSources().playerAttack(player),1);
+            mud.hurt(level.damageSources().playerAttack(player),1);
             require(player.getMainHandItem().isEmpty() && !mud.removeWhenFarAway(10000),"weak melee weapon stolen and protected from despawn");
-            var output=TagValueOutput.createWithContext(ProblemReporter.DISCARDING,level.registryAccess());mud.addAdditionalSaveData(output);
-            BlobEntity loaded=ModEntities.MUDDY_BLOB.get().create(level,EntitySpawnReason.LOAD);require(loaded!=null,"load blob");probes.add(loaded);loaded.setPos(player.position());
-            loaded.readAdditionalSaveData(TagValueInput.create(ProblemReporter.DISCARDING,level.registryAccess(),output.buildResult()));
+            var output=new CompoundTag();mud.addAdditionalSaveData(output);
+            BlobEntity loaded=ModEntities.MUDDY_BLOB.get().create(level);require(loaded!=null,"load blob");probes.add(loaded);loaded.setPos(player.position());
+            loaded.readAdditionalSaveData(output);
             require(!loaded.removeWhenFarAway(10000),"stolen inventory survives Value I/O");
             loaded.invulnerableTime = 0;
-            require(loaded.hurtServer(level,level.damageSources().genericKill(),1000), "actual loaded blob death");
+            require(loaded.hurt(level.damageSources().genericKill(),1000), "actual loaded blob death");
             require(level.getEntitiesOfClass(ItemEntity.class,area).stream().anyMatch(item->!existingItems.contains(item.getUUID()) && item.getItem().is(Items.WOODEN_SWORD)),"death returns stolen original tool");
             passed.add("HARD tool theft, persistent inventory, no natural despawn, and death item return");
             var pit=ModBlocks.byId("swallowing_flesh").defaultBlockState();level.setBlock(origin,pit,2);
-            TentacleEntity tentacle=ModEntities.TENTACLES.get().create(level,EntitySpawnReason.TRIGGERED);require(tentacle!=null,"tentacle");probes.add(tentacle);tentacle.setPos(Vec3.atCenterOf(origin));tentacle.bind(player);tentacle.tick();
+            TentacleEntity tentacle=ModEntities.TENTACLES.get().create(level);require(tentacle!=null,"tentacle");probes.add(tentacle);tentacle.setPos(Vec3.atCenterOf(origin));tentacle.bind(player);tentacle.tick();
             require(tentacle.extension()>0 && tentacle.victim()==player,"valid pit grows appendage with UUID victim");
-            require(tentacle.hurtServer(level,level.damageSources().playerAttack(player),20),"appendage destructible");tentacle.tick();require(tentacle.isRemoved(),"broken appendage retracts");
+            require(tentacle.hurt(level.damageSources().playerAttack(player),20),"appendage destructible");tentacle.tick();require(tentacle.isRemoved(),"broken appendage retracts");
             passed.add("valid-pit appendage target binding, growth, damage, and retraction");
             for (String medium : List.of("mud", "jungle_quicksand", "soft_quicksand", "swallowing_flesh")) {
                 boolean isMud = !medium.equals("swallowing_flesh");
@@ -102,7 +99,7 @@ public final class EntityPortChecks {
             }
             passed.add("all four legacy tentacle media survive spawning and pull; unsupported pits reject spawning");
             for(Direction direction:Direction.Plane.HORIZONTAL)level.setBlock(origin.relative(direction),Blocks.AIR.defaultBlockState(),2);level.setBlock(origin,Blocks.AIR.defaultBlockState(),2);
-            LiquidProjectileEntity potion=ModEntities.SINKING_POTION.get().create(level,EntitySpawnReason.TRIGGERED);require(potion!=null,"potion");probes.add(potion);potion.setOwner(player);potion.setMedium(ModBlocks.byId("sinky_liquid").defaultBlockState());potion.setPos(Vec3.atCenterOf(origin));
+            LiquidProjectileEntity potion=ModEntities.SINKING_POTION.get().create(level);require(potion!=null,"potion");probes.add(potion);potion.setOwner(player);potion.setMedium(ModBlocks.byId("sinky_liquid").defaultBlockState());potion.setPos(Vec3.atCenterOf(origin));
             // Placement levels and terrain fusion have separate checks. Keep this impact probe
             // deterministic by avoiding the 30 possible fusion attempts (five cells x six sides).
             // Seed 86610 was found against LegacyRandomSource's exact nextInt(3) algorithm.
@@ -120,19 +117,19 @@ public final class EntityPortChecks {
                 level.setBlock(origin, Blocks.AIR.defaultBlockState(), 2);
                 level.setBlock(origin.below(), Blocks.STONE.defaultBlockState(), 2);
                 level.setBlock(origin.east().below(), Blocks.GRASS_BLOCK.defaultBlockState(), 2);
-                var ball = ModEntities.LIQUID_BALL.get().create(level, EntitySpawnReason.TRIGGERED);
+                var ball = ModEntities.LIQUID_BALL.get().create(level);
                 require(ball != null, "liquid ammunition probe"); probes.add(ball);
                 ball.setOwner(player); ball.setMedium(fill); ball.setPos(Vec3.atCenterOf(origin));
                 ball.onHit(new BlockHitResult(Vec3.atCenterOf(origin), Direction.UP, origin.below(), false));
                 var splash = level.getBlockState(origin);
                 require(splash.is(fill.getBlock()) && splash.getValue(net.minecraft.world.level.block.LiquidBlock.LEVEL) == 7 && !splash.getFluidState().isSource(), "gun uses one quantum of " + fill);
-                require(((net.minecraft.world.level.block.LiquidBlock) splash.getBlock()).pickupBlock(player, level, origin, splash).isEmpty(), "gun splash cannot refill buckets");
+                require(((net.minecraft.world.level.block.LiquidBlock) splash.getBlock()).pickupBlock(level, origin, splash).isEmpty(), "gun splash cannot refill buckets");
                 for (int i = 0; i < 40; i++) com.mfqm.morefunquicksandmod.gameplay.MediumReactions.fuse(level, origin);
                 require(level.getBlockState(origin.below()).is(Blocks.STONE) && level.getBlockState(origin.east().below()).is(Blocks.GRASS_BLOCK), "ordinary ammunition never fuses terrain");
             }
             passed.add("water/lava/honey gun impacts cannot produce bucket sources or fuse surrounding terrain");
             player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
-            var victim = net.minecraft.world.entity.EntityType.PIG.create(level, EntitySpawnReason.TRIGGERED);
+            var victim = EntityType.PIG.create(level);
             require(victim != null, "hand rescue victim"); probes.add(victim);
             victim.setPos(player.position().add(.8, 0, 0)); level.addFreshEntity(victim);
             for (int up = 0; up <= 2; up++) level.setBlock(origin.above(up), Blocks.AIR.defaultBlockState(), 2);
@@ -160,7 +157,7 @@ public final class EntityPortChecks {
             }
             player.setHealth(player.getMaxHealth()); victim.setHealth(victim.getMaxHealth());
             passed.add("rescue clears connection, held-use and temporary item on either death or owner dimension change");
-            ConnectorEntity rope=ModEntities.ROPE.get().create(level,EntitySpawnReason.TRIGGERED);require(rope!=null,"rope");probes.add(rope);rope.setOwner(player);rope.setPos(player.getEyePosition());player.setItemInHand(InteractionHand.MAIN_HAND,new ItemStack(ModItems.byId("rope")));
+            ConnectorEntity rope=ModEntities.ROPE.get().create(level);require(rope!=null,"rope");probes.add(rope);rope.setOwner(player);rope.setPos(player.getEyePosition());player.setItemInHand(InteractionHand.MAIN_HAND,new ItemStack(ModItems.byId("rope")));
             float before=rope.ropeLength();rope.control(player,0);require(rope.ropeLength()<before,"owner reeling bounded length");float changed=rope.ropeLength();rope.control(player,1);require(rope.ropeLength()==changed,"duplicate same-tick control ignored");
             passed.add("server-owned connector reeling and duplicate intent rate limit");
             return List.copyOf(passed);

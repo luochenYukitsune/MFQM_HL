@@ -1,0 +1,27 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "result": {
+    "item": "mfqm:long_stick",
+    "count": 1
+  },
+  "pattern": [
+    "  t",
+    " s ",
+    "t  "
+  ],
+  "key": {
+    "t": {
+      "item": "minecraft:stick"
+    },
+    "s": {
+      "item": "minecraft:slime_ball"
+    }
+  },
+  "forge:conditions": [
+    {
+      "type": "mfqm:item_enabled",
+      "item": "long_stick"
+    }
+  ]
+}

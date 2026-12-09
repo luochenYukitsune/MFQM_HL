@@ -1,13 +1,12 @@
 package com.mfqm.morefunquicksandmod.gameplay;
 
-import net.minecraft.network.RegistryFriendlyByteBuf;
-import net.minecraft.network.codec.StreamCodec;
-import net.minecraft.world.level.storage.ValueInput;
-import net.minecraft.world.level.storage.ValueOutput;
-import net.neoforged.neoforge.common.util.ValueIOSerializable;
+import com.mfqm.morefunquicksandmod.CompatMath;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
+import net.minecraft.network.FriendlyByteBuf;
 
 /** Persistent coating and synchronized contact data; death creates a clean state. */
-public final class SinkingState implements ValueIOSerializable {
+public final class SinkingState {
     public int air = 300;
     public int coatingLevel;
     public int coatingTicks;
@@ -33,9 +32,9 @@ public final class SinkingState implements ValueIOSerializable {
     public long externalMotionSequence;
     public net.minecraft.world.phys.Vec3 adhesiveForce = net.minecraft.world.phys.Vec3.ZERO;
     public net.minecraft.world.phys.Vec3 adhesiveOrigin;
-    public double adhesiveStrength=1;
-    public String adhesiveMaterial="";
-    public AdhesiveMotion.Jump adhesiveJump=new AdhesiveMotion.Jump();
+    public double adhesiveStrength = 1;
+    public String adhesiveMaterial = "";
+    public AdhesiveMotion.Jump adhesiveJump = new AdhesiveMotion.Jump();
     public long preparedTick = Long.MIN_VALUE;
     public long nativeTravelTick = Long.MIN_VALUE;
     public net.minecraft.world.phys.Vec3 lowSpeedVelocity = net.minecraft.world.phys.Vec3.ZERO;
@@ -56,93 +55,149 @@ public final class SinkingState implements ValueIOSerializable {
     /** Synchronized release snapshot; meaningful only for the same board and coating episode. */
     public boolean boardReleased;
     public final java.util.List<AdhesionController.Anchor> anchors = new java.util.ArrayList<>();
-    public long lastAnchorTick=Long.MIN_VALUE;
+    public long lastAnchorTick = Long.MIN_VALUE;
     public net.minecraft.world.phys.Vec3 lastAnchorPosition;
     public int glueColor = 0;
     public int soleResidueTicks = 0;
+    public String soleResidueType = "";
     /** Transient walk distance accumulator and previous XZ for sole residue depletion. */
     public double residualStepDistance;
     public double previousX = Double.NaN;
     public double previousZ = Double.NaN;
 
-    public static final StreamCodec<RegistryFriendlyByteBuf, SinkingState> STREAM_CODEC = new StreamCodec<>() {
-        @Override public SinkingState decode(RegistryFriendlyByteBuf buffer) {
-            var state = new SinkingState();
-            state.air = buffer.readVarInt();
-            state.coatingLevel = buffer.readVarInt();
-            state.coatingTicks = buffer.readVarInt();
-            state.coatingType = buffer.readUtf(64);
-            state.material = buffer.readUtf(64);
-            state.depth = buffer.readDouble();
-            state.eyesCovered = buffer.readBoolean();
-            state.struggleAnimationTick = buffer.readLong();
-            state.struggleSide = buffer.readVarInt();
-            state.adhesiveConnections = buffer.readVarInt();
-            state.boardReleased = buffer.readBoolean();
-            state.episodeBoard = buffer.readBoolean() ? buffer.readBlockPos() : null;
-            state.previousBoardCharge = buffer.readVarInt();
-            state.cachedLoad = Math.clamp(buffer.readDouble(), 0, 4);
-            state.rescueTicks = Math.clamp(buffer.readVarInt(), 0, 6);
-            state.rescueSequence = buffer.readLong();
-            state.totalStruggleSink = Math.max(0, buffer.readDouble());
-            state.adhesiveForce = new net.minecraft.world.phys.Vec3(buffer.readDouble(), buffer.readDouble(), buffer.readDouble());
-            state.contactTicks = Math.max(0,buffer.readVarInt());
-            state.externalMotionTicks = Math.clamp(buffer.readVarInt(),0,4);
-            state.externalMotionSequence = buffer.readLong();
-            state.adhesiveOrigin=buffer.readBoolean()?new net.minecraft.world.phys.Vec3(buffer.readDouble(),buffer.readDouble(),buffer.readDouble()):null;
-            state.adhesiveStrength=buffer.readDouble();state.adhesiveMaterial=buffer.readUtf(64);
-            state.glueColor = Math.clamp(buffer.readVarInt(), 0, 15);
-            state.soleResidueTicks = Math.clamp(buffer.readVarInt(), 0, 1200);
-            return state;
+    public void writeSync(FriendlyByteBuf buffer) {
+        buffer.writeVarInt(air);
+        buffer.writeVarInt(coatingLevel);
+        buffer.writeVarInt(coatingTicks);
+        buffer.writeUtf(coatingType, 64);
+        buffer.writeUtf(material, 64);
+        buffer.writeDouble(depth);
+        buffer.writeBoolean(eyesCovered);
+        buffer.writeLong(struggleAnimationTick);
+        buffer.writeVarInt(struggleSide);
+        buffer.writeVarInt(adhesiveConnections);
+        buffer.writeBoolean(boardReleased);
+        buffer.writeBoolean(episodeBoard != null);
+        if (episodeBoard != null) buffer.writeBlockPos(episodeBoard);
+        buffer.writeVarInt(previousBoardCharge);
+        buffer.writeDouble(cachedLoad);
+        buffer.writeVarInt(rescueTicks);
+        buffer.writeLong(rescueSequence);
+        buffer.writeDouble(totalStruggleSink);
+        buffer.writeDouble(adhesiveForce.x);
+        buffer.writeDouble(adhesiveForce.y);
+        buffer.writeDouble(adhesiveForce.z);
+        buffer.writeVarInt(contactTicks);
+        buffer.writeVarInt(externalMotionTicks);
+        buffer.writeLong(externalMotionSequence);
+        buffer.writeBoolean(adhesiveOrigin != null);
+        if (adhesiveOrigin != null) {
+            buffer.writeDouble(adhesiveOrigin.x);
+            buffer.writeDouble(adhesiveOrigin.y);
+            buffer.writeDouble(adhesiveOrigin.z);
         }
-        @Override public void encode(RegistryFriendlyByteBuf buffer, SinkingState state) {
-            buffer.writeVarInt(state.air);
-            buffer.writeVarInt(state.coatingLevel);
-            buffer.writeVarInt(state.coatingTicks);
-            buffer.writeUtf(state.coatingType, 64);
-            buffer.writeUtf(state.material, 64);
-            buffer.writeDouble(state.depth);
-            buffer.writeBoolean(state.eyesCovered);
-            buffer.writeLong(state.struggleAnimationTick);
-            buffer.writeVarInt(state.struggleSide);
-            buffer.writeVarInt(state.adhesiveConnections);
-            buffer.writeBoolean(state.boardReleased);
-            buffer.writeBoolean(state.episodeBoard != null);
-            if(state.episodeBoard != null)buffer.writeBlockPos(state.episodeBoard);
-            buffer.writeVarInt(state.previousBoardCharge);
-            buffer.writeDouble(state.cachedLoad);
-            buffer.writeVarInt(state.rescueTicks);
-            buffer.writeLong(state.rescueSequence);
-            buffer.writeDouble(state.totalStruggleSink);
-            buffer.writeDouble(state.adhesiveForce.x);
-            buffer.writeDouble(state.adhesiveForce.y);
-            buffer.writeDouble(state.adhesiveForce.z);
-            buffer.writeVarInt(state.contactTicks);
-            buffer.writeVarInt(state.externalMotionTicks);
-            buffer.writeLong(state.externalMotionSequence);
-            buffer.writeBoolean(state.adhesiveOrigin!=null);
-            if(state.adhesiveOrigin!=null){buffer.writeDouble(state.adhesiveOrigin.x);buffer.writeDouble(state.adhesiveOrigin.y);buffer.writeDouble(state.adhesiveOrigin.z);}
-            buffer.writeDouble(state.adhesiveStrength);buffer.writeUtf(state.adhesiveMaterial,64);
-            buffer.writeVarInt(Math.clamp(state.glueColor, 0, 15));
-            buffer.writeVarInt(Math.clamp(state.soleResidueTicks, 0, 1200));
-        }
-    };
-
-    @Override public void serialize(ValueOutput output) {
-        output.putInt("air", air);
-        output.putInt("coating_level", coatingLevel);
-        output.putInt("coating_ticks", coatingTicks);
-        output.putString("coating_type", coatingType);
-        output.putInt("glue_color", Math.clamp(glueColor, 0, 15));
-        output.putInt("sole_residue_ticks", Math.clamp(soleResidueTicks, 0, 1200));
+        buffer.writeDouble(adhesiveStrength);
+        buffer.writeUtf(adhesiveMaterial, 64);
+        buffer.writeVarInt(CompatMath.clamp(glueColor, 0, 15));
+        buffer.writeVarInt(CompatMath.clamp(soleResidueTicks, 0, 1200));
+        buffer.writeUtf(soleResidueType == null ? "" : soleResidueType, 64);
     }
-    @Override public void deserialize(ValueInput input) {
-        air = Math.clamp(input.getIntOr("air", 300), -1, 300);
-        coatingLevel = Math.clamp(input.getIntOr("coating_level", 0), 0, 10);
-        coatingTicks = Math.max(0, input.getIntOr("coating_ticks", 0));
-        coatingType = input.getStringOr("coating_type", "");
+
+    public static SinkingState readSync(FriendlyByteBuf buffer) {
+        var state = new SinkingState();
+        state.air = buffer.readVarInt();
+        state.coatingLevel = buffer.readVarInt();
+        state.coatingTicks = buffer.readVarInt();
+        state.coatingType = buffer.readUtf(64);
+        state.material = buffer.readUtf(64);
+        state.depth = buffer.readDouble();
+        state.eyesCovered = buffer.readBoolean();
+        state.struggleAnimationTick = buffer.readLong();
+        state.struggleSide = buffer.readVarInt();
+        state.adhesiveConnections = buffer.readVarInt();
+        state.boardReleased = buffer.readBoolean();
+        state.episodeBoard = buffer.readBoolean() ? buffer.readBlockPos() : null;
+        state.previousBoardCharge = buffer.readVarInt();
+        state.cachedLoad = CompatMath.clamp(buffer.readDouble(), 0, 4);
+        state.rescueTicks = CompatMath.clamp(buffer.readVarInt(), 0, 6);
+        state.rescueSequence = buffer.readLong();
+        state.totalStruggleSink = Math.max(0, buffer.readDouble());
+        state.adhesiveForce = new net.minecraft.world.phys.Vec3(buffer.readDouble(), buffer.readDouble(), buffer.readDouble());
+        state.contactTicks = Math.max(0, buffer.readVarInt());
+        state.externalMotionTicks = CompatMath.clamp(buffer.readVarInt(), 0, 4);
+        state.externalMotionSequence = buffer.readLong();
+        state.adhesiveOrigin = buffer.readBoolean()
+                ? new net.minecraft.world.phys.Vec3(buffer.readDouble(), buffer.readDouble(), buffer.readDouble())
+                : null;
+        state.adhesiveStrength = buffer.readDouble();
+        state.adhesiveMaterial = buffer.readUtf(64);
+        state.glueColor = CompatMath.clamp(buffer.readVarInt(), 0, 15);
+        state.soleResidueTicks = CompatMath.clamp(buffer.readVarInt(), 0, 1200);
+        state.soleResidueType = buffer.readUtf(64);
+        return state;
+    }
+
+    public void copySyncFrom(SinkingState source) {
+        if (source == null) return;
+        air = source.air;
+        coatingLevel = source.coatingLevel;
+        coatingTicks = source.coatingTicks;
+        coatingType = source.coatingType;
+        material = source.material;
+        depth = source.depth;
+        eyesCovered = source.eyesCovered;
+        struggleAnimationTick = source.struggleAnimationTick;
+        struggleSide = source.struggleSide;
+        adhesiveConnections = source.adhesiveConnections;
+        boardReleased = source.boardReleased;
+        episodeBoard = source.episodeBoard;
+        previousBoardCharge = source.previousBoardCharge;
+        cachedLoad = source.cachedLoad;
+        rescueTicks = source.rescueTicks;
+        rescueSequence = source.rescueSequence;
+        totalStruggleSink = source.totalStruggleSink;
+        adhesiveForce = source.adhesiveForce;
+        contactTicks = source.contactTicks;
+        externalMotionTicks = source.externalMotionTicks;
+        externalMotionSequence = source.externalMotionSequence;
+        adhesiveOrigin = source.adhesiveOrigin;
+        adhesiveStrength = source.adhesiveStrength;
+        adhesiveMaterial = source.adhesiveMaterial;
+        glueColor = source.glueColor;
+        soleResidueTicks = source.soleResidueTicks;
+        soleResidueType = source.soleResidueType == null ? "" : source.soleResidueType;
+    }
+
+    public CompoundTag serializeNBT() {
+        CompoundTag tag = new CompoundTag();
+        tag.putInt("air", air);
+        tag.putInt("coating_level", coatingLevel);
+        tag.putInt("coating_ticks", coatingTicks);
+        tag.putString("coating_type", coatingType);
+        tag.putInt("glue_color", CompatMath.clamp(glueColor, 0, 15));
+        tag.putInt("sole_residue_ticks", CompatMath.clamp(soleResidueTicks, 0, 1200));
+        tag.putString("sole_residue_type", soleResidueType == null ? "" : soleResidueType);
+        return tag;
+    }
+
+    public void deserializeNBT(CompoundTag tag) {
+        if (tag == null) return;
+        air = CompatMath.clamp(intOr(tag, "air", 300), -1, 300);
+        coatingLevel = CompatMath.clamp(intOr(tag, "coating_level", 0), 0, 10);
+        coatingTicks = Math.max(0, intOr(tag, "coating_ticks", 0));
+        coatingType = stringOr(tag, "coating_type", "");
         if (coatingType.length() > 64) coatingType = "";
-        glueColor = Math.clamp(input.getIntOr("glue_color", 0), 0, 15);
-        soleResidueTicks = Math.clamp(input.getIntOr("sole_residue_ticks", 0), 0, 1200);
+        glueColor = CompatMath.clamp(intOr(tag, "glue_color", 0), 0, 15);
+        soleResidueTicks = CompatMath.clamp(intOr(tag, "sole_residue_ticks", 0), 0, 1200);
+        soleResidueType = stringOr(tag, "sole_residue_type", "");
+        if (soleResidueType.length() > 64) soleResidueType = "";
+    }
+
+    private static int intOr(CompoundTag tag, String key, int fallback) {
+        return tag.contains(key, Tag.TAG_ANY_NUMERIC) ? tag.getInt(key) : fallback;
+    }
+
+    private static String stringOr(CompoundTag tag, String key, String fallback) {
+        return tag.contains(key, Tag.TAG_STRING) ? tag.getString(key) : fallback;
     }
 }

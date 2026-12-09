@@ -3,19 +3,18 @@ package com.mfqm.morefunquicksandmod.client;
 import com.mfqm.morefunquicksandmod.MFQM;
 import com.mfqm.morefunquicksandmod.registry.*;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.item.MissingItemModel;
 import net.minecraft.client.renderer.texture.MissingTextureAtlasSprite;
-import net.minecraft.resources.Identifier;
-import net.minecraft.world.entity.EntitySpawnReason;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.CreativeModeTabs;
-import net.neoforged.api.distmarker.Dist;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.fml.common.EventBusSubscriber;
-import net.neoforged.neoforge.client.event.ClientTickEvent;
-import net.neoforged.neoforge.client.extensions.common.IClientFluidTypeExtensions;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.client.event.InputEvent;
+import net.minecraftforge.client.extensions.common.IClientFluidTypeExtensions;
+import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
 
 /** Enabled only by -PmfqmClientChecks in a copied isolated save. */
-@EventBusSubscriber(modid = MFQM.MOD_ID, value = Dist.CLIENT)
+@Mod.EventBusSubscriber(modid = MFQM.MOD_ID, value = Dist.CLIENT)
 public final class ClientPortChecks {
     private static int readyTicks;
     private static boolean finished;
@@ -24,7 +23,8 @@ public final class ClientPortChecks {
     private static int previewTicks;
     private static int previewPass;
     private static volatile boolean sceneBuilt;
-    @SubscribeEvent public static void tick(ClientTickEvent.Post event) {
+    @SubscribeEvent public static void tick(TickEvent.ClientTickEvent event) {
+        if (event.phase != TickEvent.Phase.END) return;
         if (preview) {
             Minecraft game=Minecraft.getInstance();
             if (!sceneBuilt || game.level==null || game.player==null || requestedScreenshot) return;
@@ -32,7 +32,7 @@ public final class ClientPortChecks {
             if (!sample.is(ModBlocks.byId("tar")) || ++previewTicks<120) return;
             requestedScreenshot=true;
             String screenshot=previewPass==0?"mfqm-texture-scene.png":"mfqm-texture-flow.png";
-            net.minecraft.client.Screenshot.grab(game.gameDirectory,screenshot,game.getMainRenderTarget(),1,
+            net.minecraft.client.Screenshot.grab(game.gameDirectory,screenshot,game.getMainRenderTarget(),
                     message -> game.execute(() -> {
                         MFQM.LOGGER.info("MFQM_TEXTURE_SCENE_SAVED {}",message.getString());
                         if(previewPass++==0) {
@@ -42,7 +42,7 @@ public final class ClientPortChecks {
                             server.execute(() -> {
                                 var player=server.getPlayerList().getPlayer(id);
                                 if(player==null){game.execute(game::stop);return;}
-                                player.teleportTo(player.level(),11,266,32,java.util.Set.of(),180,34,false);
+                                player.teleportTo(player.serverLevel(),11,266,32,java.util.Set.of(),180,34);
                                 game.execute(() -> {previewTicks=0;requestedScreenshot=false;});
                             });
                         } else { preview=false;AdhesiveClientScene.start(game); }
@@ -54,11 +54,12 @@ public final class ClientPortChecks {
         if (game.level == null || game.player == null || readyTicks++ < 40) return;
         finished = true;
         try {
-            var codeSource=MFQM.class.getProtectionDomain().getCodeSource().getLocation().toURI();
             if(Boolean.getBoolean("mfqm.installedChecks")) {
-                require(codeSource.getPath().endsWith(".jar"),"installed validation must load the packaged JAR: "+codeSource);
-                MFQM.LOGGER.info("MFQM_INSTALLED_JAR_LOADED {}",codeSource);
-                try(var jar=new java.util.zip.ZipFile(java.nio.file.Path.of(codeSource).toFile());
+                var modPath=net.minecraftforge.fml.ModList.get().getModFileById(MFQM.MOD_ID).getFile().getFilePath();
+                require(java.nio.file.Files.isRegularFile(modPath) && modPath.getFileName().toString().endsWith(".jar"),
+                        "installed validation must load the packaged JAR: "+modPath);
+                MFQM.LOGGER.info("MFQM_INSTALLED_JAR_LOADED {}",modPath);
+                try(var jar=new java.util.zip.ZipFile(modPath.toFile());
                     var stream=jar.getInputStream(jar.getEntry("icon.png"));
                     var icon=com.mojang.blaze3d.platform.NativeImage.read(stream)) {
                     require(icon.getWidth()==256 && icon.getHeight()==256,"packaged icon is actually decoded by the game");
@@ -79,32 +80,36 @@ public final class ClientPortChecks {
             require(!displayed.get(coated).getHoverName().getString().equals(displayed.get(empty).getHoverName().getString()),"board variant names visibly differ");
             MFQM.LOGGER.info("MFQM_CREATIVE_BOARD_VARIANTS_COMPLETE coated={} empty={} adjacent=true",displayed.get(coated).getHoverName().getString(),displayed.get(empty).getHoverName().getString());
             for (var entry : ModItems.entries().entrySet()) {
-                Identifier id = Identifier.fromNamespaceAndPath(MFQM.MOD_ID, entry.getKey());
-                require(game.getResourceManager().getResource(id.withPath("items/" + id.getPath() + ".json")).isPresent(), "item definition " + id);
-                require(!(game.getModelManager().getItemModel(id) instanceof MissingItemModel), "baked item model " + id);
+                ResourceLocation id = MFQM.id(entry.getKey());
+                require(game.getResourceManager().getResource(id.withPath("models/item/" + id.getPath() + ".json")).isPresent(), "item model " + id);
+                var itemModel = game.getItemRenderer().getItemModelShaper().getItemModel(entry.getValue().get());
+                require(itemModel != null && itemModel != game.getModelManager().getMissingModel(), "baked item model " + id);
             }
             for (var holder : ModBlocks.entries().values()) for (var state : holder.get().getStateDefinition().getPossibleStates()) {
                 var shaper = game.getBlockRenderer().getBlockModelShaper();
-                require(shaper.getBlockModel(state) != game.getModelManager().getMissingBlockStateModel(), "state model " + state);
+                require(shaper.getBlockModel(state) != game.getModelManager().getMissingModel(), "state model " + state);
                 require(!shaper.getParticleIcon(state).contents().name().equals(MissingTextureAtlasSprite.getLocation()), "state texture " + state);
             }
             for (var fluid : ModFluids.entries().values()) {
                 var extension = IClientFluidTypeExtensions.of(fluid.type().get());
-                for (var texture : new Identifier[]{extension.getStillTexture(), extension.getFlowingTexture()}) {
+                for (var texture : new ResourceLocation[]{extension.getStillTexture(), extension.getFlowingTexture()}) {
                     require(!texture.equals(MissingTextureAtlasSprite.getLocation()), "fluid extension " + fluid.id());
                     require(game.getResourceManager().getResource(texture.withPath("textures/" + texture.getPath() + ".png")).isPresent(), "fluid texture " + texture);
                 }
             }
             for (var holder : ModEntities.ENTITIES.getEntries()) {
-                var entity = holder.get().create(game.level, EntitySpawnReason.TRIGGERED);
+                var entity = holder.get().create(game.level);
                 require(entity != null && game.getEntityRenderDispatcher().getRenderer(entity) != null, "renderer " + holder.getId());
             }
             for (String medium : new String[]{"mud", "mucus", "tar", "honey", "glue"}) for (int coverage=1; coverage<=10; coverage++) {
                 var coating=new MuddyPlayerLayer.Coating(coverage, 1000, medium);
                 var texture=coating.texture();
                 require(game.getResourceManager().getResource(texture).isPresent(), "coating texture " + texture);
-                var gpu=game.getTextureManager().getTexture(texture).getTexture();
-                require(gpu.getWidth(0)==128 && gpu.getHeight(0)==64, "loaded coating UV size " + texture);
+                var gpu=game.getTextureManager().getTexture(texture);
+                gpu.bind();
+                int width=org.lwjgl.opengl.GL11.glGetTexLevelParameteri(org.lwjgl.opengl.GL11.GL_TEXTURE_2D,0,org.lwjgl.opengl.GL11.GL_TEXTURE_WIDTH);
+                int height=org.lwjgl.opengl.GL11.glGetTexLevelParameteri(org.lwjgl.opengl.GL11.GL_TEXTURE_2D,0,org.lwjgl.opengl.GL11.GL_TEXTURE_HEIGHT);
+                require(width==128 && height==64, "loaded coating UV size " + texture);
             }
             require(!new MuddyPlayerLayer.Coating(10,1000,"tar").texture().equals(
                     new MuddyPlayerLayer.Coating(10,1000,"honey").texture()), "tar and honey use distinct coatings");
@@ -126,9 +131,8 @@ public final class ClientPortChecks {
     }
     private static void verifyInput(Minecraft game) {
         require(!com.mfqm.morefunquicksandmod.ModConfig.CLIENT.enableStruggleKey.get(),"dedicated input defaults off, including upgraded configurations");
-        var key=new net.minecraft.client.input.KeyEvent(org.lwjgl.glfw.GLFW.GLFW_KEY_F,0,0);
-        MfqmClient.key(new net.neoforged.neoforge.client.event.InputEvent.Key(key,org.lwjgl.glfw.GLFW.GLFW_PRESS));
-        MfqmClient.key(new net.neoforged.neoforge.client.event.InputEvent.Key(key,org.lwjgl.glfw.GLFW.GLFW_RELEASE));
+        MfqmClient.key(new InputEvent.Key(org.lwjgl.glfw.GLFW.GLFW_KEY_F,0,org.lwjgl.glfw.GLFW.GLFW_PRESS,0));
+        MfqmClient.key(new InputEvent.Key(org.lwjgl.glfw.GLFW.GLFW_KEY_F,0,org.lwjgl.glfw.GLFW.GLFW_RELEASE,0));
         require(!MfqmClient.takeStrugglePress(),"default F input stays disabled until manually enabled");
         var state=com.mfqm.morefunquicksandmod.gameplay.QuicksandPhysics.state(game.player);
         String material=state.material;int connections=state.adhesiveConnections;
@@ -140,40 +144,40 @@ public final class ClientPortChecks {
         state.material="";state.adhesiveConnections=1;
         verifyNoInputHint(game);
         net.minecraft.client.KeyMapping.click(game.options.keySwapOffhand.getKey());
-        MfqmClient.beforeTick(new ClientTickEvent.Pre());
+        MfqmClient.beforeTick();
         require(game.options.keySwapOffhand.consumeClick(),"disabled dedicated F preserves vanilla offhand swap while tethered");
         int hiddenEntries=verifyKeyMenu(game,false);
         com.mfqm.morefunquicksandmod.ModConfig.CLIENT.enableStruggleKey.set(true);
         verifyNoInputHint(game);
         require(verifyKeyMenu(game,true)==hiddenEntries+1,"enabling adds exactly one editable key entry");
-        MfqmClient.key(new net.neoforged.neoforge.client.event.InputEvent.Key(key,org.lwjgl.glfw.GLFW.GLFW_PRESS));
-        MfqmClient.key(new net.neoforged.neoforge.client.event.InputEvent.Key(key,org.lwjgl.glfw.GLFW.GLFW_RELEASE));
+        MfqmClient.key(new InputEvent.Key(org.lwjgl.glfw.GLFW.GLFW_KEY_F,0,org.lwjgl.glfw.GLFW.GLFW_PRESS,0));
+        MfqmClient.key(new InputEvent.Key(org.lwjgl.glfw.GLFW.GLFW_KEY_F,0,org.lwjgl.glfw.GLFW.GLFW_RELEASE,0));
         require(MfqmClient.takeStrugglePress(),"short PRESS+RELEASE between ticks retains one request");
         require(!MfqmClient.takeStrugglePress(),"request consumed only once");
-        MfqmClient.key(new net.neoforged.neoforge.client.event.InputEvent.Key(key,org.lwjgl.glfw.GLFW.GLFW_REPEAT));
+        MfqmClient.key(new InputEvent.Key(org.lwjgl.glfw.GLFW.GLFW_KEY_F,0,org.lwjgl.glfw.GLFW.GLFW_REPEAT,0));
         require(!MfqmClient.takeStrugglePress(),"held operating-system REPEAT cannot struggle again");
         net.minecraft.client.KeyMapping.click(game.options.keySwapOffhand.getKey());
-        MfqmClient.key(new net.neoforged.neoforge.client.event.InputEvent.Key(key,org.lwjgl.glfw.GLFW.GLFW_PRESS));
-        MfqmClient.key(new net.neoforged.neoforge.client.event.InputEvent.Key(key,org.lwjgl.glfw.GLFW.GLFW_RELEASE));
-        MfqmClient.beforeTick(new ClientTickEvent.Pre());
+        MfqmClient.key(new InputEvent.Key(org.lwjgl.glfw.GLFW.GLFW_KEY_F,0,org.lwjgl.glfw.GLFW.GLFW_PRESS,0));
+        MfqmClient.key(new InputEvent.Key(org.lwjgl.glfw.GLFW.GLFW_KEY_F,0,org.lwjgl.glfw.GLFW.GLFW_RELEASE,0));
+        MfqmClient.beforeTick();
         require(!game.options.keySwapOffhand.consumeClick(),"F cannot exchange offhand while outside with a live tether");
         require(MfqmClient.takeStrugglePress(),"matched short tap remains queued after swap suppression");
         net.minecraft.client.KeyMapping.click(game.options.keySwapOffhand.getKey());
-        MfqmClient.key(new net.neoforged.neoforge.client.event.InputEvent.Key(key,org.lwjgl.glfw.GLFW.GLFW_REPEAT));
-        MfqmClient.beforeTick(new ClientTickEvent.Pre());
+        MfqmClient.key(new InputEvent.Key(org.lwjgl.glfw.GLFW.GLFW_KEY_F,0,org.lwjgl.glfw.GLFW.GLFW_REPEAT,0));
+        MfqmClient.beforeTick();
         require(!game.options.keySwapOffhand.consumeClick() && !MfqmClient.takeStrugglePress(),"held repeat cannot swap or create an extra struggle");
-        require(!game.hasControlDown(),"isolated modifier case does not hold physical Ctrl");
-        struggle.setKeyModifierAndCode(net.neoforged.neoforge.client.settings.KeyModifier.CONTROL,savedKey);
+        require(!net.minecraft.client.gui.screens.Screen.hasControlDown(),"isolated modifier case does not hold physical Ctrl");
+        struggle.setKeyModifierAndCode(net.minecraftforge.client.settings.KeyModifier.CONTROL,savedKey);
         net.minecraft.client.KeyMapping.resetMapping();
         net.minecraft.client.KeyMapping.click(game.options.keySwapOffhand.getKey());
-        MfqmClient.key(new net.neoforged.neoforge.client.event.InputEvent.Key(key,org.lwjgl.glfw.GLFW.GLFW_PRESS));
-        MfqmClient.beforeTick(new ClientTickEvent.Pre());
+        MfqmClient.key(new InputEvent.Key(org.lwjgl.glfw.GLFW.GLFW_KEY_F,0,org.lwjgl.glfw.GLFW.GLFW_PRESS,0));
+        MfqmClient.beforeTick();
         require(game.options.keySwapOffhand.consumeClick() && !MfqmClient.takeStrugglePress(),"Ctrl+F mapping preserves unmodified F swap while trapped");
         struggle.setKeyModifierAndCode(savedModifier,savedKey);net.minecraft.client.KeyMapping.resetMapping();
         var screen=game.screen;game.screen=new net.minecraft.client.gui.screens.PauseScreen(false);
-        MfqmClient.key(new net.neoforged.neoforge.client.event.InputEvent.Key(key,org.lwjgl.glfw.GLFW.GLFW_PRESS));
+        MfqmClient.key(new InputEvent.Key(org.lwjgl.glfw.GLFW.GLFW_KEY_F,0,org.lwjgl.glfw.GLFW.GLFW_PRESS,0));
         require(!MfqmClient.takeStrugglePress(),"menu keypress does not leak into resumed game");game.screen=screen;
-        MfqmClient.key(new net.neoforged.neoforge.client.event.InputEvent.Key(key,org.lwjgl.glfw.GLFW.GLFW_PRESS));
+        MfqmClient.key(new InputEvent.Key(org.lwjgl.glfw.GLFW.GLFW_KEY_F,0,org.lwjgl.glfw.GLFW.GLFW_PRESS,0));
         com.mfqm.morefunquicksandmod.ModConfig.CLIENT.enableStruggleKey.set(false);
         require(!MfqmClient.takeStrugglePress(),"turning off discards an already queued request");
         com.mfqm.morefunquicksandmod.ModConfig.CLIENT.enableStruggleKey.set(true);
@@ -184,8 +188,7 @@ public final class ClientPortChecks {
         verifyKeyMenu(game,false);
         require(game.options.keyMappings==originalMappings && struggle.getKey().equals(customKey),"hidden menus retain the original options array and customized key");
         com.mfqm.morefunquicksandmod.ModConfig.CLIENT.enableStruggleKey.set(true);
-        var customEvent=new net.minecraft.client.input.KeyEvent(org.lwjgl.glfw.GLFW.GLFW_KEY_G,0,0);
-        MfqmClient.key(new net.neoforged.neoforge.client.event.InputEvent.Key(customEvent,org.lwjgl.glfw.GLFW.GLFW_PRESS));
+        MfqmClient.key(new InputEvent.Key(org.lwjgl.glfw.GLFW.GLFW_KEY_G,0,org.lwjgl.glfw.GLFW.GLFW_PRESS,0));
         require(MfqmClient.takeStrugglePress(),"custom binding remains usable after enabling again");
         MFQM.LOGGER.info("MFQM_STRUGGLE_INPUT_CHECKS_COMPLETE defaultOff=true vanillaSwap=true noHints=true hiddenMenu=true noHiddenConflict=true customBindingRetained=true modifierMismatchSwap=true shortTap=true repeat=false heldRepeatSwap=false enabledTetherSwap=false menuLeak=false queuedReplay=false");
         } finally {
@@ -199,7 +202,7 @@ public final class ClientPortChecks {
             var field=net.minecraft.client.gui.Gui.class.getDeclaredField("overlayMessageString");field.setAccessible(true);
             String sentinel="MFQM optional input hint check";
             game.gui.setOverlayMessage(net.minecraft.network.chat.Component.literal(sentinel),false);
-            MfqmClient.tick(new ClientTickEvent.Post());
+            MfqmClient.tick();
             require(((net.minecraft.network.chat.Component)field.get(game.gui)).getString().equals(sentinel),"trapping cannot replace actionbar with an input hint");
             game.gui.setOverlayMessage(net.minecraft.network.chat.Component.empty(),false);
         } catch(ReflectiveOperationException failure){throw new IllegalStateException("actionbar hint validation failed",failure);}
@@ -207,12 +210,12 @@ public final class ClientPortChecks {
     private static int verifyKeyMenu(Minecraft game,boolean enabled) {
         var previous=game.screen;
         try {
-            var screen=new net.minecraft.client.gui.screens.options.controls.KeyBindsScreen(new net.minecraft.client.gui.screens.PauseScreen(false),game.options);
+            var screen=new net.minecraft.client.gui.screens.controls.KeyBindsScreen(new net.minecraft.client.gui.screens.PauseScreen(false),game.options);
             game.setScreen(screen);
-            var list=screen.children().stream().filter(child->child instanceof net.minecraft.client.gui.screens.options.controls.KeyBindsList)
-                    .map(child->(net.minecraft.client.gui.screens.options.controls.KeyBindsList)child).findFirst().orElseThrow();
+            var list=screen.children().stream().filter(child->child instanceof net.minecraft.client.gui.screens.controls.KeyBindsList)
+                    .map(child->(net.minecraft.client.gui.screens.controls.KeyBindsList)child).findFirst().orElseThrow();
             list.refreshEntries();int entries=0,optional=0;
-            for(var entry:list.children())if(entry instanceof net.minecraft.client.gui.screens.options.controls.KeyBindsList.KeyEntry) {
+            for(var entry:list.children())if(entry instanceof net.minecraft.client.gui.screens.controls.KeyBindsList.KeyEntry) {
                 var field=entry.getClass().getDeclaredField("key");field.setAccessible(true);
                 var mapping=(net.minecraft.client.KeyMapping)field.get(entry);entries++;
                 if(mapping.getName().equals("key.mfqm.struggle"))optional++;
@@ -237,7 +240,7 @@ public final class ClientPortChecks {
             try {
                 var player=server.getPlayerList().getPlayer(playerId);
                 if(player==null)throw new IllegalStateException("missing preview player");
-                var level=player.level();
+                var level=player.serverLevel();
                 level.setDayTime(6000);
                 level.setWeatherParameters(6000,0,false,false);
                 String[] materials={"mud","mire","moor","tar","honey","bog"};
@@ -265,7 +268,7 @@ public final class ClientPortChecks {
                     }
                 }
                 player.setGameMode(net.minecraft.world.level.GameType.SPECTATOR);
-                player.teleportTo(level,11,276,-22,java.util.Set.of(),0,39,false);
+                player.teleportTo(level,11,276,-22,java.util.Set.of(),0,39);
                 sceneBuilt=true;
             } catch(Throwable failure) {
                 MFQM.LOGGER.error("MFQM_CLIENT_CHECKS_FAILED texture scene",failure);

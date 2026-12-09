@@ -894,5 +894,7 @@
   "block.mfqm.red_glue": "Red Glue",
   "fluid.mfqm.red_glue": "Red Glue",
   "block.mfqm.black_glue": "Black Glue",
-  "fluid.mfqm.black_glue": "Black Glue"
+  "fluid.mfqm.black_glue": "Black Glue",
+  "mfqm.configuration.persistentSoleResidue": "Persistent sole residue (wash-only)",
+  "mfqm.configuration.persistentSoleResidue.tooltip": "When enabled, sticky sole residue, drag, footprints, and sole-level coating persist until washed off in water or rain instead of wearing off while walking. Server-controlled."
 }

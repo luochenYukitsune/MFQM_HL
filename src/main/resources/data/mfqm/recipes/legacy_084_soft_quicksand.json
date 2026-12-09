@@ -1,0 +1,24 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "result": {
+    "item": "mfqm:soft_quicksand",
+    "count": 4
+  },
+  "pattern": [
+    "wdw",
+    "gwd",
+    "wgw"
+  ],
+  "key": {
+    "d": {
+      "item": "minecraft:dirt"
+    },
+    "w": {
+      "item": "minecraft:water_bucket"
+    },
+    "g": {
+      "item": "minecraft:gravel"
+    }
+  }
+}

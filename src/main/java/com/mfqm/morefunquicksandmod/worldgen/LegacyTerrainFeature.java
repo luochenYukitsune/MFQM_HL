@@ -1,17 +1,22 @@
 package com.mfqm.morefunquicksandmod.worldgen;
 
+import com.mfqm.morefunquicksandmod.CompatMath;
+import com.mfqm.morefunquicksandmod.MFQM;
 import com.mfqm.morefunquicksandmod.ModConfig;
 import com.mfqm.morefunquicksandmod.registry.ModBlocks;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.core.registries.Registries;
-import net.minecraft.resources.Identifier;
-import net.minecraft.resources.ResourceKey;
+import net.minecraft.core.Holder;
+import net.minecraft.core.SectionPos;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.tags.BiomeTags;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.level.WorldGenLevel;
+import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.RandomizableContainerBlockEntity;
 import net.minecraft.world.level.block.entity.SpawnerBlockEntity;
@@ -19,22 +24,24 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.feature.Feature;
 import net.minecraft.world.level.levelgen.feature.FeaturePlaceContext;
 import net.minecraft.world.level.levelgen.feature.configurations.NoneFeatureConfiguration;
-import net.neoforged.neoforge.common.ModConfigSpec;
+import net.minecraftforge.common.ForgeConfigSpec;
 
 /** One terrain choice per placement preserves the old generator's exclusion between pits. */
 public final class LegacyTerrainFeature extends Feature<NoneFeatureConfiguration> {
     private record Site(String block, int radius, int depth, int variant) {}
     public LegacyTerrainFeature() { super(NoneFeatureConfiguration.CODEC); }
-    private static boolean flag(ModConfigSpec.BooleanValue flag) { return !ModConfig.SERVER_SPEC.isLoaded() || flag.get(); }
+    private static boolean flag(ForgeConfigSpec.BooleanValue flag) { return !ModConfig.SERVER_SPEC.isLoaded() || flag.get(); }
 
     @Override public boolean place(FeaturePlaceContext<NoneFeatureConfiguration> context) {
         WorldGenLevel level = context.level();
         RandomSource random = context.random();
         BlockPos pos = context.origin();
-        Identifier biome = level.getBiome(pos).unwrapKey().orElseThrow().identifier();
+        Holder<Biome> biomeHolder = level.getBiome(pos);
+        ResourceLocation biome = biomeHolder.unwrapKey().orElseThrow().location();
         if (!compatEnabled(biome.getNamespace())) return false;
         String path = biome.getPath();
         boolean nether = level.getLevel().dimension().equals(net.minecraft.world.level.Level.NETHER);
+        if (!nether && isAquaticBiome(biomeHolder, path)) return false;
         if (nether) {
             for (int n = 0; n < 32 && level.getBlockState(pos.below()).isAir(); n++) pos = pos.below();
             if (level.getBlockState(pos.below()).isAir()) return false;
@@ -90,9 +97,9 @@ public final class LegacyTerrainFeature extends Feature<NoneFeatureConfiguration
             if (random.nextInt(4) == 0) add(sites, ModConfig.SERVER.genTar, "tar", 2, 3, 0);
             if (flag(ModConfig.SERVER.genSlime) && random.nextInt(6) == 0) {
                 int base = ModConfig.SERVER_SPEC.isLoaded() ? ModConfig.SERVER.altitudeShift.get() : 62;
-                int minimum = level.getMinY() + 8;
+                int minimum = level.getMinBuildHeight() + 8;
                 int maximum = Math.max(minimum, pos.getY() - 4);
-                BlockPos cave = new BlockPos(pos.getX(), Math.clamp(base - 24, minimum, maximum), pos.getZ());
+                BlockPos cave = new BlockPos(pos.getX(), CompatMath.clamp(base - 24, minimum, maximum), pos.getZ());
                 if (level.getBlockState(cave).isAir() && !level.getBlockState(cave.below()).isAir()) return pond(level, cave, new Site("sinking_slime", 3, 3, 0), random);
             }
         }
@@ -113,9 +120,18 @@ public final class LegacyTerrainFeature extends Feature<NoneFeatureConfiguration
         return placed;
     }
 
-    private static void add(List<Site> sites, ModConfigSpec.BooleanValue flag, String block, int radius, int depth, int variant) {
+    private static void add(List<Site> sites, ForgeConfigSpec.BooleanValue flag, String block, int radius, int depth, int variant) {
         if (flag(flag)) sites.add(new Site(block, radius, depth, variant));
     }
+    public static boolean isAquaticBiome(Holder<Biome> biomeHolder, String path) {
+        if (biomeHolder != null && (biomeHolder.is(BiomeTags.IS_RIVER)
+                || biomeHolder.is(BiomeTags.IS_OCEAN)
+                || biomeHolder.is(BiomeTags.IS_DEEP_OCEAN))) {
+            return true;
+        }
+        return path != null && (path.contains("river") || path.contains("ocean"));
+    }
+
     public static boolean compatEnabled(String namespace) {
         if (!ModConfig.COMMON_SPEC.isLoaded()) return true;
         if (ModConfig.COMMON.forceCustomWorldGen.get()) return true;
@@ -136,12 +152,36 @@ public final class LegacyTerrainFeature extends Feature<NoneFeatureConfiguration
         return level.setBlock(pos, state, 2);
     }
     private static boolean pond(WorldGenLevel level, BlockPos surface, Site site, RandomSource random) {
-        if (surface.getY() - site.depth <= level.getMinY() || level.getBlockState(surface.below()).isAir() || level.getBlockState(surface.below()).is(Blocks.BEDROCK)) return false;
+        if (!level.getLevel().dimension().equals(net.minecraft.world.level.Level.NETHER)) {
+            Holder<Biome> biomeHolder = level.getBiome(surface);
+            String biomePath = biomeHolder.unwrapKey().map(k -> k.location().getPath()).orElse("");
+            if (isAquaticBiome(biomeHolder, biomePath)) return false;
+        }
+        if (surface.getY() - site.depth <= level.getMinBuildHeight()) return false;
+        BlockState centerBelow = level.getBlockState(surface.below());
+        if (centerBelow.isAir() || centerBelow.is(Blocks.BEDROCK)
+                || !centerBelow.getFluidState().isEmpty()
+                || !level.getBlockState(surface).getFluidState().isEmpty()) {
+            return false;
+        }
         for (int x = -site.radius; x <= site.radius; x++) for (int z = -site.radius; z <= site.radius; z++) {
             if (x * x + z * z > site.radius * site.radius) continue;
             for (int y = -site.depth; y <= 1; y++) {
                 BlockPos pos = surface.offset(x, y, z);
-                if (!level.ensureCanWrite(pos) || level.getBlockState(pos).hasBlockEntity() || level.getBlockState(pos).is(Blocks.BEDROCK)) return false;
+                if (!level.ensureCanWrite(pos)) return false;
+                BlockState existing = level.getBlockState(pos);
+                if (existing.hasBlockEntity() || existing.is(Blocks.BEDROCK) || !existing.getFluidState().isEmpty()) return false;
+            }
+        }
+        int rimRadius = site.radius + 1;
+        for (int x = -rimRadius; x <= rimRadius; x++) for (int z = -rimRadius; z <= rimRadius; z++) {
+            int distSq = x * x + z * z;
+            if (distSq <= site.radius * site.radius || distSq > rimRadius * rimRadius) continue;
+            int worldX = surface.getX() + x;
+            int worldZ = surface.getZ() + z;
+            if (!level.hasChunk(SectionPos.blockToSectionCoord(worldX), SectionPos.blockToSectionCoord(worldZ))) continue;
+            for (int y = -site.depth; y <= 0; y++) {
+                if (!level.getBlockState(surface.offset(x, y, z)).getFluidState().isEmpty()) return false;
             }
         }
         for (int x = -site.radius; x <= site.radius; x++) for (int z = -site.radius; z <= site.radius; z++) {
@@ -177,7 +217,7 @@ public final class LegacyTerrainFeature extends Feature<NoneFeatureConfiguration
         }
     }
     private static boolean waxTree(WorldGenLevel level, BlockPos pos, RandomSource random) {
-        if (!level.getBlockState(pos.below()).isSolidRender()) return false;
+        if (!level.getBlockState(pos.below()).isSolidRender(level, pos.below())) return false;
         int height = 5 + random.nextInt(4);
         for (int y = 0; y <= height; y++) if (!level.getBlockState(pos.above(y)).canBeReplaced()) return false;
         if (!pond(level, pos, new Site("wax", 2, 2, 0), random)) return false;
@@ -190,10 +230,13 @@ public final class LegacyTerrainFeature extends Feature<NoneFeatureConfiguration
         return true;
     }
     private static boolean hive(WorldGenLevel level, BlockPos pos, RandomSource random) {
+        if (level.getBlockState(pos.below()).isAir() || !level.getBlockState(pos.below()).getFluidState().isEmpty()) return false;
         for (int x = -3; x <= 3; x++) for (int y = 0; y <= 5; y++) for (int z = -3; z <= 3; z++) {
             if (x * x + z * z > 10) continue;
             BlockPos at = pos.offset(x, y, z);
-            if (!level.ensureCanWrite(at) || level.isOutsideBuildHeight(at) || level.getBlockState(at).hasBlockEntity() || level.getBlockState(at).is(Blocks.BEDROCK)) return false;
+            if (!level.ensureCanWrite(at) || level.isOutsideBuildHeight(at)) return false;
+            BlockState existing = level.getBlockState(at);
+            if (existing.hasBlockEntity() || existing.is(Blocks.BEDROCK) || !existing.getFluidState().isEmpty()) return false;
         }
         for (int x = -3; x <= 3; x++) for (int y = 0; y <= 5; y++) for (int z = -3; z <= 3; z++) {
             if (x * x + z * z > 10) continue;
@@ -213,17 +256,13 @@ public final class LegacyTerrainFeature extends Feature<NoneFeatureConfiguration
             data.putShort("MaxNearbyEntities", (short) 16);
             data.putShort("RequiredPlayerRange", (short) 48);
             data.putShort("SpawnRange", (short) 24);
-            spawner.getSpawner().load(level.getLevel(), pos.above(2), net.minecraft.world.level.storage.TagValueInput.create(
-                    net.minecraft.util.ProblemReporter.DISCARDING, level.registryAccess(), data));
+            spawner.getSpawner().load(level.getLevel(), pos.above(2), data);
         }
         BlockPos chestPos = pos.offset(1, 2, 0);
         put(level, chestPos, Blocks.CHEST.defaultBlockState());
         if (level.getBlockEntity(chestPos) instanceof RandomizableContainerBlockEntity chest) {
-            chest.setLootTable(ResourceKey.create(Registries.LOOT_TABLE, Identifier.fromNamespaceAndPath("mfqm", "chests/honey")));
-            chest.setLootTableSeed(random.nextLong());
-            chest.applyComponents(net.minecraft.core.component.DataComponentMap.builder().set(
-                    net.minecraft.core.component.DataComponents.CUSTOM_NAME, net.minecraft.network.chat.Component.translatable("container.mfqm.honey_chest")).build(),
-                    net.minecraft.core.component.DataComponentPatch.EMPTY);
+            chest.setLootTable(MFQM.id("chests/honey"), random.nextLong());
+            chest.setCustomName(Component.translatable("container.mfqm.honey_chest"));
         }
         return true;
     }

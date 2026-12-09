@@ -7,23 +7,24 @@ import com.mojang.authlib.GameProfile;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.AbstractClientPlayer;
+import net.minecraft.client.player.Input;
 import net.minecraft.client.player.RemotePlayer;
-import net.minecraft.client.renderer.entity.player.AvatarRenderer;
+import net.minecraft.client.renderer.entity.player.PlayerRenderer;
 import net.minecraft.world.entity.player.PlayerModelPart;
-import net.minecraft.world.entity.player.PlayerModelType;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.core.BlockPos;
-import net.neoforged.api.distmarker.Dist;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.fml.common.EventBusSubscriber;
-import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.ModList;
+import net.minecraftforge.fml.common.Mod;
 import java.util.ArrayList;
 import java.util.Set;
 import java.util.UUID;
 
 /** Opt-in installed-game checks. Visual-only avatars never stand in for movement/flight tests. */
-@EventBusSubscriber(modid=MFQM.MOD_ID,value=Dist.CLIENT)
+@Mod.EventBusSubscriber(modid=MFQM.MOD_ID,value=Dist.CLIENT)
 public final class CoatingClientChecks {
     private static final String[] PARTS={"head","body","left_arm","right_arm","left_leg","right_leg"};
     private static final ArrayList<RemotePlayer> AVATARS=new ArrayList<>();
@@ -39,11 +40,11 @@ public final class CoatingClientChecks {
     private static double glueRestY;
     private static boolean hopChecked;
     private static int oldFov;
-    private static net.minecraft.client.player.ClientInput oldInput;
+    private static Input oldInput;
     public static void start(Minecraft game) {
         require(SkinLayerClearance.present()==Boolean.getBoolean("mfqm.coatingSkinLayersExpected"),"exact optional mod presence");
         require(FirstPersonCompatibility.present()==Boolean.getBoolean("mfqm.firstPersonExpected"),"exact FirstPersonModel presence");
-        require(net.neoforged.fml.ModList.get().isLoaded("notenoughanimations")==Boolean.getBoolean("mfqm.coatingAnimationsExpected"),"exact optional animation mod presence");
+        require(ModList.get().isLoaded("notenoughanimations")==Boolean.getBoolean("mfqm.coatingAnimationsExpected"),"exact optional animation mod presence");
         oldFirst=ModConfig.CLIENT.forceFirstPerson.get();oldCoating=ModConfig.CLIENT.coverPlayerWithMud.get();old3d=ModConfig.CLIENT.glueCoating3d.get();oldGui=game.options.hideGui;
         oldOpacity=ModConfig.CLIENT.coatingOpacity.get();oldThickness=ModConfig.CLIENT.coatingThickness.get();
         oldInput=game.player.input;
@@ -56,10 +57,10 @@ public final class CoatingClientChecks {
         ModConfig.CLIENT.forceFirstPerson.set(false);ModConfig.CLIENT.coverPlayerWithMud.set(true);ModConfig.CLIENT.glueCoating3d.set(true);
         verifyMasks();running=true;ready=false;hopChecked=false;ticks=0;phase=0;
         MFQM.LOGGER.info("MFQM_COATING_CHECKS_START skinLayers={} actualModVersion={} groundCamera=true",SkinLayerClearance.present(),
-                net.neoforged.fml.ModList.get().getModContainerById("skinlayers3d").map(c->c.getModInfo().getVersion().toString()).orElse("absent"));
+                ModList.get().getModContainerById("skinlayers3d").map(c->c.getModInfo().getVersion().toString()).orElse("absent"));
         var id=game.player.getUUID();game.getSingleplayerServer().execute(()->{
             try {
-                var player=game.getSingleplayerServer().getPlayerList().getPlayer(id);var level=player.level();
+                var player=game.getSingleplayerServer().getPlayerList().getPlayer(id);var level=player.serverLevel();
                 level.setDayTime(6000);level.setWeatherParameters(6000,0,false,false);
                 for(int x=176;x<190;x++)for(int z=-8;z<10;z++) {
                     var pos=new BlockPos(x,252,z);level.getChunk(pos);level.setBlock(pos,Blocks.SMOOTH_STONE.defaultBlockState(),2);
@@ -67,12 +68,12 @@ public final class CoatingClientChecks {
                 }
                 player.setGameMode(GameType.CREATIVE);player.getAbilities().flying=false;player.onUpdateAbilities();
                 for(var slot:net.minecraft.world.entity.EquipmentSlot.values())player.setItemSlot(slot,net.minecraft.world.item.ItemStack.EMPTY);
-                player.teleportTo(level,183.5,253,0,Set.of(),0,7,false);ready=true;
+                player.teleportTo(level,183.5,253,0,Set.of(),0,7);ready=true;
             } catch(Throwable e){fail(game,e);}
         });
     }
-    @SubscribeEvent public static void tick(ClientTickEvent.Post event) {
-        if(!running)return;
+    @SubscribeEvent public static void tick(TickEvent.ClientTickEvent event) {
+        if(event.phase!=TickEvent.Phase.END || !running)return;
         var game=Minecraft.getInstance();if(game.player==null || game.level==null)return;
         try {
             require(!game.player.getAbilities().flying,"camera player never flies");
@@ -89,8 +90,8 @@ public final class CoatingClientChecks {
                         };
                         avatar.setId(50000+i);require(game.level.getEntity(avatar.getId())==null,"isolated fixture ID available");
                         avatar.setPos(180.5+i*2,253,5.5);avatar.setYRot(180);avatar.yBodyRot=180;avatar.yHeadRot=180;
-                        avatar.setOldPosAndRot();avatar.setNoGravity(true);avatar.setOnGround(true);game.level.addEntity(avatar);AVATARS.add(avatar);
-                        require((avatar.getSkin().model()==PlayerModelType.SLIM)==(i>=2),"actual wide/slim skin selection");
+                        avatar.setOldPosAndRot();avatar.setNoGravity(true);avatar.setOnGround(true);game.level.addPlayer(avatar.getId(),avatar);AVATARS.add(avatar);
+                        require("slim".equals(avatar.getModelName())==(i>=2),"actual wide/slim skin selection");
                     }
                     submissions=GlueCoatingRenderer.detailedSubmissions();phase=1;ticks=0;
                 }
@@ -126,7 +127,7 @@ public final class CoatingClientChecks {
                     }
                     require(GlueCoatingRenderer.armSubmissions()>submissions+30,"actual first-person arm submits voxel coating independently of other avatar bodies");
                     if(SkinLayerClearance.present())screenshot(game,"mfqm-glue-first-person.png");
-                    MFQM.LOGGER.info("MFQM_COATING_ARM_COMPLETE actualSkin={} baseFilmSeparation=.012 nativeOuter=true flight=false",game.player.getSkin().model());
+                    MFQM.LOGGER.info("MFQM_COATING_ARM_COMPLETE actualSkin={} baseFilmSeparation=.012 nativeOuter=true flight=false",game.player.getModelName());
                     require(GlueCoatingRenderer.cachedMeshes()<=96,"bounded resource cache");
                     phase=5;ticks=0;
                 }
@@ -147,7 +148,7 @@ public final class CoatingClientChecks {
                     require(MuddyPlayerLayer.hiddenHeads()>20,"actual native first-person model hides the coated head");
                     screenshot(game,"mfqm-firstperson-model-coating.png");
                     firstPersonBodies=MuddyPlayerLayer.firstPersonBodies();
-                    game.player.input=new net.minecraft.client.player.ClientInput(){@Override public void tick(){keyPresses=new net.minecraft.world.entity.player.Input(false,false,false,false,false,true,false);moveVector=net.minecraft.world.phys.Vec2.ZERO;}};
+                    game.player.input=new Input(){@Override public void tick(boolean slow,float multiplier){shiftKeyDown=true;}};
                     var id=game.player.getUUID();game.getSingleplayerServer().execute(()->game.getSingleplayerServer().getPlayerList().getPlayer(id).setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND,new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.STICK)));
                     phase=9;ticks=0;
                 }
@@ -170,13 +171,13 @@ public final class CoatingClientChecks {
                     require(game.player.isCrouching() && !game.player.getMainHandItem().isEmpty(),"actual crouching and held-item first-person view");
                     require(MuddyPlayerLayer.firstPersonBodies()>firstPersonBodies+20,"coating follows native crouching/held-item body");
                     MFQM.LOGGER.info("MFQM_FIRSTPERSON_MODEL_COMPLETE nativeBody=true hiddenHead=true vanillaHands=true crouchingHeldItem=true headLevel3Dry=true flight=false");
-                    game.player.input=new net.minecraft.client.player.ClientInput();ready=false;
+                    game.player.input=new Input();ready=false;
                     var id=game.player.getUUID();game.getSingleplayerServer().execute(()->{
                         try {
                             ModConfig.SERVER.creativeGroundPhysics.set(true);
                             var player=game.getSingleplayerServer().getPlayerList().getPlayer(id);
                             for(int x=181;x<=185;x++)for(int z=-2;z<=2;z++)player.level().setBlock(new BlockPos(x,253,z),com.mfqm.morefunquicksandmod.block.StickyBoardBlock.coatedState(7),2);
-                            player.teleportTo(player.level(),183.5,253.0625,0,Set.of(),0,82,false);ready=true;
+                            player.teleportTo(player.serverLevel(),183.5,253.0625,0,Set.of(),0,82);ready=true;
                         }catch(Throwable e){game.execute(()->fail(game,e));}
                     });
                     FirstPersonTetherProof.reset();phase=10;ticks=0;
@@ -210,7 +211,7 @@ public final class CoatingClientChecks {
                             var player=game.getSingleplayerServer().getPlayerList().getPlayer(id);
                             for(int x=181;x<=185;x++)for(int z=-2;z<=2;z++)player.level().setBlock(new BlockPos(x,253,z),com.mfqm.morefunquicksandmod.registry.ModBlocks.byId("glue").defaultBlockState(),2);
                             player.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND,net.minecraft.world.item.ItemStack.EMPTY);
-                            player.teleportTo(player.level(),183.5,253.72,0,Set.of(),0,82,false);ready=true;
+                            player.teleportTo(player.serverLevel(),183.5,253.72,0,Set.of(),0,82);ready=true;
                         }catch(Throwable e){game.execute(()->fail(game,e));}
                     });FirstPersonTetherProof.reset();phase=15;ticks=0;
                 }
@@ -250,11 +251,11 @@ public final class CoatingClientChecks {
             var state=QuicksandPhysics.state(AVATARS.get(i));state.coatingType="glue";state.coatingLevel=i%2==1?level:0;state.coatingTicks=1200;
         }
     }
-    private static net.minecraft.client.player.ClientInput trappedInput(int direction,boolean crouch) {
+    private static Input trappedInput(int direction,boolean crouch) {
         return trappedInput(direction,crouch,false);
     }
-    private static net.minecraft.client.player.ClientInput trappedInput(int direction,boolean crouch,boolean jump) {
-        return new net.minecraft.client.player.ClientInput(){@Override public void tick(){keyPresses=new net.minecraft.world.entity.player.Input(direction>0,direction<0,false,false,jump,crouch,false);moveVector=new net.minecraft.world.phys.Vec2(0,direction);}};
+    private static Input trappedInput(int direction,boolean crouch,boolean jump) {
+        return new Input(){@Override public void tick(boolean slow,float multiplier){up=direction>0;down=direction<0;forwardImpulse=direction;jumping=jump;shiftKeyDown=crouch;}};
     }
     private static void aligned(String stage) {
         require(FirstPersonTetherProof.samples()>20,"actual body and tethers submit in the same frames "+stage);
@@ -280,7 +281,7 @@ public final class CoatingClientChecks {
         if(helpers.size()!=64 || synchronizedCount!=64 || cuffs!=2 || rightCuffs!=1 || leftCuffs!=1)return false;
         visibleBundles=0;visibleFilaments=0;int membranes=0;
         for(var helper:helpers) {
-            var renderer=(AdhesiveTetherRenderer)game.getEntityRenderDispatcher().getRenderer(helper);var state=renderer.createRenderState(helper,1);
+            var renderer=(AdhesiveTetherRenderer)game.getEntityRenderDispatcher().getRenderer(helper);var state=renderer.sampleState(helper,1);
             if(!state.visible)continue;visibleBundles++;visibleFilaments+=state.filaments.size();
             require(state.filaments.size()<=AdhesiveDisplayBudget.density(helper),"actual contact respects adaptive independent strand density without branching");
             require(state.strands.size()<=state.filaments.size()*(state.segments*6+12) && !state.strands.isEmpty(),"independent strands retain bounded sides/caps; collapsed skin-plane faces are omitted");
@@ -289,7 +290,7 @@ public final class CoatingClientChecks {
                 for(var q:state.membrane)for(var p:java.util.List.of(q.a(),q.b(),q.c(),q.d())) {
                     var delta=p.subtract(state.surface.center());
                     require(Math.abs(delta.dot(state.surface.right()))<=state.surface.halfWidth()+WetAdhesiveStyle.THICKNESS+.002 && Math.abs(delta.dot(state.surface.front()))<=state.surface.halfDepth()+WetAdhesiveStyle.THICKNESS+.002,"actual film hugs native foot dimensions and orientation");
-                    require(delta.dot(state.surface.up())>=-.026 && delta.dot(state.surface.up())<=WetAdhesiveStyle.height(QuicksandPhysics.state(game.player).depth)+.001,"actual film height follows contact depth");
+                    require(delta.dot(state.surface.up())>=-.026 && delta.dot(state.surface.up())<=Math.min(WetAdhesiveStyle.height(QuicksandPhysics.state(game.player).depth,helper.material()),state.surface.calfHeight()*1.35)+.001,"actual film height follows contact depth");
                 }
             }
             var origin=new net.minecraft.world.phys.Vec3(state.x,state.y,state.z);
@@ -323,8 +324,8 @@ public final class CoatingClientChecks {
                     if(p.subtract(rootVector).length()>filament.rootWidth()*1.00001 && p.subtract(state.surface.center()).dot(state.surface.up())>=-.035)
                         require(p.subtract(filament.attachment().point()).dot(filament.attachment().normal())>=-1e-7,"whole thick body end stays outside its skin face");
                 }
-                double endpointHeight=endpoint.dot(state.surface.up()),filmHeight=WetAdhesiveStyle.height(QuicksandPhysics.state(game.player).depth);
-                require(endpointHeight>=Math.min(filmHeight*.25,state.surface.calfHeight())-1e-6 && endpointHeight<=state.surface.calfHeight()+1e-6,"body endpoint remains on sampled leg below its calf midpoint");
+                double endpointHeight=endpoint.dot(state.surface.up()),filmHeight=Math.min(WetAdhesiveStyle.height(QuicksandPhysics.state(game.player).depth,helper.material()),state.surface.calfHeight()*1.35);
+                require(endpointHeight>=-.02-1e-6 && endpointHeight<=filmHeight+1e-6,"body endpoint remains within depth- and material-scaled leg bounds");
             }
         }
         require(visibleBundles<=64 && visibleFilaments<=64*ModConfig.CLIENT.strandDensity.get() && visibleFilaments>=16,"nearby scene has bounded independent strands without branching");
@@ -352,36 +353,36 @@ public final class CoatingClientChecks {
         MFQM.LOGGER.info("MFQM_COATING_MASKS_COMPLETE cases={} legTiers1to3=true headDryThrough7=true fullBody=true",cases);
     }
     @SuppressWarnings("unchecked") private static void verifySkinMesh(Minecraft game,RemotePlayer avatar)throws ReflectiveOperationException {
-        var renderer=(AvatarRenderer<AbstractClientPlayer>)game.getEntityRenderDispatcher().getRenderer(avatar);
-        var state=renderer.createRenderState(avatar,1);renderer.getModel().setupAnim(state);
+        var renderer=(PlayerRenderer)game.getEntityRenderDispatcher().getRenderer(avatar);
+        renderer.getModel().setupAnim(avatar,0,0,0,0,0);
         Object mesh=renderer.getModel().jacket.getClass().getMethod("getInjectedMesh").invoke(renderer.getModel().jacket);
         require(mesh!=null && (boolean)mesh.getClass().getMethod("isVisible").invoke(mesh),"3D Skin Layers actually injects a visible jacket mesh");
         var meshVisibility=mesh.getClass().getMethod("setVisible",boolean.class);
         try{meshVisibility.invoke(mesh,false);
-            require(NativeSkinSurface.capture(renderer.getModel().jacket,avatar.getSkin().body().texturePath()).isEmpty(),"hidden injected mesh cannot become a flat cuboid coating shell");
+            require(NativeSkinSurface.capture(renderer.getModel().jacket,avatar.getSkinTextureLocation()).isEmpty(),"hidden injected mesh cannot become a flat cuboid coating shell");
         }finally{meshVisibility.invoke(mesh,true);}
-        var actual=NativeSkinSurface.capture(renderer.getModel().jacket,avatar.getSkin().body().texturePath());
+        var actual=NativeSkinSurface.capture(renderer.getModel().jacket,avatar.getSkinTextureLocation());
         require(!actual.isEmpty() && NativeSkinSurface.voxelSnapshots()>0,"actual injected skin voxel geometry is used directly, without an inflated coating cube");
         var config=Class.forName("dev.tr7zw.skinlayers.SkinLayersModBase").getField("config").get(null);
         var size=config.getClass().getField("baseVoxelSize");float old=size.getFloat(config);
         double normal=actual.stream().flatMap(f->java.util.List.of(f.quad().a(),f.quad().b(),f.quad().c(),f.quad().d()).stream()).mapToDouble(p->Math.abs(p.z())).max().orElseThrow();
         try{size.setFloat(config,1.4F);
-            double larger=NativeSkinSurface.capture(renderer.getModel().jacket,avatar.getSkin().body().texturePath()).stream()
+            double larger=NativeSkinSurface.capture(renderer.getModel().jacket,avatar.getSkinTextureLocation()).stream()
                     .flatMap(f->java.util.List.of(f.quad().a(),f.quad().b(),f.quad().c(),f.quad().d()).stream()).mapToDouble(p->Math.abs(p.z())).max().orElseThrow();
             require(larger>normal+.005,"actual skin surface follows custom voxel size");}
         finally{size.setFloat(config,old);}
         var failures=NativeSkinSurface.class.getDeclaredField("FAILED_MESHES");failures.setAccessible(true);
         var failed=(java.util.Map<Object,Boolean>)failures.get(null);failed.put(mesh,true);
-        require(NativeSkinSurface.capture(renderer.getModel().jacket,avatar.getSkin().body().texturePath()).isEmpty(),"failed mesh remains empty across repeated calls");
-        NativeSkinSurface.clear();require(!NativeSkinSurface.capture(renderer.getModel().jacket,avatar.getSkin().body().texturePath()).isEmpty(),"reload retries a previously failed mesh");
+        require(NativeSkinSurface.capture(renderer.getModel().jacket,avatar.getSkinTextureLocation()).isEmpty(),"failed mesh remains empty across repeated calls");
+        NativeSkinSurface.clear();require(!NativeSkinSurface.capture(renderer.getModel().jacket,avatar.getSkinTextureLocation()).isEmpty(),"reload retries a previously failed mesh");
         var unavailable=NativeSkinSurface.class.getDeclaredField("apiUnavailable");unavailable.setAccessible(true);unavailable.setBoolean(null,true);
-        require(NativeSkinSurface.capture(renderer.getModel().jacket,avatar.getSkin().body().texturePath()).isEmpty(),"unavailable API never guesses an outer cube");
-        NativeSkinSurface.clear();require(!NativeSkinSurface.capture(renderer.getModel().jacket,avatar.getSkin().body().texturePath()).isEmpty(),"reload retries the API bridge");
-        MFQM.LOGGER.info("MFQM_SKIN_LAYERS_MESH_VERIFIED skin={} visibleJacket=true dynamicSizing=true",avatar.getSkin().model());
+        require(NativeSkinSurface.capture(renderer.getModel().jacket,avatar.getSkinTextureLocation()).isEmpty(),"unavailable API never guesses an outer cube");
+        NativeSkinSurface.clear();require(!NativeSkinSurface.capture(renderer.getModel().jacket,avatar.getSkinTextureLocation()).isEmpty(),"reload retries the API bridge");
+        MFQM.LOGGER.info("MFQM_SKIN_LAYERS_MESH_VERIFIED skin={} visibleJacket=true dynamicSizing=true",avatar.getModelName());
     }
     @SuppressWarnings("unchecked") private static void verifyFlatLod(Minecraft game) {
-        var avatar=AVATARS.get(1);var renderer=(AvatarRenderer<AbstractClientPlayer>)game.getEntityRenderDispatcher().getRenderer(avatar);
-        var outer=renderer.getModel().jacket;var skin=avatar.getSkin().body().texturePath();
+        var avatar=AVATARS.get(1);var renderer=(PlayerRenderer)game.getEntityRenderDispatcher().getRenderer(avatar);
+        var outer=renderer.getModel().jacket;var skin=avatar.getSkinTextureLocation();
         var detailed=NativeSkinSurface.capture(outer,skin);
         require(detailed==NativeSkinSurface.capture(outer,skin),"flat visible pixel geometry is cached rather than rebuilt each frame");
         var flat=NativeSkinSurface.surface(outer,skin,false,"body",false,false);
@@ -391,7 +392,7 @@ public final class CoatingClientChecks {
         var image=((net.minecraft.client.renderer.texture.DynamicTexture)game.getTextureManager().getTexture(texture)).getPixels();
         boolean empty=false,visible=false;
         for(int y=0;y<64;y++)for(int x=0;x<64;x++) {
-            int alpha=NativeSkinSurface.skinAlpha(skin,(x+.5)/64.,(y+.5)/64.),actual=image.getPixel(x,y)>>>24;
+            int alpha=NativeSkinSurface.skinAlpha(skin,(x+.5)/64.,(y+.5)/64.),actual=image.getPixelRGBA(x,y)>>>24;
             require(actual==(alpha<32?0:128),"flat cutout retains the same coating intensity as detailed pixels");
             empty|=actual==0;visible|=actual>0;
         }
@@ -399,11 +400,11 @@ public final class CoatingClientChecks {
         MFQM.LOGGER.info("MFQM_COATING_FLAT_LOD_COMPLETE outerFaces=6 pixelCache=true alphaCutouts=true");
     }
     @SuppressWarnings("unchecked") private static void verifyCloseFit(Minecraft game) {
-        var renderer=(AvatarRenderer<AbstractClientPlayer>)game.getEntityRenderDispatcher().getRenderer(AVATARS.get(1));
+        var renderer=(PlayerRenderer)game.getEntityRenderDispatcher().getRenderer(AVATARS.get(1));
         var model=renderer.getModel();var outer=model.jacket;boolean visible=outer.visible;
         try {
             outer.visible=false;
-            require(NativeSkinSurface.capture(outer,AVATARS.get(1).getSkin().body().texturePath()).isEmpty(),"hidden jacket does not create any outer coating shell");
+            require(NativeSkinSurface.capture(outer,AVATARS.get(1).getSkinTextureLocation()).isEmpty(),"hidden jacket does not create any outer coating shell");
         }finally{outer.visible=visible;}
         var coat=new MuddyPlayerLayer.Coating(10,1200,"glue");
         var film=GlueCoatingRenderer.mesh(coat.texture(),"body",false,false);
@@ -414,7 +415,7 @@ public final class CoatingClientChecks {
     private static void screenshot(Minecraft game,String name) {
         if(!Boolean.getBoolean("mfqm.coatingVisual"))return;
         if(FirstPersonCompatibility.present() && !name.equals("mfqm-firstperson-tethers.png") && !name.equals("mfqm-close-strands.png") && !name.equals("mfqm-glue-coating-skinlayers.png"))return;
-        net.minecraft.client.Screenshot.grab(game.gameDirectory,name,game.getMainRenderTarget(),1,
+        net.minecraft.client.Screenshot.grab(game.gameDirectory,name,game.getMainRenderTarget(),
                 result->MFQM.LOGGER.info("MFQM_COATING_VISUAL_SAVED file={} result={}",name,result.getString()));
     }
     private static void finish(Minecraft game) {

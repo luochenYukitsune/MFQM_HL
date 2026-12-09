@@ -1,5 +1,6 @@
 package com.mfqm.morefunquicksandmod.client;
 
+import com.mfqm.morefunquicksandmod.CompatMath;
 import java.util.ArrayList;
 import java.util.List;
 import com.mfqm.morefunquicksandmod.client.CoatingVoxels.Vec;
@@ -10,7 +11,7 @@ public final class SurfaceBubbleStyle {
     public static final double UV_RADIUS=.056;
     public static List<Quad> mesh(double progress,long seed) {
         if(!Double.isFinite(progress))return List.of();
-        double radius=(.018+.032*Math.sin(Math.clamp(progress,0,1)*Math.PI))
+        double radius=(.018+.032*Math.sin(CompatMath.clamp(progress,0,1)*Math.PI))
                 *(.9+.2*CompactStrandStyle.variation(seed));
         var top=new Vec(0,.005+radius*.4,0);
         double phase=CompactStrandStyle.variation(seed^0xC6BC279692B5CC83L)*Math.PI*2;

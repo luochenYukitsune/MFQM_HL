@@ -894,5 +894,7 @@
   "block.mfqm.red_glue": "红色胶水",
   "fluid.mfqm.red_glue": "红色胶水",
   "block.mfqm.black_glue": "黑色胶水",
-  "fluid.mfqm.black_glue": "黑色胶水"
+  "fluid.mfqm.black_glue": "黑色胶水",
+  "mfqm.configuration.persistentSoleResidue": "鞋底残胶持久保留（仅水洗清除）",
+  "mfqm.configuration.persistentSoleResidue.tooltip": "开启后，鞋底残留胶质、物理阻尼、脚印与鞋底涂覆不会随走动或时间自然脱落，需涉水或淋雨洗净；关闭后可随走动自然磨掉。服务器设置由服务器决定。"
 }

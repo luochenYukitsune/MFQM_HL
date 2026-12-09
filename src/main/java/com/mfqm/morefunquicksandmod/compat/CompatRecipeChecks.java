@@ -5,27 +5,33 @@ import com.google.gson.JsonObject;
 import com.mfqm.morefunquicksandmod.MFQM;
 import com.mfqm.morefunquicksandmod.item.ItemRecipeCondition;
 import com.mfqm.morefunquicksandmod.registry.ModItems;
-import com.mojang.serialization.JsonOps;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import net.minecraft.core.Holder;
+import net.minecraft.core.NonNullList;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.FileToIdConverter;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.SimpleContainer;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.CraftingContainer;
+import net.minecraft.world.inventory.TransientCraftingContainer;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.AbstractCookingRecipe;
-import net.minecraft.world.item.crafting.CraftingInput;
 import net.minecraft.world.item.crafting.CraftingRecipe;
+import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.Recipe;
-import net.minecraft.world.item.crafting.RecipeHolder;
 import net.minecraft.world.item.crafting.RecipeManager;
-import net.minecraft.world.item.crafting.RecipeMap;
-import net.minecraft.world.item.crafting.RecipePropertySet;
+import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.item.crafting.ShapedRecipe;
-import net.minecraft.world.item.crafting.SingleRecipeInput;
+import net.minecraft.world.item.crafting.ShapelessRecipe;
 
 /** Opt-in integration checks. Fixture mappings never alter real tags or the server's recipe manager. */
 public final class CompatRecipeChecks {
@@ -45,7 +51,7 @@ public final class CompatRecipeChecks {
         Map<String, Item> fixture = fixtureItems();
         CompatRecipes.TagResolver mapped = tag -> fixture.containsKey(tag.location().toString()) ? List.of(fixture.get(tag.location().toString())) : List.of();
         List<String> warnings = new ArrayList<>();
-        List<RecipeHolder<?>> decoded = new ArrayList<>();
+        List<Recipe<?>> decoded = new ArrayList<>();
         List<String> passed = new ArrayList<>();
         for (var template : templates) {
             require(CompatRecipes.resolve(template, registries, tag -> List.of(), context, group -> true, item -> true, warnings::add).isEmpty(),
@@ -70,24 +76,30 @@ public final class CompatRecipeChecks {
         var alternatives = CompatRecipes.resolve(mudTemplate, registries,
                 tag -> tag.location().toString().equals("mfqm:compat/bop/mud") ? List.of(Items.CLAY, Items.DIRT) : mapped.get(tag),
                 context, group -> true, item -> true, warnings::add).orElseThrow();
-        var shaped = (ShapedRecipe) alternatives.value();
+        var shaped = (ShapedRecipe) alternatives;
         for (Item option : List.of(Items.CLAY, Items.DIRT)) {
-            var stacks = List.of(ItemStack.EMPTY, new ItemStack(option), ItemStack.EMPTY,
+            var stacks = craftingInput(3, 3, List.of(ItemStack.EMPTY, new ItemStack(option), ItemStack.EMPTY,
                     new ItemStack(option), new ItemStack(Items.WATER_BUCKET), new ItemStack(option),
-                    ItemStack.EMPTY, new ItemStack(option), ItemStack.EMPTY);
-            require(shaped.matches(CraftingInput.of(3, 3, stacks), level), "Input tag alternatives must occupy one ingredient slot");
+                    ItemStack.EMPTY, new ItemStack(option), ItemStack.EMPTY));
+            require(shaped.matches(stacks, level), "Input tag alternatives must occupy one ingredient slot");
         }
         JsonObject nested = mudTemplate.metadata().deepCopy();
         JsonObject intersection = new JsonObject();
-        intersection.addProperty("neoforge:ingredient_type", "neoforge:intersection");
-        JsonArray children = new JsonArray(); children.add("#mfqm:compat/bop/mud"); children.add("minecraft:clay");
+        intersection.addProperty("type", "forge:intersection");
+        JsonArray children = new JsonArray();
+        JsonObject tagChild = new JsonObject();
+        tagChild.addProperty("tag", "mfqm:compat/bop/mud");
+        JsonObject clayChild = new JsonObject();
+        clayChild.addProperty("item", "minecraft:clay");
+        children.add(tagChild);
+        children.add(clayChild);
         intersection.add("children", children);
         nested.getAsJsonObject("recipe").getAsJsonObject("key").add("m", intersection);
         var nestedRecipe = (ShapedRecipe) CompatRecipes.resolve(CompatRecipes.parse(mudTemplate.id(), nested), registries,
                 tag -> tag.location().toString().equals("mfqm:compat/bop/mud") ? List.of(Items.CLAY, Items.DIRT) : mapped.get(tag),
-                context, group -> true, item -> true, warnings::add).orElseThrow().value();
-        var nestedIngredient = nestedRecipe.placementInfo().ingredients().stream()
-                .filter(ingredient -> ingredient.isCustom()).findFirst().orElseThrow();
+                context, group -> true, item -> true, warnings::add).orElseThrow();
+        var nestedIngredient = nestedRecipe.getIngredients().stream()
+                .filter(ingredient -> !ingredient.isVanilla()).findFirst().orElseThrow();
         require(nestedIngredient.test(new ItemStack(Items.CLAY)) && !nestedIngredient.test(new ItemStack(Items.DIRT)),
                 "Nested custom ingredient predicates must retain tag alternatives inside their own child");
         passed.add("compat: ambiguous outputs fail closed; multiple input mappings remain alternatives");
@@ -95,14 +107,14 @@ public final class CompatRecipeChecks {
         var ic2 = templates.stream().filter(template -> template.sourceLine() == 2279).findFirst().orElseThrow();
         JsonObject gated = ic2.metadata().deepCopy();
         gated.remove("result_tag");
-        gated.getAsJsonObject("recipe").getAsJsonObject("result").addProperty("id", "mfqm:long_stick");
+        gated.getAsJsonObject("recipe").getAsJsonObject("result").addProperty("item", "mfqm:long_stick");
         var gatedTemplate = CompatRecipes.parse(ic2.id(), gated);
         require(CompatRecipes.resolve(gatedTemplate, registries, mapped, context, group -> true,
                 item -> !item.equals("long_stick"), warnings::add).isEmpty(), "Compatibility output must honor acquisition switches");
         JsonObject condition = new JsonObject();
         condition.addProperty("type", "mfqm:item_enabled"); condition.addProperty("item", "long_stick");
         JsonArray conditions = new JsonArray(); conditions.add(condition);
-        gated.add("neoforge:conditions", conditions);
+        gated.add("conditions", conditions);
         require(CompatRecipes.resolve(CompatRecipes.parse(ic2.id(), gated), registries, mapped, context,
                 group -> true, item -> true, warnings::add).isPresent() == ItemRecipeCondition.enabled("long_stick"),
                 "Real mfqm:item_enabled condition must use current per-world configuration");
@@ -111,41 +123,36 @@ public final class CompatRecipeChecks {
         require(remaining == 2, "Disabling BOP integration must remove its seven recipes and retain IC2/AOA");
         passed.add("compat: integration settings, acquisition settings and actual item_enabled condition all apply");
 
-        var first = decoded.getFirst();
-        var replacement = new RecipeHolder<>(first.id(), first.value());
-        require(replacement.equals(first) && replacement != first, "Ownership fixture must expose ID-only RecipeHolder equality");
-        var collision = CompatRecipes.merge(List.of(replacement), Map.of(first.id(), first), List.of(first), key -> false);
-        require(collision.recipes().size() == 1 && collision.recipes().getFirst() == replacement && collision.owned().isEmpty(),
+        var first = decoded.get(0);
+        var replacement = new ShapelessRecipe(first.getId(), first.getGroup(),
+                net.minecraft.world.item.crafting.CraftingBookCategory.MISC, first.getResultItem(registries), first.getIngredients());
+        require(replacement.getId().equals(first.getId()) && replacement != first, "Ownership fixture must expose distinct instance with matching ID");
+        var collision = CompatRecipes.merge(List.of(replacement), Map.of(first.getId(), first), List.of(first), id -> false);
+        require(collision.recipes().size() == 1 && collision.recipes().get(0) == replacement && collision.owned().isEmpty(),
                 "A datapack or another mod's replacement must not be erased by old ownership");
-        var suppressed = CompatRecipes.merge(List.of(), Map.of(), List.of(first), key -> true);
+        var suppressed = CompatRecipes.merge(List.of(), Map.of(), List.of(first), id -> true);
         require(suppressed.recipes().isEmpty(), "A normal datapack recipe resource must win even when its conditions suppress loading");
-        var duplicate = CompatRecipes.merge(List.of(), Map.of(), List.of(first, replacement), key -> false);
-        require(duplicate.recipes().size() == 1 && duplicate.owned().size() == 1, "Duplicate candidate IDs must not reach RecipeMap");
-        var removed = CompatRecipes.merge(List.of(first), Map.of(first.id(), first), List.of(), key -> false);
-        require(removed.changed() && removed.recipes().isEmpty(), "Removed mapping must remove the bridge's old holder");
-        passed.add("compat: duplicate IDs, normal-resource overrides, identity ownership and stale-holder removal are protected");
+        var duplicate = CompatRecipes.merge(List.of(), Map.of(), List.of(first, replacement), id -> false);
+        require(duplicate.recipes().size() == 1 && duplicate.owned().size() == 1, "Duplicate candidate IDs must not reach RecipeManager");
+        var removed = CompatRecipes.merge(List.of(first), Map.of(first.getId(), first), List.of(), id -> false);
+        require(removed.changed() && removed.recipes().isEmpty(), "Removed mapping must remove the bridge's old recipe");
+        passed.add("compat: duplicate IDs, normal-resource overrides, identity ownership and stale-recipe removal are protected");
 
-        // A separate manager exercises the real finalization API without changing live gameplay.
-        RecipeManager isolated = new RecipeManager(registries);
-        isolated.recipes = RecipeMap.create(decoded);
-        isolated.finalizeRecipeLoading(features);
-        require(isolated.propertySet(RecipePropertySet.FURNACE_INPUT).test(new ItemStack(Items.BEE_NEST)),
-                "Finalization must include mapped smelting inputs in synchronized furnace properties");
+        // A separate manager exercises real replacement without changing live gameplay.
+        RecipeManager isolated = new RecipeManager(context);
+        isolated.replaceRecipes(decoded);
+        require(isolated.getRecipeFor(RecipeType.SMELTING, new SimpleContainer(new ItemStack(Items.BEE_NEST)), level).isPresent(),
+                "Replacement must expose mapped smelting inputs");
         for (var recipe : decoded) {
-            List<net.minecraft.world.item.crafting.display.RecipeDisplayEntry> displays = new ArrayList<>();
-            isolated.listDisplaysForRecipe(recipe.id(), displays::add);
-            require(!displays.isEmpty(), "Finalization must create client recipe displays for " + recipe.id());
+            require(isolated.byKey(recipe.getId()).isPresent(), "Replacement must register recipe " + recipe.getId());
         }
-        isolated.recipes = RecipeMap.EMPTY;
-        isolated.finalizeRecipeLoading(features);
-        require(!isolated.propertySet(RecipePropertySet.FURNACE_INPUT).test(new ItemStack(Items.BEE_NEST)),
-                "Removing compatibility recipes must clear stale synchronized furnace properties");
+        isolated.replaceRecipes(List.of());
+        require(isolated.getRecipeFor(RecipeType.SMELTING, new SimpleContainer(new ItemStack(Items.BEE_NEST)), level).isEmpty(),
+                "Removing compatibility recipes must clear stale smelting recipes");
         for (var recipe : decoded) {
-            List<net.minecraft.world.item.crafting.display.RecipeDisplayEntry> displays = new ArrayList<>();
-            isolated.listDisplaysForRecipe(recipe.id(), displays::add);
-            require(displays.isEmpty(), "Removing compatibility recipes must clear stale client displays");
+            require(isolated.byKey(recipe.getId()).isEmpty(), "Removing compatibility recipes must clear stale key " + recipe.getId());
         }
-        passed.add("compat: real finalization rebuilds and removes recipe displays and synchronized furnace inputs");
+        passed.add("compat: recipe replacement adds and clears live recipes and smelting inputs");
         passed.addAll(verifyLive(level));
         return List.copyOf(passed);
     }
@@ -157,56 +164,65 @@ public final class CompatRecipeChecks {
         var registries = level.registryAccess();
         var features = server.getWorldData().enabledFeatures();
         var context = CompatRecipes.context(registries, features);
-        CompatRecipes.TagResolver tags = tag -> registries.lookupOrThrow(net.minecraft.core.registries.Registries.ITEM).get(tag)
-                .map(set -> set.stream().map(holder -> holder.value()).filter(item -> item != Items.AIR && item.isEnabled(features)).toList()).orElse(List.of());
+        CompatRecipes.TagResolver tags = tag -> registries.registryOrThrow(Registries.ITEM).getTag(tag)
+                .map(set -> set.stream().map(Holder::value).filter(item -> item != Items.AIR && item.isEnabled(features)).toList()).orElse(List.of());
         int active = 0;
         for (var template : CompatRecipes.readTemplates(server.getResourceManager())) {
-            var key = net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.RECIPE, template.id());
-            if (server.getResourceManager().getResource(FileToIdConverter.json("recipe").idToFile(template.id())).isPresent()) continue;
+            if (server.getResourceManager().getResource(FileToIdConverter.json("recipes").idToFile(template.id())).isPresent()) continue;
             var expected = CompatRecipes.resolve(template, registries, tags, context, CompatRecipes::integrationEnabled,
                     ItemRecipeCondition::enabled, ignored -> {});
-            var actual = server.getRecipeManager().byKey(key);
+            var actual = server.getRecipeManager().byKey(template.id());
             require(expected.isPresent() == actual.isPresent(), "Live compatibility presence disagrees with current mappings: " + template.id());
             if (expected.isPresent()) {
-                var ops = registries.createSerializationContext(JsonOps.INSTANCE);
-                require(Recipe.CODEC.encodeStart(ops, expected.get().value()).getOrThrow()
-                                .equals(Recipe.CODEC.encodeStart(ops, actual.orElseThrow().value()).getOrThrow()),
-                        "Live compatibility recipe retains an old result or ingredient mapping: " + template.id());
-                List<net.minecraft.world.item.crafting.display.RecipeDisplayEntry> displays = new ArrayList<>();
-                server.getRecipeManager().listDisplaysForRecipe(key, displays::add);
-                require(!displays.isEmpty(), "Live injected recipe must be finalized before synchronization");
+                Recipe<?> exp = expected.get();
+                Recipe<?> act = actual.orElseThrow();
+                require(ItemStack.matches(exp.getResultItem(registries), act.getResultItem(registries)),
+                        "Live compatibility recipe retains an old result mapping: " + template.id());
+                require(sameIngredients(exp.getIngredients(), act.getIngredients()),
+                        "Live compatibility recipe retains an old ingredient mapping: " + template.id());
                 active++;
             }
         }
-        return List.of("compat: live recipe manager and client displays match current datapack/config mappings; active=" + active);
+        return List.of("compat: live recipe manager matches current datapack/config mappings; active=" + active);
     }
 
-    private static void verifyBehavior(ServerLevel level, CompatRecipes.Template template, RecipeHolder<?> holder) {
-        var recipe = holder.value();
+    private static boolean sameIngredients(List<Ingredient> a, List<Ingredient> b) {
+        if (a.size() != b.size()) return false;
+        for (int i = 0; i < a.size(); i++) {
+            ItemStack[] left = a.get(i).getItems();
+            ItemStack[] right = b.get(i).getItems();
+            if (left.length != right.length) return false;
+            if (!Arrays.equals(Arrays.stream(left).map(ItemStack::getItem).toArray(),
+                    Arrays.stream(right).map(ItemStack::getItem).toArray())) return false;
+        }
+        return true;
+    }
+
+    private static void verifyBehavior(ServerLevel level, CompatRecipes.Template template, Recipe<?> recipe) {
         ItemStack output;
         if (recipe instanceof AbstractCookingRecipe cooking) {
-            Item ingredient = cooking.input().items().findFirst().orElseThrow().value();
-            var input = new SingleRecipeInput(new ItemStack(ingredient));
-            require(cooking.matches(input, level) && !cooking.matches(new SingleRecipeInput(new ItemStack(Items.DIAMOND)), level),
+            Item ingredient = cooking.getIngredients().get(0).getItems()[0].getItem();
+            var input = new SimpleContainer(new ItemStack(ingredient));
+            require(cooking.matches(input, level) && !cooking.matches(new SimpleContainer(new ItemStack(Items.DIAMOND)), level),
                     "Smelting must match only mapped ingredients: " + template.id());
-            require(Math.abs(cooking.experience() - .1F) < .00001F && cooking.cookingTime() == 200, "Original smelting XP/time must be preserved");
+            require(Math.abs(cooking.getExperience() - .1F) < .00001F && cooking.getCookingTime() == 200, "Original smelting XP/time must be preserved");
             output = cooking.assemble(input, level.registryAccess());
         } else {
             CraftingRecipe crafting = (CraftingRecipe) recipe;
-            var placement = crafting.placementInfo();
-            List<ItemStack> inputs = new ArrayList<>();
-            for (int index : placement.slotsToIngredientIndex()) inputs.add(index < 0 ? ItemStack.EMPTY
-                    : new ItemStack(placement.ingredients().get(index).items().findFirst().orElseThrow().value()));
-            int width = crafting instanceof ShapedRecipe shaped ? shaped.getWidth() : inputs.size();
+            int width = crafting instanceof ShapedRecipe shaped ? shaped.getWidth() : crafting.getIngredients().size();
             int height = crafting instanceof ShapedRecipe shaped ? shaped.getHeight() : 1;
-            var input = CraftingInput.of(width, height, inputs);
+            List<ItemStack> inputs = new ArrayList<>();
+            for (Ingredient ingredient : crafting.getIngredients()) {
+                inputs.add(ingredient.isEmpty() ? ItemStack.EMPTY : ingredient.getItems()[0].copy());
+            }
+            var input = craftingInput(width, height, inputs);
             require(crafting.matches(input, level), "Fixture must actually craft: " + template.id());
             var remains = crafting.getRemainingItems(input);
-            for (int i = 0; i < input.size(); i++) if (input.getItem(i).is(Items.WATER_BUCKET))
+            for (int i = 0; i < input.getContainerSize(); i++) if (input.getItem(i).is(Items.WATER_BUCKET))
                 require(remains.get(i).is(Items.BUCKET), "Water buckets must return empty buckets: " + template.id());
-            List<ItemStack> wrong = new ArrayList<>(input.items());
+            List<ItemStack> wrong = new ArrayList<>(input.getItems());
             for (int i = 0; i < wrong.size(); i++) if (!wrong.get(i).isEmpty()) { wrong.set(i, new ItemStack(Items.DIAMOND)); break; }
-            require(!crafting.matches(CraftingInput.of(input.width(), input.height(), wrong), level), "Wrong ingredient must not craft: " + template.id());
+            require(!crafting.matches(craftingInput(input.getWidth(), input.getHeight(), wrong), level), "Wrong ingredient must not craft: " + template.id());
             output = crafting.assemble(input, level.registryAccess());
         }
         Item expected = switch (template.sourceLine()) {
@@ -226,6 +242,15 @@ public final class CompatRecipeChecks {
             default -> 1;
         };
         require(output.is(expected) && output.getCount() == count, "Original compatibility result/count differs: " + template.id());
+    }
+
+    private static CraftingContainer craftingInput(int width, int height, List<ItemStack> stacks) {
+        NonNullList<ItemStack> items = NonNullList.withSize(width * height, ItemStack.EMPTY);
+        for (int i = 0; i < Math.min(stacks.size(), items.size()); i++) items.set(i, stacks.get(i));
+        return new TransientCraftingContainer(new AbstractContainerMenu(null, 0) {
+            @Override public ItemStack quickMoveStack(Player p, int index) { return ItemStack.EMPTY; }
+            @Override public boolean stillValid(Player p) { return false; }
+        }, width, height, items);
     }
 
     private static Map<String, Item> fixtureItems() {

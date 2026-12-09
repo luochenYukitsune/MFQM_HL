@@ -1,0 +1,21 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "result": {
+    "item": "mfqm:donut",
+    "count": 4
+  },
+  "pattern": [
+    " x ",
+    "xsx",
+    " x "
+  ],
+  "key": {
+    "x": {
+      "item": "minecraft:wheat"
+    },
+    "s": {
+      "item": "minecraft:sugar"
+    }
+  }
+}

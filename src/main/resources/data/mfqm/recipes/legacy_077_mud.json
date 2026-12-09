@@ -1,0 +1,21 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "result": {
+    "item": "mfqm:mud",
+    "count": 4
+  },
+  "pattern": [
+    "dwd",
+    "wdw",
+    "dwd"
+  ],
+  "key": {
+    "d": {
+      "item": "minecraft:dirt"
+    },
+    "w": {
+      "item": "minecraft:water_bucket"
+    }
+  }
+}

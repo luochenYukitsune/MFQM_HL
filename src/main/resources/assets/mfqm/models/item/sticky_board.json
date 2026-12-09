@@ -1,3 +1,11 @@
 {
-  "parent": "mfqm:block/sticky_board"
+  "parent": "mfqm:block/sticky_board",
+  "overrides": [
+    {
+      "predicate": {
+        "mfqm:coated": 1.0
+      },
+      "model": "mfqm:block/sticky_board_coated"
+    }
+  ]
 }

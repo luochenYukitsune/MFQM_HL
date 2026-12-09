@@ -1,16 +1,16 @@
 package com.mfqm.morefunquicksandmod.gameplay;
 
+import com.mfqm.morefunquicksandmod.CompatMath;
 import com.mfqm.morefunquicksandmod.MFQM;
 import com.mfqm.morefunquicksandmod.ModConfig;
 import com.mfqm.morefunquicksandmod.entity.AdhesiveTetherEntity;
 import com.mfqm.morefunquicksandmod.registry.ModEntities;
+import java.nio.charset.StandardCharsets;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
-import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.TagKey;
-import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
@@ -29,9 +29,9 @@ public final class AdhesionController {
             this(block, point, material, side, created, visual, 0xf5f4ee);
         }
     }
-    private static final Identifier BOARD_DRAG=Identifier.fromNamespaceAndPath(MFQM.MOD_ID,"board_drag");
-    private static final TagKey<EntityType<?>> ALLOWED=TagKey.create(Registries.ENTITY_TYPE,Identifier.fromNamespaceAndPath(MFQM.MOD_ID,"sticky_board_targets"));
-    private static final TagKey<EntityType<?>> EXCLUDED=TagKey.create(Registries.ENTITY_TYPE,Identifier.fromNamespaceAndPath(MFQM.MOD_ID,"sticky_board_excluded"));
+    private static final UUID BOARD_DRAG = UUID.nameUUIDFromBytes("mfqm:board_drag".getBytes(StandardCharsets.UTF_8));
+    private static final TagKey<EntityType<?>> ALLOWED=TagKey.create(Registries.ENTITY_TYPE,MFQM.id("sticky_board_targets"));
+    private static final TagKey<EntityType<?>> EXCLUDED=TagKey.create(Registries.ENTITY_TYPE,MFQM.id("sticky_board_excluded"));
     private AdhesionController(){}
 
     public static void requestStruggle(ServerPlayer player) {
@@ -77,7 +77,7 @@ public final class AdhesionController {
                 net.minecraft.util.Mth.floor(box.maxX),net.minecraft.util.Mth.floor(box.minY+.02),net.minecraft.util.Mth.floor(box.maxZ))) {
             if(!level.hasChunkAt(cursor))continue;
             var block=level.getBlockState(cursor);
-            if(net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(block.getBlock()).equals(Identifier.fromNamespaceAndPath(MFQM.MOD_ID,"sticky_board"))
+            if(net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(block.getBlock()).equals(MFQM.id("sticky_board"))
                     && charge(block)>0 && Math.abs(entity.getY()-(cursor.getY()+.0625))<.18)return cursor.immutable();
         }
         return null;
@@ -126,12 +126,12 @@ public final class AdhesionController {
         StruggleRules.Medium medium=medium(episode);
         boolean fresh=state.inputTick!=Long.MIN_VALUE && tick-state.inputTick>=0 && tick-state.inputTick<10;
         boolean moving=entity instanceof Player?fresh && state.movingInput:entity.getDeltaMovement().horizontalDistanceSqr()>.00001;
-        boolean jumping=entity instanceof Player?fresh && state.jumpInput:entity.isJumping();
+        boolean jumping=entity instanceof Player?fresh && state.jumpInput:QuicksandPhysics.isEntityJumping(entity);
         boolean key=state.struggleRequestTick!=Long.MIN_VALUE && tick>=state.struggleRequestTick && tick-state.struggleRequestTick<=2;
         state.struggleRequestTick=Long.MIN_VALUE; // Consume once even when network tasks arrive before the next world tick.
         // Mobs attempt a slow pull once every 4 seconds. They normally need outside rescue.
         if(!(entity instanceof Player) && !material.isEmpty() && tick%80==0)key=true;
-        int food=entity instanceof Player player?Math.clamp(player.getFoodData().getFoodLevel(),0,20):20;
+        int food=entity instanceof Player player?CompatMath.clamp(player.getFoodData().getFoodLevel(),0,20):20;
         double episodeViscosity=SyncedAdhesiveConfig.viscosity(episode,false);
         var result=StruggleRules.step(state.struggle,tick,medium,new StruggleRules.Input(moving,jumping,key),food,episodeViscosity);
         state.struggle=result.state();state.struggleResult=result;
@@ -172,13 +172,13 @@ public final class AdhesionController {
                     if(state.anchors.isEmpty()) {state.adhesiveOrigin=entity.position();state.adhesiveMaterial=material;state.adhesiveJump=new AdhesiveMotion.Jump();}
                     // Retire the oldest physical connection before adding; recoil remains cosmetic for six ticks.
                     for(int expired=AdhesiveContact.overflow(state.anchors.size(),1,AdhesiveRules.MAX_BONDS);expired>0;expired--) {
-                        var old=state.anchors.removeFirst();
+                        var old=state.anchors.remove(0);
                         if(old.visual()!=null && level.getEntity(old.visual()) instanceof AdhesiveTetherEntity visual){visual.cuff(false);visual.beginBreak();}
                     }
                     for(var anchor:state.anchors)if(anchor.side()==side && anchor.visual()!=null
                             && level.getEntity(anchor.visual()) instanceof AdhesiveTetherEntity visual)visual.cuff(false);
                     int color=tetherColor(level,sample.block(),material);
-                    var visual=ModEntities.ADHESIVE_TETHER.get().create(level,EntitySpawnReason.TRIGGERED);
+                    var visual=ModEntities.ADHESIVE_TETHER.get().create(level);
                     if(visual!=null){visual.configure(entity,sample.point(),material,side,1,color);visual.cuff(true);if(!level.addFreshEntity(visual))visual=null;}
                     state.anchors.add(new Anchor(sample.block(),sample.point(),material,side,tick,visual==null?null:visual.getUUID(),color));added=true;
                 }

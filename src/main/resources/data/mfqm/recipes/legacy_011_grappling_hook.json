@@ -1,0 +1,25 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "result": {
+    "item": "mfqm:grappling_hook",
+    "count": 1
+  },
+  "ingredients": [
+    {
+      "item": "mfqm:broken_grappling_hook"
+    },
+    {
+      "item": "mfqm:hook"
+    },
+    {
+      "item": "mfqm:cable"
+    }
+  ],
+  "forge:conditions": [
+    {
+      "type": "mfqm:item_enabled",
+      "item": "grappling_hook"
+    }
+  ]
+}

@@ -8,15 +8,15 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.ItemStack;
-import net.neoforged.neoforge.registries.DeferredRegister;
-
-import java.util.function.Supplier;
+import net.minecraftforge.eventbus.api.IEventBus;
+import net.minecraftforge.registries.DeferredRegister;
+import net.minecraftforge.registries.RegistryObject;
 
 public final class ModCreativeTabs {
     public static final DeferredRegister<CreativeModeTab> CREATIVE_TABS =
             DeferredRegister.create(Registries.CREATIVE_MODE_TAB, MFQM.MOD_ID);
 
-    public static final Supplier<CreativeModeTab> MFQM_TAB = CREATIVE_TABS.register("mfqm_tab",
+    public static final RegistryObject<CreativeModeTab> MFQM_TAB = CREATIVE_TABS.register("mfqm_tab",
             () -> CreativeModeTab.builder()
                     .title(Component.translatable("itemGroup.mfqm"))
                     .icon(() -> new ItemStack(ModItems.byId("grappling_hook")))
@@ -41,5 +41,6 @@ public final class ModCreativeTabs {
                     })
                     .build());
 
+    public static void register(IEventBus bus) { CREATIVE_TABS.register(bus); }
     private ModCreativeTabs() {}
 }

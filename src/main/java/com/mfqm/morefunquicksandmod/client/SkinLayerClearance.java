@@ -1,7 +1,7 @@
 package com.mfqm.morefunquicksandmod.client;
 
 import com.mfqm.morefunquicksandmod.MFQM;
-import net.neoforged.fml.ModList;
+import net.minecraftforge.fml.ModList;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import net.minecraft.client.model.geom.ModelPart;

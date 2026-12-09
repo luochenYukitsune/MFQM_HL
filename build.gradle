@@ -1,21 +1,21 @@
 plugins {
     id 'java-library'
-    id 'net.neoforged.moddev' version '2.0.148'
+    id 'net.neoforged.moddev.legacyforge' version '2.0.150'
 }
 
 version = mod_version
 group = 'com.mfqm.morefunquicksandmod'
-base { archivesName = "MFQM-neoforge-${minecraft_version}" }
+base { archivesName = "MFQM-forge-${minecraft_version}" }
 
-java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+java.toolchain.languageVersion = JavaLanguageVersion.of(17)
 
 sourceSets.main.resources {
     srcDir 'src/generated/resources'
     exclude '.cache/**'
 }
 
-neoForge {
-    version = neo_version
+legacyForge {
+    version = forge_version
 
     runs {
         configureEach {
@@ -39,7 +39,7 @@ neoForge {
             if (providers.gradleProperty('mfqmNaturalGlueChecks').isPresent()) systemProperty 'mfqm.naturalGlueChecks', 'true'
         }
         data {
-            clientData()
+            data()
             programArguments.addAll '--mod', 'mfqm', '--all',
                     '--output', file('src/generated/resources').absolutePath,
                     '--existing', file('src/main/resources').absolutePath
@@ -51,8 +51,17 @@ neoForge {
     }
 }
 
+mixin {
+    add sourceSets.main, 'mfqm.refmap.json'
+    config 'mfqm.mixins.json'
+}
+
 repositories {
     mavenCentral()
+}
+
+dependencies {
+    annotationProcessor 'org.spongepowered:mixin:0.8.5:processor'
 }
 
 tasks.withType(JavaCompile).configureEach {
@@ -168,11 +177,26 @@ tasks.register('prepareInstalledClient') {
     }
 }
 
+tasks.named('jar', Jar) {
+    manifest {
+        attributes([
+                'Specification-Title'   : 'mfqm',
+                'Specification-Vendor'  : 'MFQM Team',
+                'Specification-Version' : '1',
+                'Implementation-Title'  : project.name,
+                'Implementation-Version': project.version,
+                'Implementation-Vendor' : 'MFQM Team',
+                'MixinConfigs'          : 'mfqm.mixins.json'
+        ])
+    }
+}
+
 tasks.named('processResources', ProcessResources) {
-    def metadata = [mod_version: mod_version, neo_version: neo_version,
+    filteringCharset = 'UTF-8'
+    def metadata = [mod_version: mod_version, forge_version_range: forge_version_range,
                     minecraft_version_range: minecraft_version_range]
     inputs.properties metadata
-    filesMatching('META-INF/neoforge.mods.toml') {
+    filesMatching('META-INF/mods.toml') {
         expand metadata
     }
 }

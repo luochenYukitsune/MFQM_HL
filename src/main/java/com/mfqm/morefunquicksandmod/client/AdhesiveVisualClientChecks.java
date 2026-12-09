@@ -11,7 +11,7 @@ import java.util.function.Consumer;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
-import net.minecraft.client.player.ClientInput;
+import net.minecraft.client.player.Input;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerPlayer;
@@ -23,22 +23,21 @@ import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
-import net.minecraft.world.phys.Vec2;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.api.distmarker.Dist;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.fml.common.EventBusSubscriber;
-import net.neoforged.neoforge.client.event.ClientTickEvent;
-import net.neoforged.neoforge.event.level.ChunkEvent;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.event.level.ChunkEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
 
 /** Two focused installed-JAR scenes; normal launches never activate this fixture. */
-@EventBusSubscriber(modid=MFQM.MOD_ID,value=Dist.CLIENT)
+@Mod.EventBusSubscriber(modid=MFQM.MOD_ID,value=Dist.CLIENT)
 public final class AdhesiveVisualClientChecks {
     private static final BlockPos BOARD=new BlockPos(159,253,0); // Straddles the x=160 chunk boundary.
     private static boolean running,oldGround,oldFirstPerson,oldGui;
     private static volatile boolean ready;
     private static int phase,ticks,oldFov;
-    private static ClientInput oldInput;
+    private static Input oldInput;
     private static CameraType oldCamera;
     public static void start(Minecraft game) {
         running=true;ready=false;phase=0;ticks=0;oldInput=game.player.input;
@@ -47,7 +46,7 @@ public final class AdhesiveVisualClientChecks {
         ModConfig.SERVER.creativeGroundPhysics.set(true);ModConfig.CLIENT.forceFirstPerson.set(false);
         game.player.input=input(0);game.options.setCameraType(CameraType.FIRST_PERSON);game.options.hideGui=true;
         execute(game,player->{
-            var level=player.level();level.setDayTime(6000);level.setWeatherParameters(6000,0,false,false);
+            var level=player.serverLevel();level.setDayTime(6000);level.setWeatherParameters(6000,0,false,false);
             player.setGameMode(GameType.CREATIVE);player.getAbilities().flying=false;player.onUpdateAbilities();
             for(var slot:net.minecraft.world.entity.EquipmentSlot.values())player.setItemSlot(slot,ItemStack.EMPTY);
             for(int x=157;x<=178;x++)for(int z=-5;z<=8;z++) {
@@ -74,8 +73,8 @@ public final class AdhesiveVisualClientChecks {
             StickyBoardConnections.loaded(new ChunkEvent.Load(level.getChunkAt(BOARD),false));ready=true;
         });
     }
-    @SubscribeEvent public static void tick(ClientTickEvent.Post event) {
-        if(!running)return;var game=Minecraft.getInstance();if(game.player==null || game.level==null)return;
+    @SubscribeEvent public static void tick(TickEvent.ClientTickEvent event) {
+        if(event.phase!=TickEvent.Phase.END || !running)return;var game=Minecraft.getInstance();if(game.player==null || game.level==null)return;
         try {
             require(!game.player.getAbilities().flying,"client actor never flies");
             if(++ticks>500)throw new IllegalStateException("visual check timeout phase="+phase);
@@ -132,9 +131,12 @@ public final class AdhesiveVisualClientChecks {
             var pos=BOARD.offset(x,0,z);var state=game.level.getBlockState(pos);
             var model=game.getBlockRenderer().getBlockModelShaper().getBlockModel(state);
             double area=0;int faces=0;
-            for(var part:model.collectParts(game.level,pos,state,RandomSource.create(0)))for(var quad:part.getQuads(null)) {
-                if(quad.direction()!=Direction.UP || !quad.sprite().contents().name().getPath().equals("blocks/stickyboard_glue"))continue;
-                double dx=Math.abs(quad.position2().x()-quad.position0().x()),dz=Math.abs(quad.position2().z()-quad.position0().z());
+            for(var quad:model.getQuads(state,null,RandomSource.create(0))) {
+                if(quad.getDirection()!=Direction.UP || !quad.getSprite().contents().name().getPath().equals("blocks/stickyboard_glue"))continue;
+                int[] v=quad.getVertices();
+                float x0=Float.intBitsToFloat(v[0]),z0=Float.intBitsToFloat(v[2]);
+                float x2=Float.intBitsToFloat(v[16]),z2=Float.intBitsToFloat(v[18]);
+                double dx=Math.abs(x2-x0),dz=Math.abs(z2-z0);
                 area+=dx*dz;faces++;
             }
             require(faces==4 && Math.abs(area-225.0/256)<1e-6,"actual baked glue fills both inner edges and corner: area="+area+" faces="+faces);
@@ -145,7 +147,7 @@ public final class AdhesiveVisualClientChecks {
         var helpers=game.level.getEntitiesOfClass(AdhesiveTetherEntity.class,game.player.getBoundingBox().inflate(8),e->e.target()==game.player && !e.breaking());
         int strands=0;double lowest=1,highest=0;
         for(var helper:helpers) {
-            var renderer=(AdhesiveTetherRenderer)game.getEntityRenderDispatcher().getRenderer(helper);var state=renderer.createRenderState(helper,1);
+            var renderer=(AdhesiveTetherRenderer)game.getEntityRenderDispatcher().getRenderer(helper);var state=renderer.sampleState(helper,1);
             if(!state.visible)continue;var origin=new Vec3(state.x,state.y,state.z);
             for(var strand:state.filaments) {
                 var root=origin.add(strand.root());var cell=BlockPos.containing(root);double y=root.y-cell.getY(),radius=strand.rootWidth();
@@ -169,9 +171,9 @@ public final class AdhesiveVisualClientChecks {
         server.execute(()->{try{var player=server.getPlayerList().getPlayer(id);require(player!=null && !player.getAbilities().flying,"server actor never flies");action.accept(player);}
             catch(Throwable failure){game.execute(()->fail(game,failure));}});
     }
-    private static void teleport(ServerPlayer p,double x,double y,double z,float yaw,float pitch){p.teleportTo(p.level(),x,y,z,Set.of(),yaw,pitch,false);p.setDeltaMovement(Vec3.ZERO);}
-    private static ClientInput input(int direction){return new ClientInput(){@Override public void tick(){keyPresses=new net.minecraft.world.entity.player.Input(direction>0,direction<0,false,false,false,false,false);moveVector=new Vec2(0,direction);}};}
-    private static void screenshot(Minecraft game,String name,Runnable next){Screenshot.grab(game.gameDirectory,name,game.getMainRenderTarget(),1,message->game.execute(()->{MFQM.LOGGER.info("MFQM_ADHESIVE_VISUAL_SAVED file={} {}",name,message.getString());next.run();}));}
+    private static void teleport(ServerPlayer p,double x,double y,double z,float yaw,float pitch){p.teleportTo(p.serverLevel(),x,y,z,Set.of(),yaw,pitch);p.setDeltaMovement(Vec3.ZERO);}
+    private static Input input(int direction){return new Input(){@Override public void tick(boolean slow,float multiplier){up=direction>0;down=direction<0;forwardImpulse=direction;}};}
+    private static void screenshot(Minecraft game,String name,Runnable next){Screenshot.grab(game.gameDirectory,name,game.getMainRenderTarget(),message->game.execute(()->{MFQM.LOGGER.info("MFQM_ADHESIVE_VISUAL_SAVED file={} {}",name,message.getString());next.run();}));}
     private static void require(boolean ok,String message){if(!ok)throw new IllegalStateException(message);}
     private static void fail(Minecraft game,Throwable failure){MFQM.LOGGER.error("MFQM_CLIENT_CHECKS_FAILED focused adhesive visuals",failure);finish(game);}
     private static void finish(Minecraft game){if(!running)return;running=false;game.player.input=oldInput;game.options.fov().set(oldFov);game.options.setCameraType(oldCamera);game.options.hideGui=oldGui;ModConfig.SERVER.creativeGroundPhysics.set(oldGround);ModConfig.CLIENT.forceFirstPerson.set(oldFirstPerson);game.stop();}

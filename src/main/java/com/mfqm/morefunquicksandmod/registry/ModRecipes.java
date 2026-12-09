@@ -3,17 +3,19 @@ package com.mfqm.morefunquicksandmod.registry;
 import com.mfqm.morefunquicksandmod.MFQM;
 import com.mfqm.morefunquicksandmod.item.DyedGlueBucketRecipe;
 import com.mfqm.morefunquicksandmod.item.GlueBucketRecipe;
-import net.minecraft.core.registries.Registries;
-import net.minecraft.world.item.crafting.CustomRecipe;
 import net.minecraft.world.item.crafting.RecipeSerializer;
-import net.neoforged.neoforge.registries.DeferredHolder;
-import net.neoforged.neoforge.registries.DeferredRegister;
+import net.minecraft.world.item.crafting.SimpleCraftingRecipeSerializer;
+import net.minecraftforge.eventbus.api.IEventBus;
+import net.minecraftforge.registries.DeferredRegister;
+import net.minecraftforge.registries.ForgeRegistries;
+import net.minecraftforge.registries.RegistryObject;
 
 public final class ModRecipes {
-    public static final DeferredRegister<RecipeSerializer<?>> SERIALIZERS = DeferredRegister.create(Registries.RECIPE_SERIALIZER, MFQM.MOD_ID);
-    public static final DeferredHolder<RecipeSerializer<?>, RecipeSerializer<GlueBucketRecipe>> GLUE_BUCKET =
+    public static final DeferredRegister<RecipeSerializer<?>> SERIALIZERS = DeferredRegister.create(ForgeRegistries.RECIPE_SERIALIZERS, MFQM.MOD_ID);
+    public static final RegistryObject<RecipeSerializer<GlueBucketRecipe>> GLUE_BUCKET =
             SERIALIZERS.register("glue_bucket", GlueBucketRecipe.Serializer::new);
-    public static final DeferredHolder<RecipeSerializer<?>, RecipeSerializer<DyedGlueBucketRecipe>> DYED_GLUE_BUCKET =
-            SERIALIZERS.register("dyed_glue_bucket", () -> new CustomRecipe.Serializer<>(DyedGlueBucketRecipe::new));
+    public static final RegistryObject<RecipeSerializer<DyedGlueBucketRecipe>> DYED_GLUE_BUCKET =
+            SERIALIZERS.register("dyed_glue_bucket", () -> new SimpleCraftingRecipeSerializer<>(DyedGlueBucketRecipe::new));
+    public static void register(IEventBus bus) { SERIALIZERS.register(bus); }
     private ModRecipes() {}
 }

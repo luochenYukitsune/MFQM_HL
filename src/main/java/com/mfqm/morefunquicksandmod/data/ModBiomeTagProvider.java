@@ -2,18 +2,17 @@ package com.mfqm.morefunquicksandmod.data;
 
 import com.mfqm.morefunquicksandmod.MFQM;
 import com.mfqm.morefunquicksandmod.tags.MfqmTags;
-import net.minecraft.core.HolderLookup;
-import net.minecraft.core.registries.Registries;
-import net.minecraft.data.PackOutput;
-import net.minecraft.data.tags.TagsProvider;
-import net.minecraft.world.level.biome.Biome;
-import net.minecraft.resources.Identifier;
-
 import java.util.concurrent.CompletableFuture;
+import javax.annotation.Nullable;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.data.PackOutput;
+import net.minecraft.data.tags.BiomeTagsProvider;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraftforge.common.data.ExistingFileHelper;
 
-public final class ModBiomeTagProvider extends TagsProvider<Biome> {
-    public ModBiomeTagProvider(PackOutput output, CompletableFuture<HolderLookup.Provider> lookupProvider) {
-        super(output, Registries.BIOME, lookupProvider, MFQM.MOD_ID);
+public final class ModBiomeTagProvider extends BiomeTagsProvider {
+    public ModBiomeTagProvider(PackOutput output, CompletableFuture<HolderLookup.Provider> lookupProvider, @Nullable ExistingFileHelper existingFileHelper) {
+        super(output, lookupProvider, MFQM.MOD_ID, existingFileHelper);
     }
 
     @Override
@@ -26,7 +25,7 @@ public final class ModBiomeTagProvider extends TagsProvider<Biome> {
         add(MfqmTags.SAND_BLOB_SPAWNABLE, "desert badlands");
         add(MfqmTags.TAR_SLIME_SPAWNABLE, "badlands swamp");
     }
-    private void add(net.minecraft.tags.TagKey<Biome> tag, String biomes) {
-        for (String biome : biomes.split(" ")) getOrCreateRawBuilder(tag).addElement(Identifier.withDefaultNamespace(biome));
+    private void add(net.minecraft.tags.TagKey<net.minecraft.world.level.biome.Biome> tag, String biomes) {
+        for (String biome : biomes.split(" ")) getOrCreateRawBuilder(tag).addElement(new ResourceLocation(biome));
     }
 }

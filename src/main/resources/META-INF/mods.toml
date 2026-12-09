@@ -1,0 +1,29 @@
+modLoader = "javafml"
+loaderVersion = "[47,)"
+license = "MIT"
+issueTrackerURL = "https://github.com/luochenYukitsune/MFQM_HL/issues"
+
+[[mods]]
+modId = "mfqm"
+version = "${mod_version}"
+displayName = "更多趣味流沙（MFQM）"
+logoFile = "icon.png"
+logoBlur = false
+displayURL = "https://github.com/luochenYukitsune/MFQM_HL"
+authors = "MrBlackGoo（原作者），MFQM Team（移植）"
+credits = "原模组贡献者：MrBlackGoo、CrishNate、elix_x、VanderCat、Sanic"
+description = "面向 Minecraft 1.20.1 (Forge) 的 More Fun Quicksand Mod 移植版。移植原 1.1.1 的沉陷地形、黏性流体、救援工具、装备、生物和遗迹；支持乳白半透明胶水、可拼接和重复涂胶的粘鼠板、浓密立体黏丝、全材质贴肤残留和留靴回收。"
+
+[[dependencies.mfqm]]
+modId = "forge"
+mandatory = true
+versionRange = "${forge_version_range}"
+ordering = "NONE"
+side = "BOTH"
+
+[[dependencies.mfqm]]
+modId = "minecraft"
+mandatory = true
+versionRange = "${minecraft_version_range}"
+ordering = "NONE"
+side = "BOTH"

@@ -1,35 +1,38 @@
 package com.mfqm.morefunquicksandmod.block;
 
-import java.util.List;
-import net.minecraft.core.BlockPos;
-import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.resources.Identifier;
-import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.level.block.Blocks;
+import com.mfqm.morefunquicksandmod.MFQM;
+import com.mfqm.morefunquicksandmod.item.StickyBoardItem;
 import com.mfqm.morefunquicksandmod.registry.ModBlocks;
 import com.mfqm.morefunquicksandmod.registry.ModItems;
 import com.mojang.authlib.GameProfile;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.UUID;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.core.component.DataComponents;
+import net.minecraft.core.NonNullList;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.TransientCraftingContainer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.item.component.BlockItemStateProperties;
 import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.CollisionContext;
-import net.neoforged.neoforge.common.util.FakePlayer;
+import net.minecraftforge.common.util.FakePlayer;
+import net.minecraftforge.registries.ForgeRegistries;
 
 /** Real server checks, invoked only in the explicitly enabled isolated validation world. */
 public final class StickyBoardPortChecks {
     public static List<String> verify(ServerLevel level, BlockPos base) {
-        var board = BuiltInRegistries.BLOCK.getValue(Identifier.fromNamespaceAndPath("mfqm", "sticky_board"));
-        if (board == Blocks.AIR) throw new IllegalStateException("Sticky board must be registered");
+        var board = ForgeRegistries.BLOCKS.getValue(MFQM.id("sticky_board"));
+        if (board == null || board == Blocks.AIR) throw new IllegalStateException("Sticky board must be registered");
         require(board instanceof StickyBoardBlock, "Sticky board uses its dedicated block");
         var passed = new ArrayList<String>();
         var saved = new LinkedHashMap<BlockPos, net.minecraft.world.level.block.state.BlockState>();
@@ -49,31 +52,31 @@ public final class StickyBoardPortChecks {
             require(state.getCollisionShape(level, base, CollisionContext.empty()).max(Direction.Axis.Y) == 1.0 / 16,
                     "Board collision is exactly 1/16 block tall");
             player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(ModItems.byId("glue_bucket")));
-            require(state.useItemOn(player.getMainHandItem(), level, player, InteractionHand.MAIN_HAND, hit).consumesAction(), "Glue bucket coats board through actual block use");
+            require(state.use(level, player, InteractionHand.MAIN_HAND, hit).consumesAction(), "Glue bucket coats board through actual block use");
             require(level.getBlockState(base).getValue(StickyBoardBlock.CHARGE) == 7 && StickyBoardBlock.isCoated(level.getBlockState(base)), "Coating becomes full and adhesive");
             require(player.getMainHandItem().is(Items.BUCKET) && player.getMainHandItem().getCount() == 1, "Coating transfers exactly one bucket container");
             passed.add("board: exact thin collision, empty/nonempty adhesion, real right-click and single bucket return");
 
             player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(ModItems.byId("glue_bucket")));
-            level.getBlockState(base).useItemOn(player.getMainHandItem(), level, player, InteractionHand.MAIN_HAND, hit);
+            level.getBlockState(base).use(level, player, InteractionHand.MAIN_HAND, hit);
             require(player.getMainHandItem().is(ModItems.byId("glue_bucket")), "Already full board never wastes another bucket");
             require(StickyBoardBlock.consumeCoating(level, base, 3) == 4, "Server coating consumption subtracts charges");
             require(StickyBoardBlock.consumeCoating(level, base, -7) == 4 && StickyBoardBlock.consumeCoating(level, base, 0) == 4,
                     "Nonpositive consumption preserves existing coating");
             player.getAbilities().mayBuild = false;
-            require(!level.getBlockState(base).useItemOn(player.getMainHandItem(), level, player, InteractionHand.MAIN_HAND, hit).consumesAction(), "Restricted player cannot recoat board");
+            require(!level.getBlockState(base).use(level, player, InteractionHand.MAIN_HAND, hit).consumesAction(), "Restricted player cannot recoat board");
             require(level.getBlockState(base).getValue(StickyBoardBlock.CHARGE) == 4 && player.getMainHandItem().is(ModItems.byId("glue_bucket")), "Denied coating leaves board and bucket unchanged");
             player.getAbilities().mayBuild = true;
             player.getAbilities().instabuild = true;
-            level.getBlockState(base).useItemOn(player.getMainHandItem(), level, player, InteractionHand.MAIN_HAND, hit);
+            level.getBlockState(base).use(level, player, InteractionHand.MAIN_HAND, hit);
             require(level.getBlockState(base).getValue(StickyBoardBlock.CHARGE) == 7 && player.getMainHandItem().is(ModItems.byId("glue_bucket")), "Creative coating preserves held bucket");
             player.getAbilities().instabuild = false;
             require(StickyBoardBlock.consumeCoating(level, base, 3) == 4, "Consumption works after creative refill");
             var drops = Block.getDrops(level.getBlockState(base), level, base, null, player, ItemStack.EMPTY);
-            require(drops.size() == 1 && drops.getFirst().is(ModItems.byId("sticky_board")), "Actual board loot returns one reusable base");
-            require(Integer.valueOf(4).equals(drops.getFirst().getOrDefault(DataComponents.BLOCK_STATE, BlockItemStateProperties.EMPTY).get(StickyBoardBlock.CHARGE)), "Actual loot copies remaining coating state");
+            require(drops.size() == 1 && drops.get(0).is(ModItems.byId("sticky_board")), "Actual board loot returns one reusable base");
+            require(StickyBoardItem.charge(drops.get(0)) == 4, "Actual loot copies remaining coating state");
             level.setBlock(base, Blocks.AIR.defaultBlockState(), 3);
-            player.setItemInHand(InteractionHand.MAIN_HAND, drops.getFirst());
+            player.setItemInHand(InteractionHand.MAIN_HAND, drops.get(0));
             var supportHit = new BlockHitResult(Vec3.atCenterOf(base.below()).add(0, .5, 0), Direction.UP, base.below(), false);
             require(player.getMainHandItem().useOn(new UseOnContext(player, InteractionHand.MAIN_HAND, supportHit)).consumesAction(), "Recovered board can actually be placed again");
             require(level.getBlockState(base).getValue(StickyBoardBlock.CHARGE) == 4 && player.getMainHandItem().isEmpty(), "Replaced board retains coating without duplicating its base");
@@ -90,14 +93,17 @@ public final class StickyBoardPortChecks {
             require(level.getBlockState(base).isAir(), "Support removal breaks board through neighbor updates");
             require(level.getBlockState(base.east()).is(board), "Removing one support leaves neighboring board intact");
             passed.add("board: adjacent boards/glue retain support, floating placement rejected and removed support breaks only affected board");
-            var input = net.minecraft.world.item.crafting.CraftingInput.of(3, 2, List.of(
+            var input = new TransientCraftingContainer(new AbstractContainerMenu(null, 0) {
+                @Override public ItemStack quickMoveStack(Player p, int index) { return ItemStack.EMPTY; }
+                @Override public boolean stillValid(Player p) { return false; }
+            }, 3, 2, NonNullList.of(ItemStack.EMPTY,
                     new ItemStack(Items.PAPER), new ItemStack(Items.PAPER), new ItemStack(Items.PAPER),
                     new ItemStack(Items.OAK_PLANKS), new ItemStack(Items.BIRCH_PLANKS), new ItemStack(Items.SPRUCE_PLANKS)));
-            var recipe = level.recipeAccess().getRecipeFor(net.minecraft.world.item.crafting.RecipeType.CRAFTING, input, level)
+            var recipe = level.getRecipeManager().getRecipeFor(net.minecraft.world.item.crafting.RecipeType.CRAFTING, input, level)
                     .orElseThrow(() -> new IllegalStateException("Empty board recipe accepts mixed planks"));
-            var result = recipe.value().assemble(input, level.registryAccess());
+            var result = recipe.assemble(input, level.registryAccess());
             require(result.is(ModItems.byId("sticky_board")) && result.getCount() == 3, "Three paper and tagged planks produce three empty boards");
-            require(result.getOrDefault(DataComponents.BLOCK_STATE, BlockItemStateProperties.EMPTY).apply(board.defaultBlockState()).getValue(StickyBoardBlock.CHARGE) == 0, "Recipe boards start empty");
+            require(StickyBoardItem.charge(result) == 0, "Recipe boards start empty");
             passed.add("board: actual tagged mixed-wood recipe produces three empty bases");
         } finally {
             for (var entity : level.getEntities(player, new net.minecraft.world.phys.AABB(Vec3.atLowerCornerOf(base.offset(-2, -2, -2)), Vec3.atLowerCornerOf(base.offset(5, 4, 4)))))

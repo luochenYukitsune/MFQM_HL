@@ -1,0 +1,13 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "result": {
+    "item": "mfqm:fertilizer",
+    "count": 4
+  },
+  "ingredients": [
+    {
+      "item": "mfqm:slurry_bucket"
+    }
+  ]
+}

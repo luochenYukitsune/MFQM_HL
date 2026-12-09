@@ -2,8 +2,9 @@
   "required": true,
   "minVersion": "0.8",
   "package": "com.mfqm.morefunquicksandmod.mixin",
-  "compatibilityLevel": "JAVA_21",
-  "mixins": ["GlueJumpMixin", "CaptureTeleportMixin", "CaptureEntityTeleportMixin"],
+  "compatibilityLevel": "JAVA_17",
+  "refmap": "mfqm.refmap.json",
+  "mixins": ["GlueJumpMixin", "CaptureTeleportMixin", "CaptureEntityTeleportMixin", "StructureStartMixin"],
   "client": ["IrisIdMapMixin", "IrisWaterProgramMixin", "OptionalStruggleMenuMixin", "OptionalStruggleConflictMixin"],
   "injectors": {"defaultRequire": 1}
 }

@@ -1,5 +1,7 @@
 package com.mfqm.morefunquicksandmod.entity;
 
+import com.mfqm.morefunquicksandmod.CompatMath;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
@@ -8,8 +10,6 @@ import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.level.storage.ValueInput;
-import net.minecraft.world.level.storage.ValueOutput;
 import net.minecraft.world.phys.Vec3;
 
 /** A synchronized visual anchor. AdhesionController alone applies physical forces. */
@@ -43,23 +43,23 @@ public final class AdhesiveTetherEntity extends Entity {
     public void beginBreak() { if(!breaking())entityData.set(BREAK_TICK,level().getGameTime()); }
     public boolean breaking() { return entityData.get(BREAK_TICK)!=Long.MIN_VALUE; }
     public double breakProgress(float partialTick) {
-        return breaking()?Math.clamp(((double)level().getGameTime()-entityData.get(BREAK_TICK)+partialTick)/6,0,1):0;
+        return breaking()?CompatMath.clamp(((double)level().getGameTime()-entityData.get(BREAK_TICK)+partialTick)/6,0,1):0;
     }
     /** Client renderer captures the last visible model endpoint once, never follows the freed leg. */
     public Vec3 breakAnkle(Vec3 endpoint) { if(breakAnkle==null)breakAnkle=endpoint;return breakAnkle; }
     public Vec3 breakShin(Vec3 endpoint) { if(breakShin==null)breakShin=endpoint;return breakShin; }
-    @Override protected void defineSynchedData(SynchedEntityData.Builder builder) {
-        builder.define(TARGET,-1); builder.define(SIDE,0); builder.define(MATERIAL,""); builder.define(STRENGTH,1F);
-        builder.define(BREAK_TICK,Long.MIN_VALUE);
-        builder.define(CUFF,false);
-        builder.define(COLOR,0xf5f4ee);
+    @Override protected void defineSynchedData() {
+        entityData.define(TARGET,-1); entityData.define(SIDE,0); entityData.define(MATERIAL,""); entityData.define(STRENGTH,1F);
+        entityData.define(BREAK_TICK,Long.MIN_VALUE);
+        entityData.define(CUFF,false);
+        entityData.define(COLOR,0xf5f4ee);
     }
     @Override public void tick() {
         super.tick();
         if(level() instanceof ServerLevel && (target()==null || !target().isAlive()
                 || breaking() && breakProgress(0)>=1 || !breaking() && level().getGameTime()-refreshed>3)) discard();
     }
-    @Override public boolean hurtServer(ServerLevel level, DamageSource source, float amount) { return false; }
-    @Override protected void addAdditionalSaveData(ValueOutput output) {}
-    @Override protected void readAdditionalSaveData(ValueInput input) { discard(); }
+    @Override public boolean hurt(DamageSource source, float amount) { return false; }
+    @Override protected void addAdditionalSaveData(CompoundTag tag) {}
+    @Override protected void readAdditionalSaveData(CompoundTag tag) { discard(); }
 }

@@ -1,4 +1,4 @@
-"""Two focused grounded views with real Iris/Sodium/FirstPersonModel in a workspace-only instance.
+"""Two focused grounded views with real Oculus/Embeddium/FirstPersonModel in a workspace-only instance.
 
 The supplied shader ZIPs/settings and user mods are read and copied, never edited.
 A vanilla fallback is a failure, not a successful compatibility result.
@@ -20,8 +20,8 @@ from smoke_installed_client import ROOT,instance_lock,java_argument,prepare_fml_
 from smoke_viscosity_client import viscosity_vm,upstream_skin_pack_metadata_error
 
 DEFAULT_INSTANCE=Path(os.environ['MFQM_SHADER_INSTANCE']) if os.environ.get('MFQM_SHADER_INSTANCE') else None
-COMPAT=('iris-neoforge-1.10.8+mc1.21.11.jar','sodium-neoforge-0.8.14+mc1.21.11.jar',
-        'firstperson-neoforge-2.7.3-mc1.21.11.jar','skinlayers3d-neoforge-1.11.3-mc1.21.11.jar')
+COMPAT=('oculus-mc1.20.1-1.8.0.jar','embeddium-0.3.31+mc1.20.1.jar',
+        'firstperson-forge-2.7.3-mc1.20.1.jar','skinlayers3d-forge-1.11.4-mc1.20.1.jar')
 
 def find_mod(mods,name):
     files=[p for p in mods.glob('*.jar') if p.name.endswith(name)]
@@ -54,14 +54,8 @@ def prepare(game,pack,instance,smoke_only=False):
     if settings.exists():shutil.copy2(settings,shaders/settings.name)
     config=workspace_path(game/'config');config.mkdir(exist_ok=True)
     prepare_fml_config(config/'fml.toml')
-    # Match normal launcher defaults. Iris 1.10.8 casts the device to GlDevice and
-    # cannot use NeoForge's development-only ValidationGpuDevice wrapper.
-    neoforge=config/'neoforge-client.toml'
-    nf=neoforge.read_text(encoding='utf-8-sig') if neoforge.exists() else ''
-    nf=re.sub(r'(?m)^enableB3DValidationLayer\s*=.*\n?','',nf)
-    neoforge.write_text(nf+'\nenableB3DValidationLayer = false\n',encoding='utf-8')
-    (config/'iris.properties').write_text('enableShaders=true\nshaderPack='+pack.name+'\nallowUnknownShaders=false\ndisableUpdateMessage=true\n',encoding='utf-8')
-    source=ROOT/'run/1.21.11/server/smoke-world'
+    (config/'oculus.properties').write_text('enableShaders=true\nshaderPack='+pack.name+'\nallowUnknownShaders=false\ndisableUpdateMessage=true\n',encoding='utf-8')
+    source=ROOT/'run/1.20.1/server/smoke-world'
     if not (source/'level.dat').exists():raise ValueError('Missing isolated world template')
     shutil.copytree(source,workspace_path(game/'saves/mfqm-port-checks'))
     (game/'options.txt').write_text('onboardAccessibility:false\npauseOnLostFocus:false\nfullscreen:false\nlang:zh_cn\nrenderDistance:6\nsimulationDistance:5\nmipmapLevels:0\nmaxFps:60\n',encoding='utf-8')
@@ -75,8 +69,8 @@ def prepare(game,pack,instance,smoke_only=False):
 
 def run(pack,instance,timeout,smoke_only=False):
     safe=re.sub(r'[^a-zA-Z0-9.-]','_',pack.stem)
-    game=workspace_path(ROOT/'run/1.21.11/shader-client'/safe)
-    log=workspace_path(ROOT/'run/1.21.11/validation'/('shader-'+safe+'.log'));log.parent.mkdir(parents=True,exist_ok=True)
+    game=workspace_path(ROOT/'run/1.20.1/shader-client'/safe)
+    log=workspace_path(ROOT/'run/1.20.1/validation'/('shader-'+safe+'.log'));log.parent.mkdir(parents=True,exist_ok=True)
     result={'pack':pack.name,'shader_sha256':sha256(pack),'game':str(game),'log':str(log),'scope':'smoke' if smoke_only else 'focused','passed':False}
     process=None;captured=[]
     with instance_lock(game):
@@ -138,7 +132,7 @@ if __name__=='__main__':
     if args.instance is None:parser.error('Pass --instance <path> or set MFQM_SHADER_INSTANCE')
     shader_dir=args.instance/'shaderpacks'
     packs=[shader_dir/name for name in args.pack] if args.pack else sorted(shader_dir.glob('*.zip'))
-    output=ROOT/'run/1.21.11/validation/shader-results.json'
+    output=ROOT/'run/1.20.1/validation/shader-results.json'
     results=json.loads(output.read_text(encoding='utf-8')) if output.exists() else []
     new_results=[]
     for pack in packs:

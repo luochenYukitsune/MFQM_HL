@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 import smoke_port
 
-SCRATCH = smoke_port.ROOT / "run/1.21.11/validation/script-tests"
+SCRATCH = smoke_port.ROOT / "run/1.20.1/validation/script-tests"
 assert SCRATCH.resolve().is_relative_to(smoke_port.ROOT.resolve())
 SCRATCH.mkdir(parents=True, exist_ok=True)
 
@@ -29,7 +29,7 @@ class IsolationChecks(unittest.TestCase):
             with self.subTest(existing=existing), tempfile.TemporaryDirectory(dir=SCRATCH) as directory:
                 root = Path(directory)
                 self.assertEqual(root.resolve().parent, SCRATCH.resolve())
-                folder = root / "run/1.21.11/server"
+                folder = root / "run/1.20.1/server"
                 original = b"[items]\r\nenableLongStick = true\r\n"
                 fallback = folder / "config/mfqm-server.toml"
                 fallback.parent.mkdir(parents=True)
@@ -51,7 +51,7 @@ class IsolationChecks(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=SCRATCH) as directory:
             root = Path(directory)
             self.assertEqual(root.resolve().parent, SCRATCH.resolve())
-            fallback = root / "run/1.21.11/server/config/mfqm-server.toml"
+            fallback = root / "run/1.20.1/server/config/mfqm-server.toml"
             fallback.parent.mkdir(parents=True)
             fallback.write_text("enableLongStick = true\n", encoding="utf-8")
 
@@ -63,7 +63,7 @@ class IsolationChecks(unittest.TestCase):
             args = SimpleNamespace(disable_long_stick=True, reload=True, compat_fixture=True, persistence_phase=None)
             with patch("smoke_port.write_fixture", side_effect=interrupted), self.assertRaises(OSError):
                 smoke_port.run(args, root)
-            world = root / "run/1.21.11/server/smoke-world"
+            world = root / "run/1.20.1/server/smoke-world"
             self.assertFalse((world / "serverconfig/mfqm-server.toml").exists())
             self.assertEqual(list((world / "datapacks").glob("mfqm-compat-fixture-*")), [])
 
@@ -81,6 +81,29 @@ class IsolationChecks(unittest.TestCase):
         source = Path(smoke_port.__file__).read_text(encoding="utf-8")
         self.assertNotIn("download/jdk21", source)
         self.assertNotIn("jdk-21.0.9+10", source)
+        self.assertNotIn("jdk-17.0.21.1+2", source)
+
+    def test_gradle_env_prefers_jdk17_when_java_home_missing_or_non17(self):
+        with tempfile.TemporaryDirectory(dir=SCRATCH) as directory:
+            ws = Path(directory)
+            wt = ws / "wt-1.20.1-forge"
+            wt.mkdir()
+            jdk17 = ws / ".tools/jdk17/temurin-17"
+            (jdk17 / "bin").mkdir(parents=True)
+            java_name = "java.exe" if smoke_port.os.name == "nt" else "java"
+            (jdk17 / "bin" / java_name).write_text("", encoding="utf-8")
+            (jdk17 / "release").write_text('JAVA_VERSION="17.0.99"\n', encoding="utf-8")
+            jdk21 = ws / ".tools/jdk21/temurin-21"
+            (jdk21 / "bin").mkdir(parents=True)
+            (jdk21 / "bin" / java_name).write_text("", encoding="utf-8")
+            (jdk21 / "release").write_text('JAVA_VERSION="21.0.5"\n', encoding="utf-8")
+
+            env = smoke_port.gradle_env(wt, {"JAVA_HOME": str(jdk21), "PATH": ""})
+            self.assertEqual(env["JAVA_HOME"], str(jdk17))
+            self.assertTrue(env["PATH"].startswith(str(jdk17 / "bin")))
+
+            env_existing = smoke_port.gradle_env(wt, {"JAVA_HOME": str(jdk17), "PATH": ""})
+            self.assertEqual(env_existing["JAVA_HOME"], str(jdk17))
 
 
 if __name__ == "__main__":

@@ -17,7 +17,7 @@ import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.storage.LevelResource;
-import net.neoforged.neoforge.event.tick.ServerTickEvent;
+import net.minecraftforge.event.TickEvent;
 
 /** Opt-in empirical sample of untouched terrain, using the normal chunk generator. */
 public final class NaturalGlueChecks {
@@ -34,8 +34,8 @@ public final class NaturalGlueChecks {
     private static int candidateIndex, estimatedIndex, estimatedForest;
     private static boolean finished;
 
-    public static void tick(ServerTickEvent.Post event) {
-        if (!Boolean.getBoolean("mfqm.naturalGlueChecks") || finished || ++ticks < 20) return;
+    public static void tick(TickEvent.ServerTickEvent event) {
+        if (event.phase != TickEvent.Phase.END || !Boolean.getBoolean("mfqm.naturalGlueChecks") || finished || ++ticks < 20) return;
         ServerLevel level = event.getServer().overworld();
         try {
             if (first == null) {
@@ -103,8 +103,8 @@ public final class NaturalGlueChecks {
 
     private static boolean isForest(Holder<Biome> holder) {
         return holder.is(GluePoolFeature.ELIGIBLE_BIOMES)
-                && holder.unwrapKey().map(key -> key.identifier().getNamespace().equals("minecraft")
-                && FORESTS.contains(key.identifier().getPath())).orElse(false);
+                && holder.unwrapKey().map(key -> key.location().getNamespace().equals("minecraft")
+                && FORESTS.contains(key.location().getPath())).orElse(false);
     }
 
     private static boolean selectSurfaceForestSample(ServerLevel level) {
@@ -156,7 +156,7 @@ public final class NaturalGlueChecks {
             glueChunks++;
             observations.add(highest);
             MFQM.LOGGER.info("MFQM_NATURAL_GLUE_POOL chunk={},{} surface={} biome={}", chunk.getPos().x, chunk.getPos().z,
-                    highest, chunk.getLevel().getBiome(highest).unwrapKey().orElseThrow().identifier());
+                    highest, chunk.getLevel().getBiome(highest).unwrapKey().orElseThrow().location());
         }
     }
 

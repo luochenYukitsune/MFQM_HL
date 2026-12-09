@@ -211,7 +211,11 @@ def verify():
     for relative, expected in protected.items():
         relative = relative.replace('\\', '/')
         assert relative not in FILES, f'New output incorrectly marked protected: {relative}'
-        assert matches_sha(TEX / relative, expected_hash(relative, expected)), f'Existing texture changed: {relative}'
+        target = TEX / relative
+        if not target.exists() and relative.startswith('entity/equipment/humanoid/') and relative.endswith('.png'):
+            stem = relative.removeprefix('entity/equipment/humanoid/').removesuffix('.png')
+            target = TEX / f'models/armor/{stem}_layer_1.png'
+        assert matches_sha(target, expected_hash(relative, expected)), f'Existing texture changed: {relative}'
     print(f'PASS: {len(FILES)} adhesive textures; 64 animation frames/seams/alpha/loop; flowing repeat; 10 UV masks and coverage; bucket silhouette; source/output hashes; {len(protected)} protected assets match originals or exact approved alpha revision')
 
 

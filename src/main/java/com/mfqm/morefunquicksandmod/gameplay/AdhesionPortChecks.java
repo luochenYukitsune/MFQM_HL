@@ -4,13 +4,13 @@ import com.mfqm.morefunquicksandmod.registry.ModBlocks;
 import com.mfqm.morefunquicksandmod.entity.AdhesiveTetherEntity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.storage.ServerLevelData;
+import net.minecraftforge.event.entity.living.LivingEvent;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -20,7 +20,7 @@ public final class AdhesionPortChecks {
     public static List<String> verify(ServerLevel level, BlockPos at) {
         var results=new ArrayList<String>();
         var saved=new LinkedHashMap<BlockPos,net.minecraft.world.level.block.state.BlockState>();
-        var pig=EntityType.PIG.create(level,EntitySpawnReason.TRIGGERED);
+        var pig=EntityType.PIG.create(level);
         if(pig==null)throw new IllegalStateException("create adhesive probe");
         var data=(ServerLevelData)level.getLevelData(); long clock=level.getGameTime();
         try {
@@ -84,7 +84,7 @@ public final class AdhesionPortChecks {
     private static List<String> verifyDynamic(ServerLevel level,BlockPos at) {
         var saved=new LinkedHashMap<BlockPos,net.minecraft.world.level.block.state.BlockState>();
         var data=(ServerLevelData)level.getLevelData();long clock=level.getGameTime(),base=((clock+199)/4)*4+1;
-        var pig=EntityType.PIG.create(level,EntitySpawnReason.TRIGGERED);
+        var pig=EntityType.PIG.create(level);
         if(pig==null)throw new IllegalStateException("create dynamic adhesion probe");
         try {
             for(int x=-1;x<=1;x++)for(int z=-1;z<=1;z++)for(int y=-1;y<4;y++) {
@@ -94,7 +94,7 @@ public final class AdhesionPortChecks {
             pig.setNoAi(true);pig.setPos(at.getX()+.35,at.getY()+.03,at.getZ()+.5);level.addFreshEntity(pig);
             data.setGameTime(base);QuicksandPhysics.tick(pig,level);var state=QuicksandPhysics.state(pig);
             require(state.anchors.size()==2,"first contact creates a sole connection for each foot");
-            var oldest=state.anchors.getFirst().visual();var origin=state.adhesiveOrigin;
+            var oldest=state.anchors.get(0).visual();var origin=state.adhesiveOrigin;
             for(int i=1;i<=40;i++) {
                 data.setGameTime(base+i*4);pig.setPos(at.getX()+(i%2==0?.35:.65),at.getY()+.03,at.getZ()+.5);QuicksandPhysics.tick(pig,level);
                 require(state.anchors.size()<=64,"active contact cap respected during motion");
@@ -142,7 +142,7 @@ public final class AdhesionPortChecks {
         var data=(ServerLevelData)level.getLevelData();long clock=level.getGameTime();
         // Keep vanilla Mob.aiStep, travel and JumpControl; omit wandering goals so
         // the regression isolates sustained jumping without teleporting each tick.
-        var pig=new net.minecraft.world.entity.animal.pig.Pig(EntityType.PIG,level){
+        var pig=new net.minecraft.world.entity.animal.Pig(EntityType.PIG,level){
             @Override protected void registerGoals() {}
         };
         try {
@@ -155,7 +155,7 @@ public final class AdhesionPortChecks {
             double start=pig.getY();
             for(int i=0;i<20;i++) {
                 data.setGameTime(clock+500+i);pig.getJumpControl().jump();
-                QuicksandPhysics.beforeEntityTick(new net.neoforged.neoforge.event.tick.EntityTickEvent.Pre(pig));
+                QuicksandPhysics.beforeEntityTick(new LivingEvent.LivingTickEvent(pig));
                 tickMob(pig);
                 require(pig.getY()<=start+.30,"real mob fluid jump stays within the bounded short-hop height");
                 QuicksandPhysics.tick(pig,level);
@@ -163,12 +163,12 @@ public final class AdhesionPortChecks {
             require(QuicksandPhysics.state(pig).struggle.effort()>0,"mob physical jump suppression preserves struggle intent");
             double beforeRescue=pig.getY();QuicksandPhysics.rescue(pig,pig.position().add(0,2,0),.15);
             data.setGameTime(clock+521);pig.getJumpControl().jump();
-            QuicksandPhysics.beforeEntityTick(new net.neoforged.neoforge.event.tick.EntityTickEvent.Pre(pig));tickMob(pig);
+            QuicksandPhysics.beforeEntityTick(new LivingEvent.LivingTickEvent(pig));tickMob(pig);
             require(pig.getY()>beforeRescue,"suppressing fluid jump preserves actual upward rescue travel");
             QuicksandPhysics.tick(pig,level);
             pig.setPos(at.getX()+4.5,at.getY(),at.getZ()+.5);pig.setDeltaMovement(net.minecraft.world.phys.Vec3.ZERO);pig.setOnGround(true);
             data.setGameTime(clock+522);pig.getJumpControl().jump();
-            QuicksandPhysics.beforeEntityTick(new net.neoforged.neoforge.event.tick.EntityTickEvent.Pre(pig));tickMob(pig);
+            QuicksandPhysics.beforeEntityTick(new LivingEvent.LivingTickEvent(pig));tickMob(pig);
             require(pig.getY()>at.getY()+.1,"ordinary dry-ground mob jumping remains available");
             data.setGameTime(clock+523);pig.setJumping(false);QuicksandPhysics.tick(pig,level);
             // Advance genuine ticks so the preceding rescue window and dry jump
@@ -176,7 +176,7 @@ public final class AdhesionPortChecks {
             // does not consume per-entity preservation ticks.
             for(int i=524;i<540;i++) {
                 data.setGameTime(clock+i);pig.setJumping(false);
-                QuicksandPhysics.beforeEntityTick(new net.neoforged.neoforge.event.tick.EntityTickEvent.Pre(pig));tickMob(pig);QuicksandPhysics.tick(pig,level);
+                QuicksandPhysics.beforeEntityTick(new LivingEvent.LivingTickEvent(pig));tickMob(pig);QuicksandPhysics.tick(pig,level);
             }
 
             var board=at.offset(3,0,0);var next=at.offset(4,0,0);
@@ -185,7 +185,7 @@ public final class AdhesionPortChecks {
             double boardY=pig.getY();
             for(int i=0;i<20;i++) {
                 data.setGameTime(clock+550+i);pig.getJumpControl().jump();
-                QuicksandPhysics.beforeEntityTick(new net.neoforged.neoforge.event.tick.EntityTickEvent.Pre(pig));tickMob(pig);
+                QuicksandPhysics.beforeEntityTick(new LivingEvent.LivingTickEvent(pig));tickMob(pig);
                 require(pig.getY()<=boardY+.30,"real mob jump on a fresh board remains a short bounded hop: tick="+i+" rise="+(pig.getY()-boardY));
                 QuicksandPhysics.tick(pig,level);
             }
@@ -196,24 +196,24 @@ public final class AdhesionPortChecks {
             // Test an ordinary ground jump after genuine landing, not in midair.
             for(int i=1;i<=12;i++) {
                 data.setGameTime(releasedClock+i);pig.setJumping(false);
-                QuicksandPhysics.beforeEntityTick(new net.neoforged.neoforge.event.tick.EntityTickEvent.Pre(pig));tickMob(pig);QuicksandPhysics.tick(pig,level);
+                QuicksandPhysics.beforeEntityTick(new LivingEvent.LivingTickEvent(pig));tickMob(pig);QuicksandPhysics.tick(pig,level);
             }
             releasedClock+=12;require(pig.onGround(),"released mob naturally lands before its ordinary ground jump");
             data.setGameTime(releasedClock+2);pig.getJumpControl().jump();
-            QuicksandPhysics.beforeEntityTick(new net.neoforged.neoforge.event.tick.EntityTickEvent.Pre(pig));tickMob(pig);
+            QuicksandPhysics.beforeEntityTick(new LivingEvent.LivingTickEvent(pig));tickMob(pig);
             require(pig.getY()>boardY+.1,"actually weakened coated board permits real mob jumping: rise="+(pig.getY()-boardY)+" ground="+pig.onGround()+" velocity="+pig.getDeltaMovement()+" held="+QuicksandPhysics.isJumpHeld(pig));QuicksandPhysics.tick(pig,level);
             for(int i=3;i<18;i++) {
                 data.setGameTime(releasedClock+i);
-                QuicksandPhysics.beforeEntityTick(new net.neoforged.neoforge.event.tick.EntityTickEvent.Pre(pig));tickMob(pig);QuicksandPhysics.tick(pig,level);
+                QuicksandPhysics.beforeEntityTick(new LivingEvent.LivingTickEvent(pig));tickMob(pig);QuicksandPhysics.tick(pig,level);
             }
             require(QuicksandPhysics.state(pig).boardReleased && pig.getY()<=boardY+.001,
                     "real landing on the same weakened board preserves release state");
             data.setGameTime(releasedClock+18);pig.getJumpControl().jump();
-            QuicksandPhysics.beforeEntityTick(new net.neoforged.neoforge.event.tick.EntityTickEvent.Pre(pig));tickMob(pig);
+            QuicksandPhysics.beforeEntityTick(new LivingEvent.LivingTickEvent(pig));tickMob(pig);
             require(pig.getY()>boardY+.1,"released mob can jump again after actually landing on the same board");QuicksandPhysics.tick(pig,level);
             for(int i=19;i<34;i++) {
                 data.setGameTime(releasedClock+i);
-                QuicksandPhysics.beforeEntityTick(new net.neoforged.neoforge.event.tick.EntityTickEvent.Pre(pig));tickMob(pig);QuicksandPhysics.tick(pig,level);
+                QuicksandPhysics.beforeEntityTick(new LivingEvent.LivingTickEvent(pig));tickMob(pig);QuicksandPhysics.tick(pig,level);
             }
             // The release snapshot is still for charge 1. Refill before the next physics
             // preparation so this tests the first actual jump, not just the predicate.
@@ -221,7 +221,7 @@ public final class AdhesionPortChecks {
             require(QuicksandPhysics.state(pig).boardReleased,"refill starts with an existing release snapshot");
             level.setBlock(board,com.mfqm.morefunquicksandmod.block.StickyBoardBlock.coatedState(7),3);
             data.setGameTime(releasedClock+34);pig.getJumpControl().jump();
-            QuicksandPhysics.beforeEntityTick(new net.neoforged.neoforge.event.tick.EntityTickEvent.Pre(pig));tickMob(pig);
+            QuicksandPhysics.beforeEntityTick(new LivingEvent.LivingTickEvent(pig));tickMob(pig);
             require(pig.getY()<=boardY+.30,"refilled board immediately limits jumping before stale released state is prepared");
             QuicksandPhysics.tick(pig,level);require(!QuicksandPhysics.state(pig).boardReleased,"refill resets the real trapping episode");
 
@@ -229,18 +229,18 @@ public final class AdhesionPortChecks {
             level.setBlock(next,com.mfqm.morefunquicksandmod.block.StickyBoardBlock.coatedState(7),3);
             pig.setPos(next.getX()+.5,boardY,next.getZ()+.5);pig.setDeltaMovement(net.minecraft.world.phys.Vec3.ZERO);pig.setOnGround(true);
             data.setGameTime(secondReleased+2);pig.getJumpControl().jump();
-            QuicksandPhysics.beforeEntityTick(new net.neoforged.neoforge.event.tick.EntityTickEvent.Pre(pig));tickMob(pig);
+            QuicksandPhysics.beforeEntityTick(new LivingEvent.LivingTickEvent(pig));tickMob(pig);
             require(pig.getY()<=boardY+.30,"different board immediately limits jumping despite an old release snapshot");
             QuicksandPhysics.tick(pig,level);require(next.equals(QuicksandPhysics.state(pig).episodeBoard) && !QuicksandPhysics.state(pig).boardReleased,"new board starts its own real episode");
             for(int i=3;i<16;i++) {
                 data.setGameTime(secondReleased+i);
-                QuicksandPhysics.beforeEntityTick(new net.neoforged.neoforge.event.tick.EntityTickEvent.Pre(pig));tickMob(pig);QuicksandPhysics.tick(pig,level);
+                QuicksandPhysics.beforeEntityTick(new LivingEvent.LivingTickEvent(pig));tickMob(pig);QuicksandPhysics.tick(pig,level);
             }
             com.mfqm.morefunquicksandmod.block.StickyBoardBlock.consumeCoating(level,next,7);
             double depletedStart=pig.getY();boolean depletedGround=pig.onGround();
             data.setGameTime(secondReleased+16);pig.getJumpControl().jump();
-            QuicksandPhysics.beforeEntityTick(new net.neoforged.neoforge.event.tick.EntityTickEvent.Pre(pig));tickMob(pig);
-            require(pig.getY()>boardY+.1,"depleted board immediately permits ordinary mob jumping: start="+(depletedStart-boardY)+" startGround="+depletedGround+" rise="+(pig.getY()-boardY)+" velocity="+pig.getDeltaMovement()+" jumping="+pig.isJumping()+" held="+QuicksandPhysics.isJumpHeld(pig));
+            QuicksandPhysics.beforeEntityTick(new LivingEvent.LivingTickEvent(pig));tickMob(pig);
+            require(pig.getY()>boardY+.1,"depleted board immediately permits ordinary mob jumping: start="+(depletedStart-boardY)+" startGround="+depletedGround+" rise="+(pig.getY()-boardY)+" velocity="+pig.getDeltaMovement()+" jumping="+QuicksandPhysics.isEntityJumping(pig)+" held="+QuicksandPhysics.isJumpHeld(pig));
             return List.of("actual vanilla mob fluid jump cannot float out of glue; original intent, upward rescue and dry jumps remain available",
                     "actual mob coated-board jumping is restrained; real struggle releases it, refill/new board re-trap immediately, and depleted boards permit jumps");
         } finally {
@@ -249,13 +249,13 @@ public final class AdhesionPortChecks {
         }
     }
     /** ServerLevel.tickNonPassenger increments this counter before calling Entity.tick. */
-    private static void tickMob(net.minecraft.world.entity.animal.pig.Pig pig){pig.tickCount++;pig.tick();}
-    private static long weakenMobBoard(net.minecraft.world.entity.animal.pig.Pig pig,ServerLevel level,ServerLevelData data,long first) {
+    private static void tickMob(net.minecraft.world.entity.animal.Pig pig){pig.tickCount++;pig.tick();}
+    private static long weakenMobBoard(net.minecraft.world.entity.animal.Pig pig,ServerLevel level,ServerLevelData data,long first) {
         for(long tick=first;tick<=first+36*80;tick++) {
             // Real mobs use the controller's normal once-per-80-tick self-rescue
             // attempt. Advance every genuine simulation tick so short hops and
             // landing finish naturally between attempts; never fabricate effort.
-            data.setGameTime(tick);QuicksandPhysics.beforeEntityTick(new net.neoforged.neoforge.event.tick.EntityTickEvent.Pre(pig));tickMob(pig);QuicksandPhysics.tick(pig,level);
+            data.setGameTime(tick);QuicksandPhysics.beforeEntityTick(new LivingEvent.LivingTickEvent(pig));tickMob(pig);QuicksandPhysics.tick(pig,level);
             if(QuicksandPhysics.state(pig).boardReleased)return tick;
         }
         var state=QuicksandPhysics.state(pig);
@@ -267,8 +267,8 @@ public final class AdhesionPortChecks {
         var nextBoard=at.east();var nextSaved=level.getBlockState(nextBoard);var nextSupport=level.getBlockState(nextBoard.below());
         var data=(ServerLevelData)level.getLevelData();long clock=level.getGameTime();
         var profile=new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(),"MFQMAdhesionProbe");
-        var player=new net.minecraft.server.level.ServerPlayer(level.getServer(),level,profile,net.minecraft.server.level.ClientInformation.createDefault());
-        player.connection=new net.neoforged.neoforge.common.util.FakePlayer(level,profile).connection;
+        var player=new net.minecraft.server.level.ServerPlayer(level.getServer(),level,profile);
+        player.connection=new net.minecraftforge.common.util.FakePlayer(level,profile).connection;
         player.setPos(at.getX()+.5,at.getY()+.0625,at.getZ()+.5);
         var state=QuicksandPhysics.state(player);
         try {
@@ -278,7 +278,7 @@ public final class AdhesionPortChecks {
             QuicksandPhysics.tick(player,level);
             require(!state.anchors.isEmpty() && state.material.equals("sticky_board"),"real coated board detects supported feet");
             require(!player.getItemBySlot(EquipmentSlot.FEET).isEmpty() && !state.struggle.bootCheckMade(),"standing on board cannot roll boot loss");
-            var horse=EntityType.HORSE.create(level,EntitySpawnReason.TRIGGERED);var cow=EntityType.COW.create(level,EntitySpawnReason.TRIGGERED);
+            var horse=EntityType.HORSE.create(level);var cow=EntityType.COW.create(level);
             require(horse!=null && cow!=null && !AdhesionController.boardTarget(horse) && AdhesionController.boardTarget(cow),"board tag targets exclude horse but allow cow");
             QuicksandPhysics.rescue(player,player.position().add(1,2,0),.1);
             data.setGameTime(clock+1);QuicksandPhysics.tick(player,level);
@@ -339,15 +339,14 @@ public final class AdhesionPortChecks {
         var sourceSupport=source.getBlockState(at.below());var destinationSupport=destination.getBlockState(at.below());
         var data=(ServerLevelData)source.getLevelData();long clock=source.getGameTime();
         var profile=new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(),"MFQMDimensionProbe");
-        var player=new net.minecraft.server.level.ServerPlayer(source.getServer(),source,profile,net.minecraft.server.level.ClientInformation.createDefault());
-        // Dimension teleport queries NeoForge channel attributes. FakePlayer's shared dummy
+        var player=new net.minecraft.server.level.ServerPlayer(source.getServer(),source,profile);
+        // Dimension teleport queries Forge channel attributes. FakePlayer's shared dummy
         // has no Netty channel; use a real listener over an isolated in-memory channel instead.
         var connection=new net.minecraft.network.Connection(net.minecraft.network.protocol.PacketFlow.SERVERBOUND);
         var channel=new io.netty.channel.embedded.EmbeddedChannel(connection);
-        player.connection=new net.minecraft.server.network.ServerGamePacketListenerImpl(source.getServer(),connection,player,
-                net.minecraft.server.network.CommonListenerCookie.createInitial(profile,false)) {
+        player.connection=new net.minecraft.server.network.ServerGamePacketListenerImpl(source.getServer(),connection,player) {
             @Override public void send(net.minecraft.network.protocol.Packet<?> packet) {}
-            @Override public void send(net.minecraft.network.protocol.Packet<?> packet,io.netty.channel.ChannelFutureListener callback) {}
+            @Override public void send(net.minecraft.network.protocol.Packet<?> packet,net.minecraft.network.PacketSendListener callback) {}
         };
         player.setPos(at.getX()+.5,at.getY()+.1,at.getZ()+.5);source.addNewPlayer(player);
         try {
@@ -364,21 +363,27 @@ public final class AdhesionPortChecks {
                 var visuals=state.anchors.stream().map(a->source.getEntity(a.visual())).toList();
                 require(visuals.stream().allMatch(e->e instanceof AdhesiveTetherEntity),"dimension probe source helpers exist");
                 QuicksandPhysics.setInput(player,true,true,true);AdhesionController.requestStruggle(player);
-                var result=player.teleport(new net.minecraft.world.level.portal.TeleportTransition(destination,player.position(),net.minecraft.world.phys.Vec3.ZERO,0,0,
-                        net.minecraft.world.level.portal.TeleportTransition.DO_NOTHING));
+                var result=player.changeDimension(destination, new net.minecraftforge.common.util.ITeleporter() {
+                    @Override public net.minecraft.world.level.portal.PortalInfo getPortalInfo(net.minecraft.world.entity.Entity entity, ServerLevel destWorld, java.util.function.Function<ServerLevel, net.minecraft.world.level.portal.PortalInfo> defaultPortalInfo) {
+                        return new net.minecraft.world.level.portal.PortalInfo(player.position(), net.minecraft.world.phys.Vec3.ZERO, 0, 0);
+                    }
+                });
                 require(result==player && player.level()==destination && QuicksandPhysics.state(player)==state,"real dimension teleport retains the server player and attachment");
                 require(state.anchors.isEmpty() && state.adhesiveConnections==0 && state.episodeMaterial.isEmpty(),"dimension transfer immediately clears old physical episode");
                 require(visuals.stream().allMatch(net.minecraft.world.entity.Entity::isRemoved),"dimension transfer immediately removes helpers from the old level");
                 require(state.struggle.effort()==0 && state.struggleAnimationTick==Long.MIN_VALUE && state.struggleRequestTick==Long.MIN_VALUE
                         && state.inputTick==Long.MIN_VALUE && !state.jumpInput && !state.movingInput && !state.sneakInput,"dimension transfer clears old input, animation and struggle effort");
                 var speed=player.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED);
-                require(speed==null || !speed.hasModifier(net.minecraft.resources.Identifier.fromNamespaceAndPath("mfqm","board_drag")),"dimension transfer removes old board drag immediately");
+                require(speed==null || speed.getModifier(java.util.UUID.nameUUIDFromBytes("mfqm:board_drag".getBytes(java.nio.charset.StandardCharsets.UTF_8)))==null,"dimension transfer removes old board drag immediately");
                 // The destination clock is identical: old lastTick must not suppress the first contact evaluation.
                 QuicksandPhysics.tick(player,destination);
                 require(state.material.equals(material) && !state.anchors.isEmpty() && state.struggle.effort()==0,"same-clock destination contact starts a clean episode with new anchors");
                 require(state.anchors.stream().noneMatch(a->visuals.stream().anyMatch(e->e.getUUID().equals(a.visual()))),"new dimension cannot reuse old helper identities");
-                player.teleport(new net.minecraft.world.level.portal.TeleportTransition(source,player.position(),net.minecraft.world.phys.Vec3.ZERO,0,0,
-                        net.minecraft.world.level.portal.TeleportTransition.DO_NOTHING));
+                player.changeDimension(source, new net.minecraftforge.common.util.ITeleporter() {
+                    @Override public net.minecraft.world.level.portal.PortalInfo getPortalInfo(net.minecraft.world.entity.Entity entity, ServerLevel destWorld, java.util.function.Function<ServerLevel, net.minecraft.world.level.portal.PortalInfo> defaultPortalInfo) {
+                        return new net.minecraft.world.level.portal.PortalInfo(player.position(), net.minecraft.world.phys.Vec3.ZERO, 0, 0);
+                    }
+                });
                 data.setGameTime(clock);
             }
             return List.of("actual same-coordinate glue/board dimension transfers remove old helpers, input and drag; same-clock contact starts fresh");

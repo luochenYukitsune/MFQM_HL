@@ -5,8 +5,24 @@
   "recipe": {
     "type": "minecraft:crafting_shaped",
     "category": "equipment",
-    "pattern": [" t ", "sgs", "   "],
-    "key": {"g": "mfqm:gas_mask", "s": "#mfqm:compat/aoa/doomstone", "t": "#mfqm:compat/aoa/toxic_lump"},
-    "result": {"count": 1}
+    "pattern": [
+      " t ",
+      "sgs",
+      "   "
+    ],
+    "key": {
+      "g": {
+        "item": "mfqm:gas_mask"
+      },
+      "s": {
+        "tag": "mfqm:compat/aoa/doomstone"
+      },
+      "t": {
+        "tag": "mfqm:compat/aoa/toxic_lump"
+      }
+    },
+    "result": {
+      "count": 1
+    }
   }
 }

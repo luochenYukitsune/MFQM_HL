@@ -1,5 +1,7 @@
 package com.mfqm.morefunquicksandmod.gameplay;
 
+import com.mfqm.morefunquicksandmod.CompatMath;
+
 /** Pure motion model. Positive downwardSpeed means sinking, negative means buoyancy. */
 public final class SinkingMotion {
     public record Profile(double stillSink, double struggleSink, double shallowMobility,
@@ -54,7 +56,7 @@ public final class SinkingMotion {
             if (jumping) sink += .025 * (1 + Math.min(.75, Math.max(0, referenceHeight - depth)));
         }
         if (sneaking && !jumping) horizontal *= 1.2;
-        return new Result(Math.clamp(sink, -0.045, 0.12), Math.clamp(horizontal, 0.005, 1), retention);
+        return new Result(CompatMath.clamp(sink, -0.045, 0.12), CompatMath.clamp(horizontal, 0.005, 1), retention);
     }
 
     public static int nextAir(int air, boolean eyeImmersion) {
@@ -65,6 +67,6 @@ public final class SinkingMotion {
         if (depth <= 0) return 0;
         // Each atlas tier ends at its declared height. Rounding up would paint
         // a dry torso/head before the actor actually reached that surface.
-        return Math.clamp((int) Math.floor(depth / Math.max(0.01, height) * 10 + 1e-6), 1, 10);
+        return CompatMath.clamp((int) Math.floor(depth / Math.max(0.01, height) * 10 + 1e-6), 1, 10);
     }
 }

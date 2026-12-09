@@ -8,24 +8,21 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.component.DataComponents;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
-import net.minecraft.server.level.ClientInformation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.util.ProblemReporter;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.EntitySpawnReason;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.level.storage.TagValueInput;
-import net.minecraft.world.level.storage.TagValueOutput;
 import net.minecraft.world.phys.AABB;
-import net.neoforged.neoforge.common.util.FakePlayer;
+import net.minecraftforge.common.util.FakePlayer;
 
 /** Real server item-transfer and held-rope checks in the isolated development world. */
 public final class BootsPortChecks {
@@ -36,15 +33,15 @@ public final class BootsPortChecks {
         var saved = level.getBlockState(origin);
         var existing = level.getEntitiesOfClass(ItemEntity.class, area).stream().map(Entity::getUUID).collect(java.util.stream.Collectors.toSet());
         var profile = new GameProfile(UUID.fromString("7627e69f-629d-40dc-9a30-04df390351e8"), "MFQMBootProbe");
-        var player = new ServerPlayer(level.getServer(), level, profile, ClientInformation.createDefault());
+        var player = new ServerPlayer(level.getServer(), level, profile);
         player.connection = new FakePlayer(level, profile).connection;
         player.setPos(origin.getX()+.5, origin.getY()+1, origin.getZ()+.5);
         try {
             require(ModEntities.byId("stuck_boots") == ModEntities.STUCK_BOOTS.get(), "persistent boots identity");
             var boots = new ItemStack(Items.DIAMOND_BOOTS);
             boots.setDamageValue(73);
-            boots.enchant(level.registryAccess().lookupOrThrow(net.minecraft.core.registries.Registries.ENCHANTMENT).getOrThrow(net.minecraft.world.item.enchantment.Enchantments.UNBREAKING), 3);
-            boots.set(DataComponents.CUSTOM_NAME, Component.literal("保留组件的靴子"));
+            boots.enchant(Enchantments.UNBREAKING, 3);
+            boots.setHoverName(Component.literal("保留组件的靴子"));
             player.setItemSlot(EquipmentSlot.FEET, boots.copy());
             level.setBlock(origin, Blocks.AIR.defaultBlockState(), 2);
             require(!StuckBootsEntity.tryLeaveBehind(player, origin) && ItemStack.matches(player.getItemBySlot(EquipmentSlot.FEET), boots), "dry ground cannot steal footwear");
@@ -62,15 +59,15 @@ public final class BootsPortChecks {
             require(player.getItemBySlot(EquipmentSlot.FEET).isEmpty(), "feet cleared only after spawn");
             var stuck = level.getEntitiesOfClass(StuckBootsEntity.class, area).stream().filter(e -> !e.isRemoved()).findFirst().orElseThrow();
             probes.add(stuck);
-            var bootRope = ModEntities.ROPE.get().create(level, EntitySpawnReason.TRIGGERED); require(bootRope != null, "boots rope"); probes.add(bootRope);
+            var bootRope = ModEntities.ROPE.get().create(level); require(bootRope != null, "boots rope"); probes.add(bootRope);
             bootRope.setOwner(player); bootRope.bindTarget(stuck);
             require(bootRope.visibleTarget() == stuck && bootRope.attached(), "rope can bind the nonliving boots target");
             require(ItemStack.matches(stuck.stack(), boots), "all item components preserved on transfer");
-            var output = TagValueOutput.createWithContext(ProblemReporter.DISCARDING, level.registryAccess());
+            var output = new CompoundTag();
             stuck.addAdditionalSaveData(output);
-            var loaded = ModEntities.STUCK_BOOTS.get().create(level, EntitySpawnReason.TRIGGERED);
+            var loaded = ModEntities.STUCK_BOOTS.get().create(level);
             require(loaded != null, "load boots entity"); probes.add(loaded);
-            loaded.readAdditionalSaveData(TagValueInput.create(ProblemReporter.DISCARDING, level.registryAccess(), output.buildResult()));
+            loaded.readAdditionalSaveData(output);
             require(ItemStack.matches(loaded.stack(), boots) && loaded.anchor().equals(origin), "save round-trip preserves full stack and anchor");
             loaded.remove(Entity.RemovalReason.UNLOADED_TO_CHUNK);
             require(level.getEntitiesOfClass(ItemEntity.class, area).stream().noneMatch(e -> !existing.contains(e.getUUID())), "chunk unload must not release another copy");
@@ -104,8 +101,8 @@ public final class BootsPortChecks {
             level.setBlock(origin, Blocks.AIR.defaultBlockState(), 2);
             passed.add("coated boards can hold boots; depleted boards release them and cannot take another pair");
             player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(ModItems.byId("rope")));
-            var rope = ModEntities.ROPE.get().create(level, EntitySpawnReason.TRIGGERED); require(rope != null, "rope"); probes.add(rope);
-            var victim = net.minecraft.world.entity.EntityType.PIG.create(level, EntitySpawnReason.TRIGGERED); require(victim != null, "rope target"); probes.add(victim);
+            var rope = ModEntities.ROPE.get().create(level); require(rope != null, "rope"); probes.add(rope);
+            var victim = EntityType.PIG.create(level); require(victim != null, "rope target"); probes.add(victim);
             victim.setPos(player.position().add(2, 0, 0)); require(level.addFreshEntity(victim), "spawn rope target");
             rope.setOwner(player); rope.bindTarget(victim); require(level.addFreshEntity(rope), "spawn rope");
             player.getMainHandItem().use(level, player, InteractionHand.MAIN_HAND);

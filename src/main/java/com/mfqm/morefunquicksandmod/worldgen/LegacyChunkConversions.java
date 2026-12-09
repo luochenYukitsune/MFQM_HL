@@ -10,10 +10,11 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Blocks;
-import net.neoforged.bus.api.IEventBus;
-import net.neoforged.neoforge.event.level.ChunkEvent;
-import net.neoforged.neoforge.event.server.ServerStoppedEvent;
-import net.neoforged.neoforge.event.tick.ServerTickEvent;
+import net.minecraftforge.eventbus.api.IEventBus;
+import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.event.level.ChunkEvent;
+import net.minecraftforge.event.server.ServerStoppedEvent;
+import net.minecraftforge.fml.ModList;
 
 /** Queue newly generated chunks; Load fires before FULL and cannot safely modify the level. */
 public final class LegacyChunkConversions {
@@ -28,7 +29,8 @@ public final class LegacyChunkConversions {
         if (event.isNewChunk() && event.getLevel() instanceof ServerLevel level)
             PENDING.add(new Pending(level.dimension(), event.getChunk().getPos()));
     }
-    private static void tick(ServerTickEvent.Post event) {
+    private static void tick(TickEvent.ServerTickEvent event) {
+        if (event.phase != TickEvent.Phase.END) return;
         for (int count = 0; count < 2; count++) {
             Pending next = PENDING.poll();
             if (next == null) return;
@@ -39,12 +41,12 @@ public final class LegacyChunkConversions {
     }
     public static void convert(ServerLevel level, ChunkPos chunk) {
         convertLegacyBlocks(level, chunk);
-        VanillaStructureStickyBoards.place(level, chunk);
+        VanillaStructureStickyBoards.placeDungeons(level, chunk);
     }
     private static void convertLegacyBlocks(ServerLevel level, ChunkPos chunk) {
         boolean temple = level.dimension().equals(Level.OVERWORLD) && ModConfig.SERVER.genTempleQuicksand.get();
-        boolean bop = ModConfig.COMMON.biomesOPlenty.get() && net.neoforged.fml.ModList.get().isLoaded("biomesoplenty");
-        boolean betweenlands = ModConfig.COMMON.betweenlands.get() && net.neoforged.fml.ModList.get().isLoaded("thebetweenlands");
+        boolean bop = ModConfig.COMMON.biomesOPlenty.get() && ModList.get().isLoaded("biomesoplenty");
+        boolean betweenlands = ModConfig.COMMON.betweenlands.get() && ModList.get().isLoaded("thebetweenlands");
         if (!temple && !bop && !betweenlands) return;
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
         var loaded = level.getChunkSource().getChunkNow(chunk.x, chunk.z);
@@ -57,10 +59,10 @@ public final class LegacyChunkConversions {
                 var id = BuiltInRegistries.BLOCK.getKey(state.getBlock());
                 return bop && id.getNamespace().equals("biomesoplenty") || betweenlands && id.getNamespace().equals("thebetweenlands");
             })) continue;
-            int baseY = loaded.getMinY() + index * 16;
+            int baseY = loaded.getMinBuildHeight() + index * 16;
             for (int x = 0; x < 16; x++) for (int z = 0; z < 16; z++) for (int dy = 0; dy < 16; dy++) {
                 int y = baseY + dy;
-                if (y <= level.getMinY() + 1 || y >= level.getMaxY() - 1) continue;
+                if (y <= level.getMinBuildHeight() + 1 || y >= level.getMaxBuildHeight() - 1) continue;
                 pos.set(chunk.getMinBlockX() + x, y, chunk.getMinBlockZ() + z);
                 var state = section.getBlockState(x, dy, z);
                 if (temple && state.is(Blocks.TNT) && level.getBlockState(pos.above()).is(Blocks.SANDSTONE)) {

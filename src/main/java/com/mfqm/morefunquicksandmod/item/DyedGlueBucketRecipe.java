@@ -3,29 +3,29 @@ package com.mfqm.morefunquicksandmod.item;
 import com.mfqm.morefunquicksandmod.gameplay.GlueColors;
 import com.mfqm.morefunquicksandmod.registry.ModItems;
 import com.mfqm.morefunquicksandmod.registry.ModRecipes;
-import net.minecraft.core.HolderLookup;
 import net.minecraft.core.NonNullList;
+import net.minecraft.core.RegistryAccess;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.inventory.CraftingContainer;
 import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.DyeItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.CraftingBookCategory;
-import net.minecraft.world.item.crafting.CraftingInput;
-import net.minecraft.world.item.crafting.CraftingRecipe;
 import net.minecraft.world.item.crafting.CustomRecipe;
 import net.minecraft.world.item.crafting.RecipeSerializer;
 import net.minecraft.world.level.Level;
 
 /** Shapeless dyeing of a glue bucket; consumes the bucket container instead of cloning an empty bucket. */
 public final class DyedGlueBucketRecipe extends CustomRecipe {
-    public DyedGlueBucketRecipe(CraftingBookCategory category) {
-        super(category);
+    public DyedGlueBucketRecipe(ResourceLocation id, CraftingBookCategory category) {
+        super(id, category);
     }
 
     @Override
-    public boolean matches(CraftingInput input, Level level) {
+    public boolean matches(CraftingContainer input, Level level) {
         ItemStack bucket = ItemStack.EMPTY;
         DyeColor dyeColor = null;
-        for (int i = 0; i < input.size(); i++) {
+        for (int i = 0; i < input.getContainerSize(); i++) {
             ItemStack stack = input.getItem(i);
             if (stack.isEmpty()) continue;
             if (stack.is(ModItems.byId("glue_bucket"))) {
@@ -42,8 +42,8 @@ public final class DyedGlueBucketRecipe extends CustomRecipe {
     }
 
     @Override
-    public ItemStack assemble(CraftingInput input, HolderLookup.Provider registries) {
-        for (int i = 0; i < input.size(); i++) {
+    public ItemStack assemble(CraftingContainer input, RegistryAccess registries) {
+        for (int i = 0; i < input.getContainerSize(); i++) {
             ItemStack stack = input.getItem(i);
             if (stack.getItem() instanceof DyeItem dye) {
                 return GlueColors.coloredBucket(dye.getDyeColor());
@@ -53,9 +53,14 @@ public final class DyedGlueBucketRecipe extends CustomRecipe {
     }
 
     @Override
-    public NonNullList<ItemStack> getRemainingItems(CraftingInput input) {
-        var remains = CraftingRecipe.defaultCraftingReminder(input);
-        for (int slot = 0; slot < input.size(); slot++) {
+    public boolean canCraftInDimensions(int width, int height) {
+        return width * height >= 2;
+    }
+
+    @Override
+    public NonNullList<ItemStack> getRemainingItems(CraftingContainer input) {
+        var remains = super.getRemainingItems(input);
+        for (int slot = 0; slot < input.getContainerSize(); slot++) {
             if (input.getItem(slot).is(ModItems.byId("glue_bucket"))) {
                 remains.set(slot, ItemStack.EMPTY);
             }
@@ -64,7 +69,7 @@ public final class DyedGlueBucketRecipe extends CustomRecipe {
     }
 
     @Override
-    public RecipeSerializer<DyedGlueBucketRecipe> getSerializer() {
+    public RecipeSerializer<?> getSerializer() {
         return ModRecipes.DYED_GLUE_BUCKET.get();
     }
 }

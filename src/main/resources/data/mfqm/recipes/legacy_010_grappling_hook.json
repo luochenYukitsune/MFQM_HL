@@ -1,0 +1,36 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "result": {
+    "item": "mfqm:grappling_hook",
+    "count": 1
+  },
+  "pattern": [
+    "ri ",
+    "csh",
+    "ii "
+  ],
+  "key": {
+    "i": {
+      "item": "minecraft:iron_ingot"
+    },
+    "r": {
+      "item": "minecraft:redstone"
+    },
+    "c": {
+      "item": "mfqm:coil"
+    },
+    "s": {
+      "item": "mfqm:cable"
+    },
+    "h": {
+      "item": "mfqm:hook"
+    }
+  },
+  "forge:conditions": [
+    {
+      "type": "mfqm:item_enabled",
+      "item": "grappling_hook"
+    }
+  ]
+}

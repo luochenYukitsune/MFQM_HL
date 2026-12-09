@@ -7,15 +7,15 @@ import com.mfqm.morefunquicksandmod.registry.ModBlocks;
 import com.mfqm.morefunquicksandmod.registry.ModFluids;
 import com.mfqm.morefunquicksandmod.registry.ModItems;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.component.DataComponents;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.TransientCraftingContainer;
 import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.item.crafting.CraftingInput;
 import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LiquidBlock;
@@ -68,18 +68,23 @@ public final class PhysicsPortChecks {
             require(GlueColors.isGlueId(expectedId), "GlueColors.isGlueId matches: " + expectedId);
         }
         ItemStack redGlueBucket = GlueColors.coloredBucket(DyeColor.RED);
-        require(GlueColors.bucketColor(redGlueBucket) == DyeColor.RED, "dyed glue bucket stores color component");
-        require(!GlueColors.coloredBucket(DyeColor.WHITE).has(DataComponents.BASE_COLOR), "white glue bucket omits BASE_COLOR");
+        require(GlueColors.bucketColor(redGlueBucket) == DyeColor.RED, "dyed glue bucket stores color tag");
+        require(!GlueColors.coloredBucket(DyeColor.WHITE).hasTag(), "white glue bucket omits color tag");
         BlockState cyanBoard = StickyBoardBlock.coatedState(7, DyeColor.CYAN);
         require(cyanBoard.getValue(StickyBoardBlock.CHARGE) == 7 && cyanBoard.getValue(StickyBoardBlock.COLOR) == DyeColor.CYAN, "colored board state keeps charge and color");
         ItemStack magentaBoard = StickyBoardBlock.coatedStack(5, DyeColor.MAGENTA);
         require(StickyBoardItem.charge(magentaBoard) == 5 && StickyBoardItem.color(magentaBoard) == DyeColor.MAGENTA, "colored board stack keeps charge and color");
-        var dyeInput = CraftingInput.of(2, 1, List.of(new ItemStack(ModItems.byId("glue_bucket")), new ItemStack(Items.RED_DYE)));
-        var dyeRecipe = level.recipeAccess().getRecipeFor(RecipeType.CRAFTING, dyeInput, level)
+        var dyeInput = new TransientCraftingContainer(new AbstractContainerMenu(null, 0) {
+            @Override public ItemStack quickMoveStack(Player player, int index) { return ItemStack.EMPTY; }
+            @Override public boolean stillValid(Player player) { return false; }
+        }, 2, 1);
+        dyeInput.setItem(0, new ItemStack(ModItems.byId("glue_bucket")));
+        dyeInput.setItem(1, new ItemStack(Items.RED_DYE));
+        var dyeRecipe = level.getRecipeManager().getRecipeFor(RecipeType.CRAFTING, dyeInput, level)
                 .orElseThrow(() -> new IllegalStateException("Dyed glue bucket recipe must match glue bucket and dye"));
-        ItemStack dyedOut = dyeRecipe.value().assemble(dyeInput, level.registryAccess());
+        ItemStack dyedOut = dyeRecipe.assemble(dyeInput, level.registryAccess());
         require(GlueColors.bucketColor(dyedOut) == DyeColor.RED, "dyed glue bucket recipe sets target color");
-        require(dyeRecipe.value().getRemainingItems(dyeInput).stream().allMatch(ItemStack::isEmpty), "dyed glue bucket recipe does not duplicate empty bucket");
+        require(dyeRecipe.getRemainingItems(dyeInput).stream().allMatch(ItemStack::isEmpty), "dyed glue bucket recipe does not duplicate empty bucket");
         passed.add("dyed glue bucket recipe and colored sticky board state/stack helpers");
         var sand = SinkingMaterial.QUICKSAND.motion;
         var quiet = SinkingMotion.calculate(sand, .6, 0, false, false, 0, false, false);
@@ -102,7 +107,7 @@ public final class PhysicsPortChecks {
         passed.add("MCP-mapped vanilla fusion cases and bedrock protection");
 
         Map<BlockPos, BlockState> saved = new LinkedHashMap<>();
-        var pig = EntityType.PIG.create(level, EntitySpawnReason.TRIGGERED);
+        var pig = EntityType.PIG.create(level);
         require(pig != null, "create probe living entity");
         try {
             for (int up = 0; up < 4; up++) {

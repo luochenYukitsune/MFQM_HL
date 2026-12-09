@@ -1,0 +1,24 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "result": {
+    "item": "mfqm:cable",
+    "count": 1
+  },
+  "pattern": [
+    "x",
+    "x",
+    "x"
+  ],
+  "key": {
+    "x": {
+      "item": "minecraft:iron_ingot"
+    }
+  },
+  "forge:conditions": [
+    {
+      "type": "mfqm:item_enabled",
+      "item": "cable"
+    }
+  ]
+}

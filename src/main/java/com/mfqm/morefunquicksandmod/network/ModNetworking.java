@@ -2,43 +2,69 @@ package com.mfqm.morefunquicksandmod.network;
 
 import com.mfqm.morefunquicksandmod.MFQM;
 import com.mfqm.morefunquicksandmod.ModConfig;
+import com.mfqm.morefunquicksandmod.gameplay.AdhesionController;
 import com.mfqm.morefunquicksandmod.gameplay.QuicksandPhysics;
+import com.mfqm.morefunquicksandmod.gameplay.SinkingState;
+import com.mfqm.morefunquicksandmod.gameplay.SinkingStateCapability;
 import com.mfqm.morefunquicksandmod.gameplay.SyncedAdhesiveConfig;
 import com.mfqm.morefunquicksandmod.registry.ModEntities;
-import net.minecraft.network.RegistryFriendlyByteBuf;
-import net.minecraft.network.codec.ByteBufCodecs;
-import net.minecraft.network.codec.StreamCodec;
-import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.Identifier;
+import java.util.concurrent.atomic.AtomicBoolean;
+import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.ServerPlayer;
-import net.neoforged.bus.api.IEventBus;
-import net.neoforged.fml.event.config.ModConfigEvent;
-import net.neoforged.neoforge.common.NeoForge;
-import net.neoforged.neoforge.event.entity.player.PlayerEvent;
-import net.neoforged.neoforge.network.PacketDistributor;
-import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
-import net.neoforged.neoforge.server.ServerLifecycleHooks;
+import net.minecraft.world.entity.Entity;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.event.entity.player.PlayerEvent;
+import net.minecraftforge.eventbus.api.IEventBus;
+import net.minecraftforge.fml.DistExecutor;
+import net.minecraftforge.fml.event.config.ModConfigEvent;
+import net.minecraftforge.network.NetworkDirection;
+import net.minecraftforge.network.NetworkRegistry;
+import net.minecraftforge.network.PacketDistributor;
+import net.minecraftforge.network.simple.SimpleChannel;
+import net.minecraftforge.server.ServerLifecycleHooks;
 
 /** Clients report button intent. Geometry, air, damage and rescue forces remain server-owned. */
 public final class ModNetworking {
-    public record InputPayload(boolean jump, boolean sneak, boolean moving) implements CustomPacketPayload {
-        public static final Type<InputPayload> TYPE = new Type<>(Identifier.fromNamespaceAndPath(MFQM.MOD_ID, "sinking_input"));
-        public static final StreamCodec<RegistryFriendlyByteBuf, InputPayload> CODEC = StreamCodec.composite(
-                ByteBufCodecs.BOOL, InputPayload::jump, ByteBufCodecs.BOOL, InputPayload::sneak,
-                ByteBufCodecs.BOOL, InputPayload::moving, InputPayload::new);
-        @Override public Type<InputPayload> type() { return TYPE; }
+    public static final String PROTOCOL_VERSION = "8";
+    public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
+            MFQM.id("main"),
+            () -> PROTOCOL_VERSION,
+            PROTOCOL_VERSION::equals,
+            PROTOCOL_VERSION::equals
+    );
+    private static final AtomicBoolean REGISTERED = new AtomicBoolean(false);
+
+    public record InputPayload(boolean jump, boolean sneak, boolean moving) {
+        public static void encode(InputPayload msg, FriendlyByteBuf buffer) {
+            buffer.writeBoolean(msg.jump);
+            buffer.writeBoolean(msg.sneak);
+            buffer.writeBoolean(msg.moving);
+        }
+
+        public static InputPayload decode(FriendlyByteBuf buffer) {
+            return new InputPayload(buffer.readBoolean(), buffer.readBoolean(), buffer.readBoolean());
+        }
     }
-    public record StrugglePayload() implements CustomPacketPayload {
-        public static final Type<StrugglePayload> TYPE = new Type<>(Identifier.fromNamespaceAndPath(MFQM.MOD_ID, "struggle"));
-        public static final StreamCodec<RegistryFriendlyByteBuf, StrugglePayload> CODEC = StreamCodec.unit(new StrugglePayload());
-        @Override public Type<StrugglePayload> type() { return TYPE; }
+
+    public record StrugglePayload() {
+        public static void encode(StrugglePayload msg, FriendlyByteBuf buffer) {}
+
+        public static StrugglePayload decode(FriendlyByteBuf buffer) {
+            return new StrugglePayload();
+        }
     }
-    public record ControlPayload(int entityId, int action) implements CustomPacketPayload {
-        public static final Type<ControlPayload> TYPE = new Type<>(Identifier.fromNamespaceAndPath(MFQM.MOD_ID, "connector_control"));
-        public static final StreamCodec<RegistryFriendlyByteBuf, ControlPayload> CODEC = StreamCodec.composite(
-                ByteBufCodecs.VAR_INT, ControlPayload::entityId, ByteBufCodecs.VAR_INT, ControlPayload::action, ControlPayload::new);
-        @Override public Type<ControlPayload> type() { return TYPE; }
+
+    public record ControlPayload(int entityId, int action) {
+        public static void encode(ControlPayload msg, FriendlyByteBuf buffer) {
+            buffer.writeVarInt(msg.entityId);
+            buffer.writeVarInt(msg.action);
+        }
+
+        public static ControlPayload decode(FriendlyByteBuf buffer) {
+            return new ControlPayload(buffer.readVarInt(), buffer.readVarInt());
+        }
     }
+
     public record SyncConfigPayload(
             double glueViscosity,
             double boardViscosity,
@@ -47,69 +73,141 @@ public final class ModNetworking {
             double slimeViscosity,
             boolean residualStickyDrag,
             double residualDragMultiplier
-    ) implements CustomPacketPayload {
-        public static final Type<SyncConfigPayload> TYPE = new Type<>(Identifier.fromNamespaceAndPath(MFQM.MOD_ID, "sync_adhesive_config"));
-        public static final StreamCodec<RegistryFriendlyByteBuf, SyncConfigPayload> CODEC = new StreamCodec<>() {
-            @Override public SyncConfigPayload decode(RegistryFriendlyByteBuf buffer) {
-                return new SyncConfigPayload(
-                        buffer.readDouble(),
-                        buffer.readDouble(),
-                        buffer.readDouble(),
-                        buffer.readDouble(),
-                        buffer.readDouble(),
-                        buffer.readBoolean(),
-                        buffer.readDouble()
-                );
-            }
-            @Override public void encode(RegistryFriendlyByteBuf buffer, SyncConfigPayload value) {
-                buffer.writeDouble(value.glueViscosity);
-                buffer.writeDouble(value.boardViscosity);
-                buffer.writeDouble(value.tarViscosity);
-                buffer.writeDouble(value.honeyViscosity);
-                buffer.writeDouble(value.slimeViscosity);
-                buffer.writeBoolean(value.residualStickyDrag);
-                buffer.writeDouble(value.residualDragMultiplier);
-            }
-        };
-        @Override public Type<SyncConfigPayload> type() { return TYPE; }
-    }
-    public static void register(IEventBus bus) {
-        bus.addListener(ModNetworking::payloads);
-        bus.addListener(ModNetworking::configReloaded);
-        NeoForge.EVENT_BUS.addListener(ModNetworking::playerLoggedIn);
-    }
-    private static void payloads(RegisterPayloadHandlersEvent event) {
-        // Protocol 8 adds config synchronization and dyed glue/board states.
-        var registrar = event.registrar("8");
-        registrar.playToClient(SyncConfigPayload.TYPE, SyncConfigPayload.CODEC, (data, context) -> SyncedAdhesiveConfig.apply(data));
-        registrar.playToServer(InputPayload.TYPE, InputPayload.CODEC, (data, context) -> {
-            if (context.player() instanceof ServerPlayer player && player.isAlive()) QuicksandPhysics.setInput(player, data.jump(), data.sneak(), data.moving());
-        });
-        registrar.playToServer(StrugglePayload.TYPE, StrugglePayload.CODEC, (data, context) -> {
-            if (context.player() instanceof ServerPlayer player && player.isAlive()) AdhesionRequest.request(player);
-        });
-        registrar.playToServer(ControlPayload.TYPE, ControlPayload.CODEC, (data, context) -> {
-            if (data.action() >= 0 && data.action() <= 3 && context.player() instanceof ServerPlayer player && player.isAlive())
-                ModEntities.controlConnector(player, data.entityId(), data.action());
-        });
-    }
-    private static void playerLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
-        if (event.getEntity() instanceof ServerPlayer player) {
-            PacketDistributor.sendToPlayer(player, SyncedAdhesiveConfig.fromServerConfig());
+    ) {
+        public static void encode(SyncConfigPayload msg, FriendlyByteBuf buffer) {
+            buffer.writeDouble(msg.glueViscosity);
+            buffer.writeDouble(msg.boardViscosity);
+            buffer.writeDouble(msg.tarViscosity);
+            buffer.writeDouble(msg.honeyViscosity);
+            buffer.writeDouble(msg.slimeViscosity);
+            buffer.writeBoolean(msg.residualStickyDrag);
+            buffer.writeDouble(msg.residualDragMultiplier);
+        }
+
+        public static SyncConfigPayload decode(FriendlyByteBuf buffer) {
+            return new SyncConfigPayload(
+                    buffer.readDouble(),
+                    buffer.readDouble(),
+                    buffer.readDouble(),
+                    buffer.readDouble(),
+                    buffer.readDouble(),
+                    buffer.readBoolean(),
+                    buffer.readDouble()
+            );
         }
     }
+
+    public record SyncSinkingStatePacket(int entityId, SinkingState state) {
+        public static void encode(SyncSinkingStatePacket msg, FriendlyByteBuf buffer) {
+            buffer.writeVarInt(msg.entityId);
+            msg.state.writeSync(buffer);
+        }
+
+        public static SyncSinkingStatePacket decode(FriendlyByteBuf buffer) {
+            int entityId = buffer.readVarInt();
+            SinkingState state = SinkingState.readSync(buffer);
+            return new SyncSinkingStatePacket(entityId, state);
+        }
+    }
+
+    public static void register(IEventBus modBus, IEventBus forgeBus) {
+        if (REGISTERED.compareAndSet(false, true)) {
+            int nextId = 0;
+            CHANNEL.messageBuilder(SyncConfigPayload.class, nextId++, NetworkDirection.PLAY_TO_CLIENT)
+                    .encoder(SyncConfigPayload::encode)
+                    .decoder(SyncConfigPayload::decode)
+                    .consumerMainThread((data, ctx) -> SyncedAdhesiveConfig.apply(data))
+                    .add();
+            CHANNEL.messageBuilder(SyncSinkingStatePacket.class, nextId++, NetworkDirection.PLAY_TO_CLIENT)
+                    .encoder(SyncSinkingStatePacket::encode)
+                    .decoder(SyncSinkingStatePacket::decode)
+                    .consumerMainThread((data, ctx) -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> ClientSyncHandler.apply(data)))
+                    .add();
+            CHANNEL.messageBuilder(InputPayload.class, nextId++, NetworkDirection.PLAY_TO_SERVER)
+                    .encoder(InputPayload::encode)
+                    .decoder(InputPayload::decode)
+                    .consumerMainThread((data, ctx) -> {
+                        ServerPlayer player = ctx.get().getSender();
+                        if (player != null && player.isAlive()) {
+                            QuicksandPhysics.setInput(player, data.jump(), data.sneak(), data.moving());
+                        }
+                    })
+                    .add();
+            CHANNEL.messageBuilder(StrugglePayload.class, nextId++, NetworkDirection.PLAY_TO_SERVER)
+                    .encoder(StrugglePayload::encode)
+                    .decoder(StrugglePayload::decode)
+                    .consumerMainThread((data, ctx) -> {
+                        ServerPlayer player = ctx.get().getSender();
+                        if (player != null && player.isAlive()) {
+                            AdhesionRequest.request(player);
+                        }
+                    })
+                    .add();
+            CHANNEL.messageBuilder(ControlPayload.class, nextId++, NetworkDirection.PLAY_TO_SERVER)
+                    .encoder(ControlPayload::encode)
+                    .decoder(ControlPayload::decode)
+                    .consumerMainThread((data, ctx) -> {
+                        ServerPlayer player = ctx.get().getSender();
+                        if (data.action() >= 0 && data.action() <= 3 && player != null && player.isAlive()) {
+                            ModEntities.controlConnector(player, data.entityId(), data.action());
+                        }
+                    })
+                    .add();
+        }
+        modBus.addListener(ModNetworking::configReloaded);
+        forgeBus.addListener(ModNetworking::playerLoggedIn);
+    }
+
+    public static void sendToServer(Object packet) {
+        CHANNEL.sendToServer(packet);
+    }
+
+    public static void sendToPlayer(ServerPlayer player, Object packet) {
+        if (player == null) return;
+        CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), packet);
+    }
+
+    public static void sendToAllPlayers(Object packet) {
+        CHANNEL.send(PacketDistributor.ALL.noArg(), packet);
+    }
+
+    public static void sendToTrackingAndSelf(Entity entity, Object packet) {
+        if (entity == null) return;
+        CHANNEL.send(PacketDistributor.TRACKING_ENTITY_AND_SELF.with(() -> entity), packet);
+    }
+
+    private static void playerLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player) {
+            sendToPlayer(player, SyncedAdhesiveConfig.fromServerConfig());
+        }
+    }
+
     private static void configReloaded(ModConfigEvent.Reloading event) {
         if (event.getConfig().getSpec() != ModConfig.SERVER_SPEC) return;
         var server = ServerLifecycleHooks.getCurrentServer();
         if (server == null) return;
         server.execute(() -> {
             if (ServerLifecycleHooks.getCurrentServer() == server) {
-                PacketDistributor.sendToAllPlayers(SyncedAdhesiveConfig.fromServerConfig());
+                sendToAllPlayers(SyncedAdhesiveConfig.fromServerConfig());
             }
         });
     }
+
     private static final class AdhesionRequest {
-        static void request(ServerPlayer player) { com.mfqm.morefunquicksandmod.gameplay.AdhesionController.requestStruggle(player); }
+        static void request(ServerPlayer player) {
+            AdhesionController.requestStruggle(player);
+        }
     }
+
+    private static final class ClientSyncHandler {
+        static void apply(SyncSinkingStatePacket msg) {
+            var level = net.minecraft.client.Minecraft.getInstance().level;
+            if (level == null) return;
+            var entity = level.getEntity(msg.entityId());
+            if (entity == null) return;
+            SinkingStateCapability.get(entity).copySyncFrom(msg.state());
+        }
+    }
+
     private ModNetworking() {}
 }

@@ -9,20 +9,22 @@ import time
 import sys
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
+from smoke_port import gradle_command, gradle_env
+
 ROOT = Path(__file__).resolve().parents[1]
-source = ROOT / "run/1.21.11/server/smoke-world"
-target = ROOT / "run/1.21.11/client/saves/mfqm-port-checks"
+source = ROOT / "run/1.20.1/server/smoke-world"
+target = ROOT / "run/1.20.1/client/saves/mfqm-port-checks"
 assert source.is_dir() and (source / "level.dat").exists(), "Run tools/smoke_port.py first"
-assert target.resolve().is_relative_to((ROOT / "run/1.21.11/client/saves").resolve())
+assert target.resolve().is_relative_to((ROOT / "run/1.20.1/client/saves").resolve())
 if not target.exists(): shutil.copytree(source, target)
-options = ROOT / "run/1.21.11/client/options.txt"
+options = ROOT / "run/1.20.1/client/options.txt"
 saved_options = options.read_text(encoding="utf-8") if options.exists() else ""
 lines = [line for line in saved_options.splitlines() if not line.startswith(("onboardAccessibility:", "pauseOnLostFocus:"))]
 options.write_text("\n".join(lines + ["onboardAccessibility:false", "pauseOnLostFocus:false"]) + "\n", encoding="utf-8")
-environment = os.environ.copy()
-command = ([str(ROOT / "gradlew.bat")] if os.name == "nt" else ["sh", str(ROOT / "gradlew")]) + [
-    "runClient", "-PmfqmClientChecks", "-PmfqmTextureChecks", "--console=plain", "--max-workers=2"
-]
+environment = gradle_env(ROOT)
+command = gradle_command(
+    ROOT, "runClient", "-PmfqmClientChecks", "-PmfqmTextureChecks", "--no-daemon", "--console=plain", "--max-workers=2"
+)
 popen_kwargs = dict(
     cwd=ROOT,
     env=environment,
@@ -41,7 +43,8 @@ def read():
     for line in process.stdout: output.put(line)
     output.put(None)
 threading.Thread(target=read, daemon=True).start()
-logfile = ROOT / "run/1.21.11/validation/client-gameplay-smoke.log"
+logfile = ROOT / "run/1.20.1/validation/client-gameplay-smoke.log"
+logfile.parent.mkdir(parents=True, exist_ok=True)
 deadline = time.monotonic() + 300
 lines = []
 try:
@@ -56,7 +59,7 @@ try:
     code = process.wait(timeout=20)
     text = "".join(lines)
     assert code == 0 and "MFQM_CLIENT_CHECKS_COMPLETE" in text and "MFQM_CLIENT_CHECKS_FAILED" not in text, "Client validation failed; inspect " + str(logfile)
-    assert "MFQM_TEXTURE_SCENE_SAVED" in text and (ROOT / "run/1.21.11/client/screenshots/mfqm-texture-scene.png").exists(), "Missing rendered texture preview"
+    assert "MFQM_TEXTURE_SCENE_SAVED" in text and (ROOT / "run/1.20.1/client/screenshots/mfqm-texture-scene.png").exists(), "Missing rendered texture preview"
     assert "Saved screenshot as mfqm-texture-flow.png" in text, "Missing source/flowing junction screenshot"
     assert not any("/ERROR]" in line and "yggdrasil" not in line for line in lines), "Client reported resource or rendering errors"
     print("PASS: client world, creative category, all baked item/block models, fluids and entity renderers", flush=True)

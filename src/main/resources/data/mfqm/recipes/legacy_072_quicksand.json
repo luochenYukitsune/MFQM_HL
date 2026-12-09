@@ -1,0 +1,21 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "result": {
+    "item": "mfqm:quicksand",
+    "count": 4
+  },
+  "pattern": [
+    "wsw",
+    "sws",
+    "wsw"
+  ],
+  "key": {
+    "s": {
+      "item": "minecraft:sand"
+    },
+    "w": {
+      "item": "minecraft:water_bucket"
+    }
+  }
+}

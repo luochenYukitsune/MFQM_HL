@@ -1,46 +1,47 @@
 package com.mfqm.morefunquicksandmod.client;
 
+import com.mfqm.morefunquicksandmod.ModConfig;
 import com.mojang.blaze3d.vertex.PoseStack;
+import net.minecraft.client.model.CatModel;
+import net.minecraft.client.model.ChickenModel;
+import net.minecraft.client.model.CowModel;
 import net.minecraft.client.model.EntityModel;
-import net.minecraft.client.model.animal.cow.CowModel;
-import net.minecraft.client.model.animal.pig.PigModel;
-import net.minecraft.client.model.animal.pig.ColdPigModel;
-import net.minecraft.client.model.animal.sheep.SheepModel;
-import net.minecraft.client.model.animal.feline.CatModel;
-import net.minecraft.client.model.animal.wolf.WolfModel;
-import net.minecraft.client.model.animal.rabbit.RabbitModel;
-import net.minecraft.client.model.animal.chicken.ChickenModel;
-import net.minecraft.client.model.animal.chicken.ColdChickenModel;
+import net.minecraft.client.model.HumanoidModel;
+import net.minecraft.client.model.PigModel;
+import net.minecraft.client.model.RabbitModel;
+import net.minecraft.client.model.SheepModel;
+import net.minecraft.client.model.WolfModel;
 import net.minecraft.client.model.geom.ModelLayers;
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.player.AbstractClientPlayer;
-import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.entity.CatRenderer;
-import net.minecraft.client.renderer.entity.WolfRenderer;
-import net.minecraft.client.renderer.entity.RabbitRenderer;
 import net.minecraft.client.renderer.entity.ChickenRenderer;
 import net.minecraft.client.renderer.entity.CowRenderer;
+import net.minecraft.client.renderer.entity.EntityRendererProvider;
+import net.minecraft.client.renderer.entity.LivingEntityRenderer;
 import net.minecraft.client.renderer.entity.PigRenderer;
+import net.minecraft.client.renderer.entity.RabbitRenderer;
 import net.minecraft.client.renderer.entity.SheepRenderer;
-import net.minecraft.client.renderer.entity.player.AvatarRenderer;
-import net.minecraft.client.renderer.entity.state.AvatarRenderState;
-import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
-import net.minecraft.client.renderer.entity.state.CatRenderState;
-import net.minecraft.client.renderer.entity.state.WolfRenderState;
-import net.minecraft.client.renderer.entity.state.RabbitRenderState;
-import net.minecraft.client.renderer.entity.state.ChickenRenderState;
-import net.minecraft.client.renderer.entity.state.CowRenderState;
-import net.minecraft.client.renderer.entity.state.PigRenderState;
-import net.minecraft.client.renderer.entity.state.SheepRenderState;
+import net.minecraft.client.renderer.entity.WolfRenderer;
+import net.minecraft.client.renderer.entity.player.PlayerRenderer;
+import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.player.PlayerModelType;
+import net.minecraft.world.entity.Pose;
+import net.minecraft.world.entity.animal.Cat;
+import net.minecraft.world.entity.animal.Chicken;
+import net.minecraft.world.entity.animal.Cow;
+import net.minecraft.world.entity.animal.Pig;
+import net.minecraft.world.entity.animal.Rabbit;
+import net.minecraft.world.entity.animal.Sheep;
+import net.minecraft.world.entity.animal.Wolf;
+import net.minecraft.world.entity.player.PlayerModelPart;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Vector3f;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.function.Consumer;
 
 /** Owns private baked models. Sampling never changes the renderer model queued for deferred drawing. */
 public final class AdhesiveFeetSampler {
@@ -80,17 +81,15 @@ public final class AdhesiveFeetSampler {
     }
     private Foot uncached(Entity target,int side,float partialTick) {
         if(target instanceof AbstractClientPlayer player) {
-            var sampler=player.getSkin().model()==PlayerModelType.SLIM?slim:wide;
-            var state=sampler.createRenderState(player,partialTick);
-            StruggleClient.capture(player,state);
-            return sampler.sample(state,side);
+            var sampler="slim".equals(player.getModelName())?slim:wide;
+            return sampler.sample(player,side,partialTick);
         }
         if(target instanceof LivingEntity living) {
             String kind=BuiltInRegistries.ENTITY_TYPE.getKey(target.getType()).getPath();
             var animated=animatedAnimals.get(kind);
-            if(animated!=null)return animated.sample(animated.state(living,partialTick),side);
+            if(animated!=null)return animated.sample(living,side,partialTick);
             // Generic humanoid fallback; the supported animals above use their actual poses.
-            double yaw=Math.toRadians(net.minecraft.util.Mth.rotLerp(partialTick,living.yBodyRotO,living.yBodyRot));
+            double yaw=Math.toRadians(Mth.rotLerp(partialTick,living.yBodyRotO,living.yBodyRot));
             double modelScale=target.getBbWidth()/.6;
             double lateral=(side==0?-1.9:1.9)*.9375/16*modelScale;
             double fore=0;
@@ -100,10 +99,15 @@ public final class AdhesiveFeetSampler {
         }
         return new Foot(new Vec3(0,.04,0),new Vec3(0,.2,0));
     }
-    public Foot avatar(AvatarRenderState state,int side,boolean isSlim) { return (isSlim?slim:wide).sample(state,side); }
-    public Foot animal(String kind,LivingEntityRenderState state,int side) {
+    public Foot avatar(AbstractClientPlayer player,int side,float partialTick) {
+        return avatar(player,side,partialTick,"slim".equals(player.getModelName()));
+    }
+    public Foot avatar(AbstractClientPlayer player,int side,float partialTick,boolean isSlim) {
+        return (isSlim?slim:wide).sample(player,side,partialTick);
+    }
+    public Foot animal(String kind,LivingEntity entity,int side,float partialTick) {
         var animated=animatedAnimals.get(kind);
-        if(animated!=null)return animated.sample(state,side);
+        if(animated!=null)return animated.sample(entity,side,partialTick);
         throw new IllegalArgumentException("Unsupported adhesive animal: "+kind);
     }
     private static Vec3 position(PoseStack pose,double x,double y,double z) {
@@ -141,154 +145,207 @@ public final class AdhesiveFeetSampler {
         return list;
     }
     private interface AnimalSampler {
-        LivingEntityRenderState state(LivingEntity target,float partialTick);
-        Foot sample(LivingEntityRenderState state,int side);
+        Foot sample(LivingEntity entity,int side,float partialTick);
     }
-    private static <S extends LivingEntityRenderState> PoseStack animalPose(EntityModel<S> model,S state,Consumer<PoseStack> rendererTransform) {
-        model.setupAnim(state);
+    @FunctionalInterface private interface PoseRotator<E extends LivingEntity> {
+        void setupRotations(E entity,PoseStack pose,float bob,float bodyRot,float partialTick);
+    }
+    @FunctionalInterface private interface PoseScaler<E extends LivingEntity> {
+        void scale(E entity,PoseStack pose,float partialTick);
+    }
+    private static <E extends LivingEntity,M extends EntityModel<E>> PoseStack preparePose(
+            E entity,M model,float partialTick,Vec3 renderOffset,float attackTime,float bob,
+            PoseRotator<E> rotator,PoseScaler<E> scaler,boolean rabbit) {
+        model.attackTime=attackTime;
+        boolean shouldSit=entity.isPassenger() && (entity.getVehicle()!=null && entity.getVehicle().shouldRiderSit());
+        model.riding=shouldSit;
+        model.young=entity.isBaby();
+        float bodyRot=Mth.rotLerp(partialTick,entity.yBodyRotO,entity.yBodyRot);
+        float headRot=Mth.rotLerp(partialTick,entity.yHeadRotO,entity.yHeadRot);
+        float netHeadYaw=headRot-bodyRot;
+        if(shouldSit && entity.getVehicle() instanceof LivingEntity vehicle) {
+            bodyRot=Mth.rotLerp(partialTick,vehicle.yBodyRotO,vehicle.yBodyRot);
+            netHeadYaw=headRot-bodyRot;
+            float clamped=Mth.wrapDegrees(netHeadYaw);
+            if(clamped<-85.0F)clamped=-85.0F;
+            if(clamped>=85.0F)clamped=85.0F;
+            bodyRot=headRot-clamped;
+            if(clamped*clamped>2500.0F)bodyRot+=clamped*0.2F;
+            netHeadYaw=headRot-bodyRot;
+        }
+        float headPitch=Mth.lerp(partialTick,entity.xRotO,entity.getXRot());
+        if(LivingEntityRenderer.isEntityUpsideDown(entity)) {
+            headPitch*=-1.0F;
+            netHeadYaw*=-1.0F;
+        }
         var pose=new PoseStack();
-        if(state.passengerOffset!=null)pose.translate(state.passengerOffset.x,state.passengerOffset.y,state.passengerOffset.z);
-        pose.scale(state.scale,state.scale,state.scale);
-        rendererTransform.accept(pose);
-        pose.translate(0,-1.501,0);
-        model.root().translateAndRotate(pose);
+        pose.translate(renderOffset.x,renderOffset.y,renderOffset.z);
+        if(entity.hasPose(Pose.SLEEPING)) {
+            Direction bedDir=entity.getBedOrientation();
+            if(bedDir!=null) {
+                float eyeOffset=entity.getEyeHeight(Pose.STANDING)-0.1F;
+                pose.translate((float)(-bedDir.getStepX())*eyeOffset,0.0F,(float)(-bedDir.getStepZ())*eyeOffset);
+            }
+        }
+        rotator.setupRotations(entity,pose,bob,bodyRot,partialTick);
+        pose.scale(-1.0F,-1.0F,1.0F);
+        scaler.scale(entity,pose,partialTick);
+        pose.translate(0.0F,-1.501F,0.0F);
+        float walkSpeed=0.0F;
+        float walkPos=0.0F;
+        if(!shouldSit && entity.isAlive()) {
+            walkSpeed=entity.walkAnimation.speed(partialTick);
+            walkPos=entity.walkAnimation.position(partialTick);
+            if(entity.isBaby())walkPos*=3.0F;
+            if(walkSpeed>1.0F)walkSpeed=1.0F;
+        }
+        model.prepareMobModel(entity,walkPos,walkSpeed,partialTick);
+        model.setupAnim(entity,walkPos,walkSpeed,bob,netHeadYaw,headPitch);
+        if(rabbit) {
+            if(model.young) {
+                pose.scale(0.4F,0.4F,0.4F);
+                pose.translate(0.0F,2.25F,0.0F);
+            } else {
+                pose.scale(0.6F,0.6F,0.6F);
+                pose.translate(0.0F,1.0F,0.0F);
+            }
+        } else if(model.young) {
+            pose.scale(0.5F,0.5F,0.5F);
+            pose.translate(0.0F,1.5F,0.0F);
+        }
         return pose;
     }
-    private static Foot legFoot(PoseStack pose,EntityModel<?> model,String part,double x,double ankleY,double shinY,double z) {
-        var leg=model.root().getChild(part);leg.translateAndRotate(pose);
+    private static Foot legFoot(PoseStack pose,ModelPart root,String part,double x,double ankleY,double shinY,double z) {
+        var leg=root.getChild(part);leg.translateAndRotate(pose);
         return surface(pose,leg,position(pose,x/16,ankleY/16,z/16),position(pose,x/16,shinY/16,z/16),ankleY,.025);
     }
     private static final class CatSampler extends CatRenderer implements AnimalSampler {
-        private final CatModel adult,baby;
+        private final ModelPart root;
+        private final CatModel<Cat> sampled;
         CatSampler(EntityRendererProvider.Context context) {
-            super(context);adult=new CatModel(context.bakeLayer(ModelLayers.CAT));baby=new CatModel(context.bakeLayer(ModelLayers.CAT_BABY));
+            super(context);root=context.bakeLayer(ModelLayers.CAT);sampled=new CatModel<>(root);
         }
-        public LivingEntityRenderState state(LivingEntity target,float partialTick) {
-            return createRenderState((net.minecraft.world.entity.animal.feline.Cat)target,partialTick);
-        }
-        public Foot sample(LivingEntityRenderState input,int side) {
-            var state=(CatRenderState)input;var sampled=state.isBaby?baby:adult;
-            var pose=animalPose(sampled,state,p->{setupRotations(state,p,state.bodyRot,state.scale);p.scale(-1,-1,1);scale(state,p);});
-            return legFoot(pose,sampled,side==0?"right_front_leg":"left_hind_leg",0,side==0?9.5:5.5,side==0?5:2,side==0?1:2);
+        public Foot sample(LivingEntity input,int side,float partialTick) {
+            var cat=(Cat)input;
+            var pose=preparePose(cat,sampled,partialTick,getRenderOffset(cat,partialTick),getAttackAnim(cat,partialTick),getBob(cat,partialTick),this::setupRotations,this::scale,false);
+            return legFoot(pose,root,side==0?"right_front_leg":"left_hind_leg",0,side==0?9.5:5.5,side==0?5:2,side==0?1:2);
         }
     }
     private static final class WolfSampler extends WolfRenderer implements AnimalSampler {
-        private final WolfModel adult,baby;
+        private final ModelPart root;
+        private final WolfModel<Wolf> sampled;
         WolfSampler(EntityRendererProvider.Context context) {
-            super(context);adult=new WolfModel(context.bakeLayer(ModelLayers.WOLF));baby=new WolfModel(context.bakeLayer(ModelLayers.WOLF_BABY));
+            super(context);root=context.bakeLayer(ModelLayers.WOLF);sampled=new WolfModel<>(root);
         }
-        public LivingEntityRenderState state(LivingEntity target,float partialTick) {
-            return createRenderState((net.minecraft.world.entity.animal.wolf.Wolf)target,partialTick);
-        }
-        public Foot sample(LivingEntityRenderState input,int side) {
-            var state=(WolfRenderState)input;var sampled=state.isBaby?baby:adult;
-            var pose=animalPose(sampled,state,p->{setupRotations(state,p,state.bodyRot,state.scale);p.scale(-1,-1,1);scale(state,p);});
-            return legFoot(pose,sampled,side==0?"right_front_leg":"left_hind_leg",1,7.5,3,0);
+        public Foot sample(LivingEntity input,int side,float partialTick) {
+            var wolf=(Wolf)input;
+            var pose=preparePose(wolf,sampled,partialTick,getRenderOffset(wolf,partialTick),getAttackAnim(wolf,partialTick),getBob(wolf,partialTick),this::setupRotations,this::scale,false);
+            return legFoot(pose,root,side==0?"right_front_leg":"left_hind_leg",1,7.5,3,0);
         }
     }
     private static final class RabbitSampler extends RabbitRenderer implements AnimalSampler {
-        private final RabbitModel adult,baby;
+        private final ModelPart root;
+        private final RabbitModel<Rabbit> sampled;
         RabbitSampler(EntityRendererProvider.Context context) {
-            super(context);adult=new RabbitModel(context.bakeLayer(ModelLayers.RABBIT));baby=new RabbitModel(context.bakeLayer(ModelLayers.RABBIT_BABY));
+            super(context);root=context.bakeLayer(ModelLayers.RABBIT);sampled=new RabbitModel<>(root);
         }
-        public LivingEntityRenderState state(LivingEntity target,float partialTick) {
-            return createRenderState((net.minecraft.world.entity.animal.rabbit.Rabbit)target,partialTick);
-        }
-        public Foot sample(LivingEntityRenderState input,int side) {
-            var state=(RabbitRenderState)input;var sampled=state.isBaby?baby:adult;
-            var pose=animalPose(sampled,state,p->{setupRotations(state,p,state.bodyRot,state.scale);p.scale(-1,-1,1);scale(state,p);});
-            if(side==0)return legFoot(pose,sampled,"right_front_leg",0,6.5,3,0);
-            var haunch=sampled.root().getChild("left_haunch");haunch.translateAndRotate(pose);
+        public Foot sample(LivingEntity input,int side,float partialTick) {
+            var rabbit=(Rabbit)input;
+            var pose=preparePose(rabbit,sampled,partialTick,getRenderOffset(rabbit,partialTick),getAttackAnim(rabbit,partialTick),getBob(rabbit,partialTick),this::setupRotations,this::scale,true);
+            if(side==0)return legFoot(pose,root,"right_front_leg",0,6.5,3,0);
+            var haunch=root.getChild("left_haunch");
+            pose.pushPose();haunch.translateAndRotate(pose);
             Vec3 shin=position(pose,0,3./16,1./16);
-            var foot=haunch.getChild("left_hind_foot");foot.translateAndRotate(pose);
+            pose.popPose();
+            var foot=root.getChild("left_hind_foot");foot.translateAndRotate(pose);
             return surface(pose,foot,position(pose,0,6./16,-.2/16),shin,6,.025);
         }
     }
     private static final class ChickenSampler extends ChickenRenderer implements AnimalSampler {
-        private final ChickenModel adult,baby,coldAdult,coldBaby;
+        private final ModelPart root;
+        private final ChickenModel<Chicken> sampled;
         ChickenSampler(EntityRendererProvider.Context context) {
-            super(context);
-            adult=new ChickenModel(context.bakeLayer(ModelLayers.CHICKEN));baby=new ChickenModel(context.bakeLayer(ModelLayers.CHICKEN_BABY));
-            coldAdult=new ColdChickenModel(context.bakeLayer(ModelLayers.COLD_CHICKEN));coldBaby=new ColdChickenModel(context.bakeLayer(ModelLayers.COLD_CHICKEN_BABY));
+            super(context);root=context.bakeLayer(ModelLayers.CHICKEN);sampled=new ChickenModel<>(root);
         }
-        public LivingEntityRenderState state(LivingEntity target,float partialTick) {
-            return createRenderState((net.minecraft.world.entity.animal.chicken.Chicken)target,partialTick);
-        }
-        public Foot sample(LivingEntityRenderState input,int side) {
-            var state=(ChickenRenderState)input;
-            boolean cold=state.variant!=null && state.variant.modelAndTexture().model()==net.minecraft.world.entity.animal.chicken.ChickenVariant.ModelType.COLD;
-            var sampled=cold?(state.isBaby?coldBaby:coldAdult):(state.isBaby?baby:adult);
-            var pose=animalPose(sampled,state,p->{setupRotations(state,p,state.bodyRot,state.scale);p.scale(-1,-1,1);scale(state,p);});
-            return legFoot(pose,sampled,side==0?"right_leg":"left_leg",.5,4.5,1,-1.5);
+        public Foot sample(LivingEntity input,int side,float partialTick) {
+            var chicken=(Chicken)input;
+            var pose=preparePose(chicken,sampled,partialTick,getRenderOffset(chicken,partialTick),getAttackAnim(chicken,partialTick),getBob(chicken,partialTick),this::setupRotations,this::scale,false);
+            return legFoot(pose,root,side==0?"right_leg":"left_leg",.5,4.5,1,-1.5);
         }
     }
     private static final class CowSampler extends CowRenderer implements AnimalSampler {
-        private final CowModel adult,baby,warmAdult,warmBaby,coldAdult,coldBaby;
+        private final ModelPart root;
+        private final CowModel<Cow> sampled;
         CowSampler(EntityRendererProvider.Context context) {
-            super(context);
-            adult=new CowModel(context.bakeLayer(ModelLayers.COW));baby=new CowModel(context.bakeLayer(ModelLayers.COW_BABY));
-            warmAdult=new CowModel(context.bakeLayer(ModelLayers.WARM_COW));warmBaby=new CowModel(context.bakeLayer(ModelLayers.WARM_COW_BABY));
-            coldAdult=new CowModel(context.bakeLayer(ModelLayers.COLD_COW));coldBaby=new CowModel(context.bakeLayer(ModelLayers.COLD_COW_BABY));
+            super(context);root=context.bakeLayer(ModelLayers.COW);sampled=new CowModel<>(root);
         }
-        public LivingEntityRenderState state(LivingEntity target,float partialTick) {
-            return createRenderState((net.minecraft.world.entity.animal.cow.Cow)target,partialTick);
-        }
-        public Foot sample(LivingEntityRenderState input,int side) {
-            var state=(CowRenderState)input;
-            var variant=state.variant==null?net.minecraft.world.entity.animal.cow.CowVariant.ModelType.NORMAL:state.variant.modelAndTexture().model();
-            var sampled=switch(variant){case WARM->state.isBaby?warmBaby:warmAdult;case COLD->state.isBaby?coldBaby:coldAdult;default->state.isBaby?baby:adult;};
-            var pose=animalPose(sampled,state,p->{setupRotations(state,p,state.bodyRot,state.scale);p.scale(-1,-1,1);scale(state,p);});
-            return legFoot(pose,sampled,side==0?"right_front_leg":"left_hind_leg",0,11.5,7,0);
+        public Foot sample(LivingEntity input,int side,float partialTick) {
+            var cow=(Cow)input;
+            var pose=preparePose(cow,sampled,partialTick,getRenderOffset(cow,partialTick),getAttackAnim(cow,partialTick),getBob(cow,partialTick),this::setupRotations,this::scale,false);
+            return legFoot(pose,root,side==0?"right_front_leg":"left_hind_leg",0,11.5,7,0);
         }
     }
     private static final class PigSampler extends PigRenderer implements AnimalSampler {
-        private final PigModel adult,baby,coldAdult,coldBaby;
+        private final ModelPart root;
+        private final PigModel<Pig> sampled;
         PigSampler(EntityRendererProvider.Context context) {
-            super(context);
-            adult=new PigModel(context.bakeLayer(ModelLayers.PIG));baby=new PigModel(context.bakeLayer(ModelLayers.PIG_BABY));
-            coldAdult=new ColdPigModel(context.bakeLayer(ModelLayers.COLD_PIG));coldBaby=new ColdPigModel(context.bakeLayer(ModelLayers.COLD_PIG_BABY));
+            super(context);root=context.bakeLayer(ModelLayers.PIG);sampled=new PigModel<>(root);
         }
-        public LivingEntityRenderState state(LivingEntity target,float partialTick) {
-            return createRenderState((net.minecraft.world.entity.animal.pig.Pig)target,partialTick);
-        }
-        public Foot sample(LivingEntityRenderState input,int side) {
-            var state=(PigRenderState)input;
-            boolean cold=state.variant!=null && state.variant.modelAndTexture().model()==net.minecraft.world.entity.animal.pig.PigVariant.ModelType.COLD;
-            var sampled=cold?(state.isBaby?coldBaby:coldAdult):(state.isBaby?baby:adult);
-            var pose=animalPose(sampled,state,p->{setupRotations(state,p,state.bodyRot,state.scale);p.scale(-1,-1,1);scale(state,p);});
-            return legFoot(pose,sampled,side==0?"right_front_leg":"left_hind_leg",0,5.5,1,0);
+        public Foot sample(LivingEntity input,int side,float partialTick) {
+            var pig=(Pig)input;
+            var pose=preparePose(pig,sampled,partialTick,getRenderOffset(pig,partialTick),getAttackAnim(pig,partialTick),getBob(pig,partialTick),this::setupRotations,this::scale,false);
+            return legFoot(pose,root,side==0?"right_front_leg":"left_hind_leg",0,5.5,1,0);
         }
     }
     private static final class SheepSampler extends SheepRenderer implements AnimalSampler {
-        private final SheepModel adult,baby;
+        private final ModelPart root;
+        private final SheepModel<Sheep> sampled;
         SheepSampler(EntityRendererProvider.Context context) {
-            super(context);adult=new SheepModel(context.bakeLayer(ModelLayers.SHEEP));baby=new SheepModel(context.bakeLayer(ModelLayers.SHEEP_BABY));
+            super(context);root=context.bakeLayer(ModelLayers.SHEEP);sampled=new SheepModel<>(root);
         }
-        public LivingEntityRenderState state(LivingEntity target,float partialTick) {
-            return createRenderState((net.minecraft.world.entity.animal.sheep.Sheep)target,partialTick);
-        }
-        public Foot sample(LivingEntityRenderState input,int side) {
-            var state=(SheepRenderState)input;var sampled=state.isBaby?baby:adult;
-            var pose=animalPose(sampled,state,p->{setupRotations(state,p,state.bodyRot,state.scale);p.scale(-1,-1,1);scale(state,p);});
-            return legFoot(pose,sampled,side==0?"right_front_leg":"left_hind_leg",0,11.5,7,0);
+        public Foot sample(LivingEntity input,int side,float partialTick) {
+            var sheep=(Sheep)input;
+            var pose=preparePose(sheep,sampled,partialTick,getRenderOffset(sheep,partialTick),getAttackAnim(sheep,partialTick),getBob(sheep,partialTick),this::setupRotations,this::scale,false);
+            return legFoot(pose,root,side==0?"right_front_leg":"left_hind_leg",0,11.5,7,0);
         }
     }
-    private static final class AvatarSampler extends AvatarRenderer<AbstractClientPlayer> {
+    private static final class AvatarSampler extends PlayerRenderer {
         private AvatarSampler(EntityRendererProvider.Context context,boolean slim) { super(context,slim); }
-        private Foot sample(AvatarRenderState state,int side) {
-            getModel().setupAnim(state);
-            var pose=new PoseStack();
-            Vec3 offset=getRenderOffset(state);pose.translate(offset.x,offset.y,offset.z);
-            pose.scale(state.scale,state.scale,state.scale);
-            setupRotations(state,pose,state.bodyRot,state.scale);
-            pose.scale(-1,-1,1);scale(state,pose);pose.translate(0,-1.501,0);
-            getModel().root().translateAndRotate(pose);
-            var leg=side==0?getModel().rightLeg:getModel().leftLeg;
+        private Foot sample(AbstractClientPlayer player,int side,float partialTick) {
+            var model=getModel();
+            model.crouching=player.isCrouching();
+            model.hat.visible=player.isModelPartShown(PlayerModelPart.HAT);
+            model.jacket.visible=player.isModelPartShown(PlayerModelPart.JACKET);
+            model.leftPants.visible=player.isModelPartShown(PlayerModelPart.LEFT_PANTS_LEG);
+            model.rightPants.visible=player.isModelPartShown(PlayerModelPart.RIGHT_PANTS_LEG);
+            model.leftSleeve.visible=player.isModelPartShown(PlayerModelPart.LEFT_SLEEVE);
+            model.rightSleeve.visible=player.isModelPartShown(PlayerModelPart.RIGHT_SLEEVE);
+            model.rightArmPose=HumanoidModel.ArmPose.EMPTY;
+            model.leftArmPose=HumanoidModel.ArmPose.EMPTY;
+            model.swimAmount=player.getSwimAmount(partialTick);
+            var frame=ModConfig.CLIENT.struggleAnimation.get()?StruggleClient.snapshot(player,partialTick):StrugglePose.sample(-1,0,0);
+            if(player.isUsingItem() || player.isFallFlying() || player.isPassenger() || player.isSpectator())frame=StrugglePose.sample(-1,0,0);
+            if(frame.amplitude()>0) {
+                model.rightArmPose=StruggleEnumParams.STRUGGLE;
+                model.leftArmPose=HumanoidModel.ArmPose.EMPTY;
+                model.swimAmount=0;
+            }
+            var pose=preparePose(player,model,partialTick,getRenderOffset(player,partialTick),getAttackAnim(player,partialTick),getBob(player,partialTick),this::setupRotations,this::scale,false);
+            if(frame.amplitude()>0) {
+                model.rightLeg.xRot=(float)frame.rightLeg();
+                model.leftLeg.xRot=(float)frame.leftLeg();
+                model.body.yRot=(float)frame.bodyYaw();
+                model.rightArm.xRot=(float)frame.armPitch();
+                model.leftArm.xRot=(float)frame.armPitch();
+                model.rightArm.zRot=(float)(-.18*frame.amplitude());
+                model.leftArm.zRot=(float)(.18*frame.amplitude());
+            }
+            var leg=side==0?model.rightLeg:model.leftLeg;
             leg.translateAndRotate(pose);
-            var outer=side==0?getModel().rightPants:getModel().leftPants;
+            var outer=side==0?model.rightPants:model.leftPants;
             var sampled=surface(pose,leg,position(pose,0,11.5/16,0),position(pose,0,7./16,0),11.5,.012);
             var skins=new java.util.ArrayList<CoatingVoxels.Quad>(sampled.skin());
-            skins.addAll(transformed(pose,NativeSkinSurface.capture(outer,state.skin.body().texturePath())));
+            skins.addAll(transformed(pose,NativeSkinSurface.capture(outer,player.getSkinTextureLocation())));
             return new Foot(sampled.ankle(),sampled.shin(),sampled.surface(),skins,Vec3.ZERO);
         }
     }

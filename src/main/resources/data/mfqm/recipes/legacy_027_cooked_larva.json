@@ -1,0 +1,13 @@
+{
+  "type": "minecraft:smelting",
+  "category": "misc",
+  "ingredient": {
+    "item": "mfqm:raw_larva"
+  },
+  "result": {
+    "item": "mfqm:cooked_larva",
+    "count": 1
+  },
+  "experience": 0.1,
+  "cookingtime": 200
+}

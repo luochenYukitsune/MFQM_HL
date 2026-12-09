@@ -1,0 +1,21 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "result": {
+    "item": "mfqm:wet_peat",
+    "count": 1
+  },
+  "pattern": [
+    "ppp",
+    " w ",
+    "   "
+  ],
+  "key": {
+    "p": {
+      "item": "mfqm:peat_item"
+    },
+    "w": {
+      "item": "minecraft:water_bucket"
+    }
+  }
+}

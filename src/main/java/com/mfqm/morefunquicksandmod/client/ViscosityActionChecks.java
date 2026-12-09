@@ -5,8 +5,7 @@ import com.mfqm.morefunquicksandmod.ModConfig;
 import com.mfqm.morefunquicksandmod.gameplay.QuicksandPhysics;
 import com.mfqm.morefunquicksandmod.registry.ModBlocks;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.input.KeyEvent;
-import net.minecraft.client.player.ClientInput;
+import net.minecraft.client.player.Input;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.EquipmentSlot;
@@ -14,31 +13,30 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.phys.Vec2;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.api.distmarker.Dist;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.fml.common.EventBusSubscriber;
-import net.neoforged.neoforge.client.event.ClientTickEvent;
-import net.neoforged.neoforge.client.event.InputEvent;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.client.event.InputEvent;
+import net.minecraftforge.common.ForgeMod;
+import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
 import org.lwjgl.glfw.GLFW;
 
 import java.util.Set;
 import java.util.function.Consumer;
 
 /** Real input/network boundaries for cumulative sink and rescue prediction; no images or per-tick positioning. */
-@EventBusSubscriber(modid=MFQM.MOD_ID,value=Dist.CLIENT)
+@Mod.EventBusSubscriber(modid=MFQM.MOD_ID,value=Dist.CLIENT)
 public final class ViscosityActionChecks {
     private record Observation(Vec3 position,String material,double depth,double effort,double totalSink,
                                long animation,long rescueSequence,int rescueTicks,int connections,
                                boolean jumping,long inputTick,long time,double speed,double gravity,
                                Vec3 velocity,boolean onGround,long externalSequence,int externalTicks) {}
-    private static final KeyEvent F=new KeyEvent(GLFW.GLFW_KEY_F,0,0);
     private static final double GLUE_Y=252.5;
     private static boolean running,probing,oldCreativeGround,oldHotTar,oldMudTentacles,oldFleshTentacles,oldStruggleKey;
     private static volatile boolean serverReady;
     private static Observation observation,baseline,afterStruggle,rescueBaseline,afterRescue,dryBaseline;
-    private static ClientInput previousInput;
+    private static Input previousInput;
     private static int phase,ticks,acceptedPresses;
     private static long lastAcceptedAnimation;
     private static double baselineClientY,afterStruggleClientY,rescueClientY,afterRescueClientY,maxRescueClientY;
@@ -84,13 +82,13 @@ public final class ViscosityActionChecks {
         });
     }
 
-    @SubscribeEvent public static void serverFlight(net.neoforged.neoforge.event.tick.EntityTickEvent.Pre event) {
-        if(running && event.getEntity() instanceof ServerPlayer player && player.getUUID().equals(playerId)
-                && player.getAbilities().flying)serverFlightViolation=true;
+    @SubscribeEvent public static void serverFlight(TickEvent.PlayerTickEvent event) {
+        if(event.phase==TickEvent.Phase.START && running && event.player instanceof ServerPlayer player
+                && player.getUUID().equals(playerId) && player.getAbilities().flying)serverFlightViolation=true;
     }
 
-    @SubscribeEvent public static void tick(ClientTickEvent.Post event) {
-        if(!running)return;
+    @SubscribeEvent public static void tick(TickEvent.ClientTickEvent event) {
+        if(event.phase!=TickEvent.Phase.END || !running)return;
         Minecraft game=Minecraft.getInstance();if(game.player==null || game.level==null)return;
         try {
             require(!game.player.getAbilities().flying,"all action cases remain on the ground or suspended by glue, never flying");
@@ -106,7 +104,7 @@ public final class ViscosityActionChecks {
                     if(Math.abs(game.player.getY()-253)>.005 || !game.player.onGround())return;
                     MFQM.LOGGER.info("MFQM_VISCOSITY_ACTION_FIXTURE_READY ticks={} clientY={} clientVelocity={} glueColumn=true",ticks,game.player.getY(),game.player.getDeltaMovement());
                     serverReady=false;phase=1;ticks=0;observation=null;
-                    execute(game,player->{player.teleportTo(player.level(),104.5,GLUE_Y,8.5,Set.of(),0,0,false);
+                    execute(game,player->{player.teleportTo(player.serverLevel(),104.5,GLUE_Y,8.5,Set.of(),0,0);
                         player.setDeltaMovement(Vec3.ZERO);serverReady=true;});
                 }
                 case 1->{if(serverReady && ticks>=15)fresh(game,2);}
@@ -115,7 +113,7 @@ public final class ViscosityActionChecks {
                     baseline=observation;baselineClientY=game.player.getY();
                     require(baseline.material().equals("glue") && baseline.depth()>1,"actual deep glue contact");
                     require(baseline.position().y-249>2 && !game.player.onGround(),"glue test body is suspended more than two blocks above floor");
-                    MFQM.LOGGER.info("MFQM_VISCOSITY_ACTION_BASELINE server={} clientY={} clientContact={} clientGravity={}",baseline,baselineClientY,QuicksandPhysics.findContact(game.player,game.level),game.player.getAttributeValue(Attributes.GRAVITY));
+                    MFQM.LOGGER.info("MFQM_VISCOSITY_ACTION_BASELINE server={} clientY={} clientContact={} clientGravity={}",baseline,baselineClientY,QuicksandPhysics.findContact(game.player,game.level),game.player.getAttributeValue(ForgeMod.ENTITY_GRAVITY.get()));
                     close(baseline.position().y,GLUE_Y,.005,"server has no passive glue sinking before baseline");
                     close(baselineClientY,GLUE_Y,.02,"client has no passive glue sinking before baseline");
                     require(baseline.effort()==0,"new naturally reset episode starts without effort");
@@ -131,7 +129,7 @@ public final class ViscosityActionChecks {
                     if(observation==null)return;
                     double distance=observation.position().subtract(glueRangeStart).horizontalDistance();
                     require(distance>1.10 && distance<1.35 && observation.connections()>0,"deep glue allows the requested roughly 1.2-block activity range after sustained real W input");
-                    close(game.player.getFieldOfViewModifier(false,1),1,.00001,"expanded glue range does not zoom FOV");
+                    close(game.player.getFieldOfViewModifier(),1,.00001,"expanded glue range does not zoom FOV");
                     MFQM.LOGGER.info("MFQM_GLUE_ACTIVITY_RANGE_COMPLETE movementTicks=120 distance={} connections={} clientFlying=false serverFlying=false",distance,observation.connections());
                     rangeMeasured=true;serverReady=false;phase=33;ticks=0;observation=null;
                     execute(game,player->{dryTeleport(player);serverReady=true;});
@@ -139,7 +137,7 @@ public final class ViscosityActionChecks {
                 case 33->{
                     if(!serverReady || ticks<55)return;
                     serverReady=false;phase=1;ticks=0;observation=null;
-                    execute(game,player->{player.teleportTo(player.level(),104.5,GLUE_Y,8.5,Set.of(),0,0,false);player.setDeltaMovement(Vec3.ZERO);serverReady=true;});
+                    execute(game,player->{player.teleportTo(player.serverLevel(),104.5,GLUE_Y,8.5,Set.of(),0,0);player.setDeltaMovement(Vec3.ZERO);serverReady=true;});
                 }
                 case 4->{
                     if(observation==null)return;
@@ -242,7 +240,7 @@ public final class ViscosityActionChecks {
                     require(dryBaseline.material().isEmpty() && dryBaseline.connections()==0,"dry contact and anchors naturally clear");
                     close(dryBaseline.speed(),.1,.00001,"server walking attribute restored");
                     close(dryBaseline.gravity(),.08,.00001,"server glue gravity modifier removed");
-                    close(game.player.getAttributeValue(Attributes.GRAVITY),.08,.00001,"client glue gravity modifier removed");
+                    close(game.player.getAttributeValue(ForgeMod.ENTITY_GRAVITY.get()),.08,.00001,"client glue gravity modifier removed");
                     game.player.input=input(true,false);phase=19;ticks=0;observation=null;
                 }
                 case 19->{
@@ -262,7 +260,7 @@ public final class ViscosityActionChecks {
                             serverWalk,clientWalk,observation.position(),game.player.position(),observation.speed(),observation.gravity());
                     phase=21;ticks=0;serverReady=false;observation=null;
                     execute(game,player->{
-                        var level=player.level();
+                        var level=player.serverLevel();
                         for(int x=98;x<=110;x++)for(int z=2;z<=14;z++) {
                             level.setBlock(new BlockPos(x,250,z),Blocks.SMOOTH_STONE.defaultBlockState(),2);
                             boolean wall=x==98 || x==110 || z==2 || z==14;
@@ -272,7 +270,7 @@ public final class ViscosityActionChecks {
                             for(int y=251;y<=253;y++)level.setBlock(new BlockPos(x,y,z),
                                     wall?Blocks.SMOOTH_STONE.defaultBlockState():y==251?ModBlocks.byId("honey").defaultBlockState():Blocks.AIR.defaultBlockState(),2);
                         }
-                        preparePlayer(player);player.teleportTo(level,104.5,251.05,8.5,Set.of(),0,0,false);
+                        preparePlayer(player);player.teleportTo(level,104.5,251.05,8.5,Set.of(),0,0);
                         player.setDeltaMovement(Vec3.ZERO);serverReady=true;
                     });
                 }
@@ -290,11 +288,11 @@ public final class ViscosityActionChecks {
                     execute(game,player->{
                         // The normal damage chain invokes vanilla knockback and sends the velocity to the player itself.
                         require(player.onGround(),"actual server knockback precondition");
-                        var attacker=net.minecraft.world.entity.EntityType.PIG.create(player.level(),net.minecraft.world.entity.EntitySpawnReason.TRIGGERED);
+                        var attacker=net.minecraft.world.entity.EntityType.PIG.create(player.level());
                         require(attacker!=null,"temporary genuine attack source");attacker.setNoAi(true);
                         attacker.setPos(player.getX()+1,player.getY(),player.getZ());
                         require(player.level().addFreshEntity(attacker),"insert actual attack source");
-                        try{require(player.hurtServer(player.level(),player.damageSources().mobAttack(attacker),1),"one genuine damage event invokes knockback");}
+                        try{require(player.hurt(player.damageSources().mobAttack(attacker),1),"one genuine damage event invokes knockback");}
                         finally{attacker.discard();}
                         serverReady=true;
                     });
@@ -354,9 +352,9 @@ public final class ViscosityActionChecks {
         player.setHealth(player.getMaxHealth());player.getFoodData().setFoodLevel(20);player.removeAllEffects();
         for(var slot:EquipmentSlot.values())player.setItemSlot(slot,ItemStack.EMPTY);
     }
-    private static void dryTeleport(ServerPlayer player){player.teleportTo(player.level(),102.5,253,-3.5,Set.of(),-90,0,false);player.setDeltaMovement(Vec3.ZERO);}
-    private static ClientInput input(boolean forward,boolean jump){return new ClientInput(){@Override public void tick(){keyPresses=new net.minecraft.world.entity.player.Input(forward,false,false,false,jump,false,false);moveVector=forward?new Vec2(0,1):Vec2.ZERO;}};}
-    private static void pressF(){MfqmClient.key(new InputEvent.Key(F,GLFW.GLFW_PRESS));MfqmClient.key(new InputEvent.Key(F,GLFW.GLFW_RELEASE));}
+    private static void dryTeleport(ServerPlayer player){player.teleportTo(player.serverLevel(),102.5,253,-3.5,Set.of(),-90,0);player.setDeltaMovement(Vec3.ZERO);}
+    private static Input input(boolean forward,boolean jump){return new Input(){@Override public void tick(boolean slow,float multiplier){up=forward;forwardImpulse=forward?1:0;jumping=jump;}};}
+    private static void pressF(){MfqmClient.key(new InputEvent.Key(GLFW.GLFW_KEY_F,0,GLFW.GLFW_PRESS,0));MfqmClient.key(new InputEvent.Key(GLFW.GLFW_KEY_F,0,GLFW.GLFW_RELEASE,0));}
     private static void fresh(Minecraft game,int next){require(!probing,"fresh observation has no pending older task");observation=null;phase=next;ticks=0;probe(game);}
     private static void probe(Minecraft game) {
         if(probing)return;probing=true;
@@ -364,7 +362,7 @@ public final class ViscosityActionChecks {
             require(!player.getAbilities().flying,"server action cases never enable flight");
             var sample=new Observation(player.position(),state.material,state.depth,state.struggle.effort(),state.totalStruggleSink,
                     state.struggleAnimationTick,state.rescueSequence,state.rescueTicks,state.adhesiveConnections,state.jumpInput,state.inputTick,
-                    player.level().getGameTime(),player.getAttributeValue(Attributes.MOVEMENT_SPEED),player.getAttributeValue(Attributes.GRAVITY),
+                    player.level().getGameTime(),player.getAttributeValue(Attributes.MOVEMENT_SPEED),player.getAttributeValue(ForgeMod.ENTITY_GRAVITY.get()),
                     player.getDeltaMovement(),player.onGround(),state.externalMotionSequence,state.externalMotionTicks);
             // Both publication and pending state are owned by the client thread; no stale cross-phase result is consumed.
             game.execute(()->{observation=sample;if(trackingKnockback)maxKnockbackServerY=Math.max(maxKnockbackServerY,sample.position().y);probing=false;});

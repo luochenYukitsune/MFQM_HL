@@ -1,11 +1,13 @@
 package com.mfqm.morefunquicksandmod.gameplay;
 
+import com.mfqm.morefunquicksandmod.CompatMath;
 import com.mfqm.morefunquicksandmod.MFQM;
 import com.mfqm.morefunquicksandmod.ModConfig;
 import com.mfqm.morefunquicksandmod.network.ModNetworking;
-import net.neoforged.api.distmarker.Dist;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.fml.common.EventBusSubscriber;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
 
 /**
  * Client-synchronized adhesive physics settings with safe fallback to local SERVER config.
@@ -127,21 +129,21 @@ public final class SyncedAdhesiveConfig {
     }
 
     private static double clampViscosity(double value) {
-        return Double.isFinite(value) ? Math.clamp(value, 0.1, 10.0) : 1.0;
+        return Double.isFinite(value) ? CompatMath.clamp(value, 0.1, 10.0) : 1.0;
     }
 
     private static double clampHookResistance(double value) {
-        return Double.isFinite(value) ? Math.clamp(value, 0.0, 100.0) : 1.0;
+        return Double.isFinite(value) ? CompatMath.clamp(value, 0.0, 100.0) : 1.0;
     }
 
     private static double clampDragMultiplier(double value) {
-        return Double.isFinite(value) ? Math.clamp(value, 0.0, 2.0) : 1.0;
+        return Double.isFinite(value) ? CompatMath.clamp(value, 0.0, 2.0) : 1.0;
     }
 
-    @EventBusSubscriber(modid = MFQM.MOD_ID, value = Dist.CLIENT)
+    @Mod.EventBusSubscriber(modid = MFQM.MOD_ID, value = Dist.CLIENT)
     public static final class ClientEvents {
         @SubscribeEvent
-        public static void onLoggingOut(net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent.LoggingOut event) {
+        public static void onLoggingOut(ClientPlayerNetworkEvent.LoggingOut event) {
             reset();
         }
     }

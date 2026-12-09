@@ -35,7 +35,7 @@ public final class MfqmBeeEntity extends Monster {
             destination = getTarget().getEyePosition().add(0, -0.3, 0);
             if (distanceToSqr(getTarget()) < 1.3 && stingDelay == 0) {
                 Vec3 old = getTarget().getDeltaMovement();
-                doHurtTarget(server, getTarget());
+                doHurtTarget(getTarget());
                 getTarget().setDeltaMovement(old.scale(0.8));
                 setDeltaMovement(position().subtract(destination).normalize().scale(0.25)); stingDelay = 25;
             }
@@ -51,7 +51,6 @@ public final class MfqmBeeEntity extends Monster {
             setYRot((float)(-Math.atan2(to.x, to.z)*180/Math.PI)); yBodyRot = getYRot();
         }
     }
-    @Override protected double getDefaultGravity() { return 0; }
     @Override protected SoundEvent getAmbientSound() { return ModSounds.BEE_SAY.get(); }
     @Override protected SoundEvent getHurtSound(DamageSource source) { return ModSounds.BEE_HURT.get(); }
     @Override protected SoundEvent getDeathSound() { return ModSounds.BEE_HURT.get(); }

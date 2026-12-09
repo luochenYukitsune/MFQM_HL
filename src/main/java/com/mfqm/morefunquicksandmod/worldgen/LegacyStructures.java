@@ -1,5 +1,6 @@
 package com.mfqm.morefunquicksandmod.worldgen;
 
+import com.mfqm.morefunquicksandmod.CompatMath;
 import com.mfqm.morefunquicksandmod.registry.ModBlocks;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.LevelAccessor;
@@ -11,13 +12,13 @@ public final class LegacyStructures {
     public static BlockState state(String id, int variant) {
         BlockState state = ModBlocks.byId(id).defaultBlockState();
         if (state.getBlock().getStateDefinition().getProperty("variant") instanceof IntegerProperty property) {
-            state = state.setValue(property, Math.clamp(variant, 0, 15));
+            state = state.setValue(property, CompatMath.clamp(variant, 0, 15));
         }
         return state;
     }
     /** Shared by natural generation and the cactus/potion interaction. */
     public static boolean growBlossom(LevelAccessor level, BlockPos base) {
-        if (base.getY() < level.getMinY() || base.getY() + 9 > level.getMaxY()) return false;
+        if (base.getY() < level.getMinBuildHeight() || base.getY() + 9 > level.getMaxBuildHeight()) return false;
         for (int[] entry : MucusBlossomLayout.BLOCKS) {
             BlockPos pos = base.offset(entry[0], entry[1], entry[2]);
             BlockState existing = level.getBlockState(pos);

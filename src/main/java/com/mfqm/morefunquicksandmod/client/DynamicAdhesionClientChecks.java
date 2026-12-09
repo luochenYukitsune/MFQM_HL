@@ -7,25 +7,24 @@ import com.mfqm.morefunquicksandmod.gameplay.QuicksandPhysics;
 import com.mfqm.morefunquicksandmod.registry.ModBlocks;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.player.ClientInput;
+import net.minecraft.client.player.Input;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.phys.Vec2;
-import net.neoforged.api.distmarker.Dist;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.fml.common.EventBusSubscriber;
-import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
 import java.util.Set;
 
 /** Installed-JAR density check: real alternating W/S, no flying and no per-tick teleports. */
-@EventBusSubscriber(modid=MFQM.MOD_ID,value=Dist.CLIENT)
+@Mod.EventBusSubscriber(modid=MFQM.MOD_ID,value=Dist.CLIENT)
 public final class DynamicAdhesionClientChecks {
     private static boolean running;
     private static boolean oldCreativeGround;
     private static volatile boolean ready;
     private static int ticks,phase,oldLimit;
-    private static ClientInput oldInput;
+    private static Input oldInput;
     private static net.minecraft.world.phys.Vec3 start;
     private static double maxMovement;
     public static void start(Minecraft game) {
@@ -35,7 +34,7 @@ public final class DynamicAdhesionClientChecks {
         game.player.input=input(0);var id=game.player.getUUID();
         game.getSingleplayerServer().execute(()->{
             try {
-                var player=game.getSingleplayerServer().getPlayerList().getPlayer(id);var level=player.level();
+                var player=game.getSingleplayerServer().getPlayerList().getPlayer(id);var level=player.serverLevel();
                 level.setDayTime(6000);level.setWeatherParameters(6000,0,false,false);
                 for(int x=178;x<=188;x++)for(int z=-4;z<=7;z++) {
                     var floor=new BlockPos(x,252,z);level.getChunk(floor);level.setBlock(floor,Blocks.STONE.defaultBlockState(),2);
@@ -44,12 +43,12 @@ public final class DynamicAdhesionClientChecks {
                 }
                 player.setGameMode(GameType.CREATIVE);player.getAbilities().flying=false;player.onUpdateAbilities();
                 for(var slot:net.minecraft.world.entity.EquipmentSlot.values())player.setItemSlot(slot,net.minecraft.world.item.ItemStack.EMPTY);
-                player.teleportTo(level,183.5,253.72,0,Set.of(),0,20,false);ready=true;
+                player.teleportTo(level,183.5,253.72,0,Set.of(),0,20);ready=true;
             }catch(Throwable e){game.execute(()->fail(game,e));}
         });
     }
-    @SubscribeEvent public static void tick(ClientTickEvent.Post event) {
-        if(!running)return;var game=Minecraft.getInstance();if(game.player==null || game.level==null)return;
+    @SubscribeEvent public static void tick(TickEvent.ClientTickEvent event) {
+        if(event.phase!=TickEvent.Phase.END || !running)return;var game=Minecraft.getInstance();if(game.player==null || game.level==null)return;
         try {
             require(!game.player.getAbilities().flying,"client never flies");
             if(++ticks>750)throw new IllegalStateException("Dynamic scene timed out "+phase);
@@ -81,7 +80,7 @@ public final class DynamicAdhesionClientChecks {
                     var player=game.getSingleplayerServer().getPlayerList().getPlayer(id);
                     if(player.getAbilities().flying || QuicksandPhysics.state(player).anchors.size()!=64){game.execute(()->fail(game,new IllegalStateException("server density/flight mismatch")));return;}
                     game.execute(()->{
-                        if(Boolean.getBoolean("mfqm.dynamicVisual"))net.minecraft.client.Screenshot.grab(game.gameDirectory,"mfqm-64-dynamic-strands.png",game.getMainRenderTarget(),1,r->MFQM.LOGGER.info("MFQM_DYNAMIC_VISUAL_SAVED {}",r.getString()));
+                        if(Boolean.getBoolean("mfqm.dynamicVisual"))net.minecraft.client.Screenshot.grab(game.gameDirectory,"mfqm-64-dynamic-strands.png",game.getMainRenderTarget(),r->MFQM.LOGGER.info("MFQM_DYNAMIC_VISUAL_SAVED {}",r.getString()));
                         MFQM.LOGGER.info("MFQM_DYNAMIC_ADHESION_COMPLETE realWS=true clientServer64=true client16Budget=true cuffs2=true rootsInside=true flight=false");finish(game);
                     });
                 });phase=5;
@@ -89,7 +88,7 @@ public final class DynamicAdhesionClientChecks {
         }catch(Throwable e){fail(game,e);}
     }
     private static java.util.List<AdhesiveTetherEntity> helpers(Minecraft game){return game.level.getEntitiesOfClass(AdhesiveTetherEntity.class,game.player.getBoundingBox().inflate(12),e->e.target()==game.player && !e.breaking());}
-    private static ClientInput input(int direction){return new ClientInput(){@Override public void tick(){keyPresses=new net.minecraft.world.entity.player.Input(direction>0,direction<0,false,false,false,false,false);moveVector=new Vec2(0,direction);}};}
+    private static Input input(int direction){return new Input(){@Override public void tick(boolean slow,float multiplier){up=direction>0;down=direction<0;forwardImpulse=direction;}};}
     private static void require(boolean value,String message){if(!value)throw new IllegalStateException(message);}
     private static void fail(Minecraft game,Throwable failure){MFQM.LOGGER.error("MFQM_CLIENT_CHECKS_FAILED dynamic adhesion",failure);finish(game);}
     private static void finish(Minecraft game){running=false;game.player.input=oldInput;ModConfig.SERVER.creativeGroundPhysics.set(oldCreativeGround);ModConfig.CLIENT.strandDisplayLimit.set(oldLimit);game.stop();}

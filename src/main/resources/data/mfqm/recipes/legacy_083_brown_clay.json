@@ -1,0 +1,24 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "result": {
+    "item": "mfqm:brown_clay",
+    "count": 4
+  },
+  "pattern": [
+    "cwc",
+    "wdw",
+    "cwc"
+  ],
+  "key": {
+    "c": {
+      "item": "minecraft:clay"
+    },
+    "d": {
+      "item": "minecraft:dirt"
+    },
+    "w": {
+      "item": "minecraft:water_bucket"
+    }
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "result": {
+    "item": "mfqm:tall_leather_boots",
+    "count": 1
+  },
+  "pattern": [
+    "i i",
+    "i i",
+    "i i"
+  ],
+  "key": {
+    "i": {
+      "item": "minecraft:leather"
+    }
+  },
+  "forge:conditions": [
+    {
+      "type": "mfqm:item_enabled",
+      "item": "tall_leather_boots"
+    }
+  ]
+}

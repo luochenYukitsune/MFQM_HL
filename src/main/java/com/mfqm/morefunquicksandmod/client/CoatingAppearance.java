@@ -1,5 +1,7 @@
 package com.mfqm.morefunquicksandmod.client;
 
+import com.mfqm.morefunquicksandmod.CompatMath;
+
 /** Color operations shared by flat and extruded surfaces. No game state. */
 public final class CoatingAppearance {
     /** Art direction applied before user intensity settings, including existing saved configs. */
@@ -26,7 +28,7 @@ public final class CoatingAppearance {
         };
     }
     public static int tint(int pixel,int tint,double opacity) {
-        int alpha=(int)Math.clamp((pixel>>>24)*(tint>>>24)/255.*opacity,0,255);
+        int alpha=(int)CompatMath.clamp((pixel>>>24)*(tint>>>24)/255.*opacity,0,255);
         return alpha<<24|((pixel>>16&255)*(tint>>16&255)/255)<<16
                 |((pixel>>8&255)*(tint>>8&255)/255)<<8|(pixel&255)*(tint&255)/255;
     }

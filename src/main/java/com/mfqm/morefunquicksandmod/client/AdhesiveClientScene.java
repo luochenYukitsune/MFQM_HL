@@ -9,29 +9,28 @@ import com.mfqm.morefunquicksandmod.registry.ModBlocks;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
-import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.player.Input;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
-import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.api.distmarker.Dist;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.fml.common.EventBusSubscriber;
-import net.neoforged.neoforge.client.event.ClientTickEvent;
-import net.neoforged.neoforge.client.event.InputEvent;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.client.event.InputEvent;
+import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
 import org.lwjgl.glfw.GLFW;
 
 /** Actual client/network/server actions in the copied validation save, never a user's normal world. */
-@EventBusSubscriber(modid=MFQM.MOD_ID,value=Dist.CLIENT)
+@Mod.EventBusSubscriber(modid=MFQM.MOD_ID,value=Dist.CLIENT)
 public final class AdhesiveClientScene {
     private static final String[] SCREENSHOTS={"mfqm-adhesive-glue.png","mfqm-adhesive-deep.png","mfqm-adhesive-board.png","mfqm-adhesive-hand.png"};
     private record Observation(double effort,long animation,int connections,String material,double depth,
@@ -43,9 +42,8 @@ public final class AdhesiveClientScene {
     private static volatile boolean serverReady,probing;
     private static volatile Observation observation;
     private static Observation baseline,accepted;
-    private static net.minecraft.client.player.ClientInput previousInput;
+    private static Input previousInput;
     private static double jumpStartY,maxJumpY;
-    private static final KeyEvent F=new KeyEvent(GLFW.GLFW_KEY_F,0,0);
 
     public static void start(Minecraft game) {
         if(!Boolean.getBoolean("mfqm.clientChecks") || !Boolean.getBoolean("mfqm.textureChecks") || running)return;
@@ -57,7 +55,7 @@ public final class AdhesiveClientScene {
         // Deterministic equipment validation; no file save and both values are restored at completion.
         ModConfig.CLIENT.forceFirstPerson.set(false);ModConfig.SERVER.bootLossChance.set(0.0);
         execute(game,player->{
-            var level=player.level();
+            var level=player.serverLevel();
             level.setDayTime(6000);level.setWeatherParameters(6000,0,false,false);
             for(var old:level.getEntitiesOfClass(net.minecraft.world.entity.Entity.class,new net.minecraft.world.phys.AABB(34,249,-8,67,263,9),
                     entity->entity.getTags().contains("mfqm_adhesive_scene")))old.discard();
@@ -75,10 +73,10 @@ public final class AdhesiveClientScene {
                         edge?Blocks.SMOOTH_STONE.defaultBlockState():ModBlocks.byId("glue").defaultBlockState(),2);
             }
             for(int x=59;x<=61;x++)for(int z=-1;z<=1;z++)level.setBlock(new BlockPos(x,253,z),StickyBoardBlock.coatedState(7),3);
-            var cow=EntityType.COW.create(level,EntitySpawnReason.TRIGGERED);
+            var cow=EntityType.COW.create(level);
             require(cow!=null,"cow creation");cow.setNoAi(true);cow.setPersistenceRequired();cow.setPos(61.25,253.0625,.7);
             cow.setYRot(180);cow.yBodyRot=180;cow.addTag("mfqm_adhesive_scene");require(level.addFreshEntity(cow),"cow insertion");
-            var pig=EntityType.PIG.create(level,EntitySpawnReason.TRIGGERED);
+            var pig=EntityType.PIG.create(level);
             require(pig!=null,"boots donor creation");pig.setPos(61.5,253.0625,-.5);
             var boots=fixtureBoots();pig.setItemSlot(EquipmentSlot.FEET,boots);
             require(StuckBootsEntity.tryLeaveBehind(pig,new BlockPos(61,253,-1)),"actual board boots transfer");pig.discard();
@@ -94,7 +92,7 @@ public final class AdhesiveClientScene {
 
     private static ItemStack fixtureBoots() {
         var boots=new ItemStack(Items.DIAMOND_BOOTS);boots.setDamageValue(17);
-        boots.set(DataComponents.CUSTOM_NAME,Component.literal("MFQM validation boots"));return boots;
+        boots.setHoverName(Component.literal("MFQM validation boots"));return boots;
     }
     private static void reset(Minecraft game) {
         phase=0;ticks=0;serverReady=false;observation=null;baseline=null;accepted=null;
@@ -104,13 +102,13 @@ public final class AdhesiveClientScene {
             player.setItemSlot(EquipmentSlot.FEET,fixtureBoots());
             player.setItemInHand(InteractionHand.MAIN_HAND,new ItemStack(Items.STONE));
             player.setItemInHand(InteractionHand.OFF_HAND,new ItemStack(Items.PAPER));
-            player.teleportTo(player.level(),36.5,253,.5,java.util.Set.of(),0,0,false);
+            player.teleportTo(player.serverLevel(),36.5,253,.5,java.util.Set.of(),0,0);
             player.setDeltaMovement(Vec3.ZERO);serverReady=true;
         });
     }
 
-    @SubscribeEvent public static void tick(ClientTickEvent.Post event) {
-        if(!running)return;
+    @SubscribeEvent public static void tick(TickEvent.ClientTickEvent event) {
+        if(event.phase!=TickEvent.Phase.END || !running)return;
         var game=Minecraft.getInstance();
         if(game.player==null || game.level==null)return;
         try {
@@ -126,7 +124,7 @@ public final class AdhesiveClientScene {
                         double x=sample==0 || sample==3?43.2:sample==1?51.2:59.7;
                         double y=sample==1?252.75:sample==2?253.0625:253.75;
                         if(sample==3){player.setItemInHand(InteractionHand.MAIN_HAND,ItemStack.EMPTY);player.setItemInHand(InteractionHand.OFF_HAND,ItemStack.EMPTY);}
-                        player.teleportTo(player.level(),x,y,.5,java.util.Set.of(),0,sample==3?38:0,false);
+                        player.teleportTo(player.serverLevel(),x,y,.5,java.util.Set.of(),0,sample==3?38:0);
                         restingY=y;
                         player.setDeltaMovement(Vec3.ZERO);serverReady=true;
                     });
@@ -137,7 +135,7 @@ public final class AdhesiveClientScene {
                     phase=2;ticks=0;observation=null;
                     execute(game,player->{
                         if(sample!=2)require(Math.abs(player.getY()-restingY)<.04,"actual resting glue position changed without struggle: start="+restingY+" current="+player.getY());
-                        player.teleportTo(player.level(),player.getX()+.65,player.getY(),player.getZ(),java.util.Set.of(),0,sample==3?38:0,false);player.setDeltaMovement(Vec3.ZERO);observation=observe(player);
+                        player.teleportTo(player.serverLevel(),player.getX()+.65,player.getY(),player.getZ(),java.util.Set.of(),0,sample==3?38:0);player.setDeltaMovement(Vec3.ZERO);observation=observe(player);
                     });
                 }
                 case 2->{
@@ -163,10 +161,10 @@ public final class AdhesiveClientScene {
                     long elapsed=game.level.getGameTime()-state.struggleAnimationTick;
                     if(state.struggleAnimationTick==accepted.animation() && elapsed>=4 && elapsed<=8) {
                         phase=5;ticks=0;
-                        Screenshot.grab(game.gameDirectory,SCREENSHOTS[sample],game.getMainRenderTarget(),1,message->game.execute(()->{
+                        Screenshot.grab(game.gameDirectory,SCREENSHOTS[sample],game.getMainRenderTarget(),message->game.execute(()->{
                             MFQM.LOGGER.info("MFQM_ADHESIVE_SCENE_SAVED sample={} {}",sample,message.getString());
                             // Repeated OS events use the same public input entry point. They must not create requests.
-                            for(int n=0;n<8;n++)MfqmClient.key(new InputEvent.Key(F,GLFW.GLFW_REPEAT));
+                            for(int n=0;n<8;n++)MfqmClient.key(new InputEvent.Key(GLFW.GLFW_KEY_F,0,GLFW.GLFW_REPEAT,0));
                             phase=6;ticks=0;observation=null;
                         }));
                     } else if(ticks>30) {
@@ -186,14 +184,14 @@ public final class AdhesiveClientScene {
                         // A real sustained jump goes through LocalPlayer.applyInput and vanilla
                         // fluid travel, rather than calling the server physics routine directly.
                         phase=10;ticks=0;serverReady=false;
-                        execute(game,player->{player.teleportTo(player.level(),36.5,253,.5,java.util.Set.of(),0,0,false);
+                        execute(game,player->{player.teleportTo(player.serverLevel(),36.5,253,.5,java.util.Set.of(),0,0);
                             player.setDeltaMovement(Vec3.ZERO);serverReady=true;});
                     } else reset(game);
                 }
                 case 10->{
                     if(!serverReady || ticks<65)return;
                     phase=11;ticks=0;serverReady=false;
-                    execute(game,player->{player.teleportTo(player.level(),51.2,252.75,.5,java.util.Set.of(),0,0,false);
+                    execute(game,player->{player.teleportTo(player.serverLevel(),51.2,252.75,.5,java.util.Set.of(),0,0);
                         player.setDeltaMovement(Vec3.ZERO);serverReady=true;});
                 }
                 case 11->{
@@ -219,7 +217,7 @@ public final class AdhesiveClientScene {
                     restoreInput(game);
                     phase=14;ticks=0;serverReady=false;
                     execute(game,player->{ModConfig.SERVER.creativeGroundPhysics.set(false);player.setGameMode(GameType.CREATIVE);player.getAbilities().flying=false;
-                        player.teleportTo(player.level(),51.2,252.75,.5,java.util.Set.of(),0,0,false);
+                        player.teleportTo(player.serverLevel(),51.2,252.75,.5,java.util.Set.of(),0,0);
                         player.setDeltaMovement(Vec3.ZERO);serverReady=true;});
                 }
                 case 14->{
@@ -241,7 +239,7 @@ public final class AdhesiveClientScene {
                     restoreInput(game);
                     phase=17;ticks=0;serverReady=false;
                     execute(game,player->{ModConfig.SERVER.creativeGroundPhysics.set(oldCreativeGroundPhysics);player.setGameMode(GameType.SURVIVAL);player.getAbilities().flying=false;
-                        player.teleportTo(player.level(),36.5,253,.5,java.util.Set.of(),0,0,false);
+                        player.teleportTo(player.serverLevel(),36.5,253,.5,java.util.Set.of(),0,0);
                         player.setDeltaMovement(Vec3.ZERO);serverReady=true;});
                 }
                 case 17->{
@@ -254,12 +252,12 @@ public final class AdhesiveClientScene {
                         var independentBoard=new BlockPos(65,253,4);
                         player.level().setBlock(independentBoard.below(),Blocks.SMOOTH_STONE.defaultBlockState(),3);
                         player.level().setBlock(independentBoard,StickyBoardBlock.coatedState(7),3);
-                        for(var cow:player.level().getEntitiesOfClass(net.minecraft.world.entity.animal.cow.Cow.class,
+                        for(var cow:player.level().getEntitiesOfClass(Cow.class,
                                 new net.minecraft.world.phys.AABB(58,252,-2,63,256,3),other->other.getTags().contains("mfqm_adhesive_scene"))) {
                             cow.setPos(65.5,253.0625,4.5);cow.setDeltaMovement(Vec3.ZERO);cow.setOnGround(true);
                         }
                         player.level().setBlock(new BlockPos(60,253,0),StickyBoardBlock.coatedState(7),3);
-                        player.teleportTo(player.level(),60.5,253.0625,.5,java.util.Set.of(),0,0,false);
+                        player.teleportTo(player.serverLevel(),60.5,253.0625,.5,java.util.Set.of(),0,0);
                         player.setDeltaMovement(Vec3.ZERO);serverReady=true;});
                 }
                 case 18->{
@@ -295,7 +293,7 @@ public final class AdhesiveClientScene {
                                     state.episodeBoard,state.previousBoardCharge,state.struggle.lastAcceptedTick(),player.level().getGameTime());});
                         execute(game,player->{var state=QuicksandPhysics.state(player);
                             if(!StickyBoardBlock.isCoated(player.level().getBlockState(new BlockPos(60,253,0))) && state.struggle.effort()<34) {
-                                var cowStates=player.level().getEntitiesOfClass(net.minecraft.world.entity.animal.cow.Cow.class,
+                                var cowStates=player.level().getEntitiesOfClass(Cow.class,
                                         new net.minecraft.world.phys.AABB(58,252,-2,63,256,3),cow->cow.getTags().contains("mfqm_adhesive_scene"))
                                         .stream().map(cow->{var other=QuicksandPhysics.state(cow);return "cowBoard="+other.episodeBoard+",cowEffort="+other.struggle.effort()+",consumedSteps="+other.consumedBoardSteps;}).toList();
                                 throw new IllegalStateException("sharedFixtureWear: board depleted before isolated player reached 34 effort; playerEffort="+state.struggle.effort()+" rawF="+requests+" "+cowStates);
@@ -325,14 +323,14 @@ public final class AdhesiveClientScene {
                     MFQM.LOGGER.info("MFQM_ADHESIVE_RELEASED_BOARD_JUMP_PRESERVED startY={} maxClientY={} effort={} connections={}",
                             jumpStartY,maxJumpY,observation.effort(),observation.connections());
                     restoreInput(game);phase=25;ticks=0;serverReady=false;
-                    execute(game,player->{player.teleportTo(player.level(),36.5,253,.5,java.util.Set.of(),0,0,false);
+                    execute(game,player->{player.teleportTo(player.serverLevel(),36.5,253,.5,java.util.Set.of(),0,0);
                         player.setDeltaMovement(Vec3.ZERO);serverReady=true;});
                 }
                 case 25->{
                     if(!serverReady || ticks<65)return;
                     phase=26;ticks=0;serverReady=false;
                     execute(game,player->{player.level().setBlock(new BlockPos(60,253,0),StickyBoardBlock.coatedState(0),3);
-                        player.teleportTo(player.level(),60.5,253.0625,.5,java.util.Set.of(),0,0,false);
+                        player.teleportTo(player.serverLevel(),60.5,253.0625,.5,java.util.Set.of(),0,0);
                         player.setDeltaMovement(Vec3.ZERO);serverReady=true;});
                 }
                 case 26->{
@@ -355,7 +353,7 @@ public final class AdhesiveClientScene {
             }
         } catch(Throwable failure){fail(game,failure);}
     }
-    private static void press(){MfqmClient.key(new InputEvent.Key(F,GLFW.GLFW_PRESS));MfqmClient.key(new InputEvent.Key(F,GLFW.GLFW_RELEASE));}
+    private static void press(){MfqmClient.key(new InputEvent.Key(GLFW.GLFW_KEY_F,0,GLFW.GLFW_PRESS,0));MfqmClient.key(new InputEvent.Key(GLFW.GLFW_KEY_F,0,GLFW.GLFW_RELEASE,0));}
     private static void probe(Minecraft game) {
         if(probing)return;probing=true;
         execute(game,player->{try{observation=observe(player);}finally{probing=false;}});
@@ -378,8 +376,8 @@ public final class AdhesiveClientScene {
         game.stop();
     }
     private static void restoreInput(Minecraft game){if(previousInput!=null && game.player!=null){game.player.input=previousInput;previousInput=null;}}
-    private static net.minecraft.client.player.ClientInput heldJumpInput(){return new net.minecraft.client.player.ClientInput(){
-        @Override public void tick(){keyPresses=new net.minecraft.world.entity.player.Input(false,false,false,false,true,false,false);}
+    private static Input heldJumpInput(){return new Input(){
+        @Override public void tick(boolean slow,float multiplier){jumping=true;}
     };}
     private static void require(boolean value,String message){if(!value)throw new IllegalStateException("Adhesive client scene failed: "+message);}
     private AdhesiveClientScene(){}

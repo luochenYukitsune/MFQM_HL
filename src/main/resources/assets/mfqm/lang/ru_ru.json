@@ -894,5 +894,7 @@
   "block.mfqm.red_glue": "Красный клей",
   "fluid.mfqm.red_glue": "Красный клей",
   "block.mfqm.black_glue": "Чёрный клей",
-  "fluid.mfqm.black_glue": "Чёрный клей"
+  "fluid.mfqm.black_glue": "Чёрный клей",
+  "mfqm.configuration.persistentSoleResidue": "Стойкий клей на подошвах (до смывания)",
+  "mfqm.configuration.persistentSoleResidue.tooltip": "Если включено, остаточный клей на подошвах, замедление, следы и покрытие ступней не исчезают при ходьбе и смываются только водой или дождём. Управляется сервером."
 }

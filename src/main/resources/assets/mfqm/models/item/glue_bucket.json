@@ -1,4 +1,14 @@
 {
   "parent": "minecraft:item/generated",
-  "textures": { "layer0": "mfqm:items/bucketofglue" }
+  "textures": {
+    "layer0": "mfqm:items/bucketofglue"
+  },
+  "overrides": [
+    {
+      "predicate": {
+        "mfqm:dyed": 1.0
+      },
+      "model": "mfqm:item/glue_bucket_dyed"
+    }
+  ]
 }

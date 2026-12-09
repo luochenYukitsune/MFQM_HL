@@ -1,0 +1,36 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "result": {
+    "item": "mfqm:liquid_gun",
+    "count": 1
+  },
+  "pattern": [
+    "ipl",
+    "gge",
+    "g  "
+  ],
+  "key": {
+    "i": {
+      "item": "minecraft:water_bucket"
+    },
+    "p": {
+      "item": "minecraft:piston"
+    },
+    "g": {
+      "item": "minecraft:gold_ingot"
+    },
+    "l": {
+      "item": "minecraft:lapis_lazuli"
+    },
+    "e": {
+      "item": "minecraft:emerald"
+    }
+  },
+  "forge:conditions": [
+    {
+      "type": "mfqm:item_enabled",
+      "item": "liquid_gun"
+    }
+  ]
+}

@@ -7,8 +7,7 @@ import com.mfqm.morefunquicksandmod.gameplay.AdhesiveMotion;
 import com.mfqm.morefunquicksandmod.gameplay.QuicksandPhysics;
 import com.mfqm.morefunquicksandmod.registry.ModItems;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.input.KeyEvent;
-import net.minecraft.client.player.ClientInput;
+import net.minecraft.client.player.Input;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerPlayer;
@@ -20,29 +19,27 @@ import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.BlockHitResult;
-import net.minecraft.world.phys.Vec2;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.api.distmarker.Dist;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.fml.common.EventBusSubscriber;
-import net.neoforged.neoforge.client.event.ClientTickEvent;
-import net.neoforged.neoforge.client.event.InputEvent;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.client.event.InputEvent;
+import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
 import org.lwjgl.glfw.GLFW;
 import java.util.Set;
 import java.util.function.Consumer;
 
 /** Explicitly enabled installed-JAR regression: genuine input, never flying or repositioning each tick. */
-@EventBusSubscriber(modid=MFQM.MOD_ID,value=Dist.CLIENT)
+@Mod.EventBusSubscriber(modid=MFQM.MOD_ID,value=Dist.CLIENT)
 public final class BoundedAdhesionClientChecks {
     private record Sample(Vec3 position,Vec3 origin,double strength,double effort,int bonds,boolean released){}
     private static final BlockPos BOARD=new BlockPos(160,253,0),EMPTY=new BlockPos(164,253,0);
-    private static final KeyEvent F=new KeyEvent(GLFW.GLFW_KEY_F,0,0);
     private static boolean running,pending,oldCreativeGround,oldStruggleKey;
     private static volatile boolean ready;
     private static Sample sample,baseline;
     private static int phase,ticks,presses,fov;
     private static double dryFov,startY,maxY,maxDistance;
-    private static ClientInput oldInput;
+    private static Input oldInput;
 
     public static void start(Minecraft game) {
         if(!Boolean.getBoolean("mfqm.viscosityChecks") || running)return;
@@ -53,7 +50,7 @@ public final class BoundedAdhesionClientChecks {
         fov=game.options.fov().get();game.player.input=input(false,false,false);
         MFQM.LOGGER.info("MFQM_BOUNDED_ADHESION_START creativeGround=true flight=false actualPlacement=true");
         execute(game,player->{
-            var level=player.level();level.setDayTime(6000);level.setWeatherParameters(6000,0,false,false);
+            var level=player.serverLevel();level.setDayTime(6000);level.setWeatherParameters(6000,0,false,false);
             for(int x=157;x<=168;x++)for(int z=-5;z<=25;z++) {
                 var floor=new BlockPos(x,252,z);level.getChunk(floor);
                 level.setBlock(floor,Blocks.SMOOTH_STONE.defaultBlockState(),2);
@@ -66,8 +63,8 @@ public final class BoundedAdhesionClientChecks {
         });
     }
 
-    @SubscribeEvent public static void tick(ClientTickEvent.Post event) {
-        if(!running)return;
+    @SubscribeEvent public static void tick(TickEvent.ClientTickEvent event) {
+        if(event.phase!=TickEvent.Phase.END || !running)return;
         var game=Minecraft.getInstance();if(game.player==null || game.level==null)return;
         try {
             require(!game.player.getAbilities().flying,"client never flies");
@@ -76,7 +73,7 @@ public final class BoundedAdhesionClientChecks {
             switch(phase) {
                 case 0->{
                     if(!ready || ticks<70)return;
-                    dryFov=game.player.getFieldOfViewModifier(false,1);ready=false;phase=1;ticks=0;
+                    dryFov=game.player.getFieldOfViewModifier();ready=false;phase=1;ticks=0;
                     execute(game,player->{
                         // The same component stack exposed in the creative tab uses ordinary BlockItem placement.
                         place(player,BOARD,StickyBoardBlock.coatedStack(7));
@@ -91,7 +88,7 @@ public final class BoundedAdhesionClientChecks {
                     if(sample==null)return;
                     baseline=sample;
                     require(sample.bonds()>0 && sample.origin()!=null,"coated creative-ground board actually traps player");
-                    close(game.player.getFieldOfViewModifier(false,1),dryFov,.00001,"adhesion does not zoom FOV");
+                    close(game.player.getFieldOfViewModifier(),dryFov,.00001,"adhesion does not zoom FOV");
                     close(game.player.getAttributeValue(Attributes.MOVEMENT_SPEED),.1,.00001,"adhesion does not alter camera-driving speed attribute");
                     maxDistance=0;game.player.input=input(true,false,false);phase=3;ticks=0;
                 }
@@ -121,7 +118,7 @@ public final class BoundedAdhesionClientChecks {
                 }
                 case 7->{
                     // One real F tap every 14 ticks, with the normal server cooldown and food rules.
-                    if(ticks%14==1 && presses<35){MfqmClient.key(new InputEvent.Key(F,GLFW.GLFW_PRESS));MfqmClient.key(new InputEvent.Key(F,GLFW.GLFW_RELEASE));presses++;}
+                    if(ticks%14==1 && presses<35){MfqmClient.key(new InputEvent.Key(GLFW.GLFW_KEY_F,0,GLFW.GLFW_PRESS,0));MfqmClient.key(new InputEvent.Key(GLFW.GLFW_KEY_F,0,GLFW.GLFW_RELEASE,0));presses++;}
                     probe(game);
                     if(sample==null || !sample.released() || sample.bonds()!=0)return;
                     require(sample.effort()>=34,"accepted struggle weakens board before release");
@@ -138,7 +135,7 @@ public final class BoundedAdhesionClientChecks {
                 case 10->{
                     if(!ready || ticks<70)return;
                     require(QuicksandPhysics.state(game.player).adhesiveConnections==0,"empty board never traps");
-                    close(game.player.getFieldOfViewModifier(false,1),dryFov,.00001,"dry/empty board restores baseline FOV");
+                    close(game.player.getFieldOfViewModifier(),dryFov,.00001,"dry/empty board restores baseline FOV");
                     if(!Boolean.getBoolean("mfqm.boardVisual")){complete(game);return;}
                     ready=false;phase=11;ticks=0;
                     execute(game,player->{
@@ -149,7 +146,7 @@ public final class BoundedAdhesionClientChecks {
                 case 11->{
                     if(!ready || ticks<60)return;
                     phase=12;ticks=0;
-                    net.minecraft.client.Screenshot.grab(game.gameDirectory,"mfqm-board-fixed.png",game.getMainRenderTarget(),1,
+                    net.minecraft.client.Screenshot.grab(game.gameDirectory,"mfqm-board-fixed.png",game.getMainRenderTarget(),
                         message->game.execute(()->{MFQM.LOGGER.info("MFQM_BOARD_VISUAL_SAVED {}",message.getString());complete(game);}));
                 }
                 case 12->{} // one explicitly requested visual regression image
@@ -170,8 +167,11 @@ public final class BoundedAdhesionClientChecks {
         require(item.useOn(new UseOnContext(player,InteractionHand.MAIN_HAND,hit)).consumesAction(),"normal item placement succeeds");
         player.setItemInHand(InteractionHand.MAIN_HAND,ItemStack.EMPTY);
     }
-    private static void teleport(ServerPlayer player,double x,double y,double z,float yaw,float pitch){player.teleportTo(player.level(),x,y,z,Set.of(),yaw,pitch,false);player.setDeltaMovement(Vec3.ZERO);}
-    private static ClientInput input(boolean forward,boolean jump,boolean sprint){return new ClientInput(){@Override public void tick(){keyPresses=new net.minecraft.world.entity.player.Input(forward,false,false,false,jump,false,sprint);moveVector=forward?new Vec2(0,1):Vec2.ZERO;}};}
+    private static void teleport(ServerPlayer player,double x,double y,double z,float yaw,float pitch){player.teleportTo(player.serverLevel(),x,y,z,Set.of(),yaw,pitch);player.setDeltaMovement(Vec3.ZERO);}
+    private static Input input(boolean forward,boolean jump,boolean sprint){
+        Minecraft.getInstance().options.keySprint.setDown(sprint);
+        return new Input(){@Override public void tick(boolean slow,float multiplier){up=forward;forwardImpulse=forward?1:0;jumping=jump;}};
+    }
     private static void fresh(Minecraft game,int next){require(!pending,"no overlapping phase observations");sample=null;phase=next;ticks=0;probe(game);}
     private static void probe(Minecraft game) {
         if(pending)return;pending=true;
@@ -188,7 +188,7 @@ public final class BoundedAdhesionClientChecks {
     private static void close(double actual,double expected,double tolerance,String message){require(Math.abs(actual-expected)<=tolerance,message+" expected="+expected+" actual="+actual);}
     private static void complete(Minecraft game){MFQM.LOGGER.info("MFQM_BOUNDED_ADHESION_CHECKS_COMPLETE creativeCoatedPlacement=true emptyPlacement=true unchangedFov=true walking=true running=true shortHop=true heldJumpFinite=true realFRelease=true screenshots={}",Boolean.getBoolean("mfqm.boardVisual")?1:0);finish(game);}
     private static void fail(Minecraft game,Throwable failure){MFQM.LOGGER.error("MFQM_CLIENT_CHECKS_FAILED bounded adhesion: "+failure.getMessage(),failure);finish(game);}
-    private static void finish(Minecraft game){if(!running)return;running=false;pending=false;if(game.player!=null)game.player.input=oldInput;oldInput=null;ModConfig.SERVER.creativeGroundPhysics.set(oldCreativeGround);ModConfig.CLIENT.enableStruggleKey.set(oldStruggleKey);MfqmClient.takeStrugglePress();game.stop();}
+    private static void finish(Minecraft game){if(!running)return;running=false;pending=false;game.options.keySprint.setDown(false);if(game.player!=null)game.player.input=oldInput;oldInput=null;ModConfig.SERVER.creativeGroundPhysics.set(oldCreativeGround);ModConfig.CLIENT.enableStruggleKey.set(oldStruggleKey);MfqmClient.takeStrugglePress();game.stop();}
     private static void require(boolean value,String message){if(!value)throw new IllegalStateException("Bounded adhesion check failed: "+message);}
     private BoundedAdhesionClientChecks(){}
 }

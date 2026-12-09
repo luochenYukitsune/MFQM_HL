@@ -23,6 +23,40 @@ def gradle_command(root, *gradle_args, windows=None):
     return ["sh", str(root / "gradlew"), *gradle_args]
 
 
+def _is_jdk17(home: Path) -> bool:
+    java_name = "java.exe" if os.name == "nt" else "java"
+    if not (home / "bin" / java_name).is_file():
+        return False
+    release = home / "release"
+    if not release.is_file():
+        return True
+    return 'JAVA_VERSION="17.' in release.read_text(encoding="utf-8", errors="replace")
+
+
+def gradle_env(root: Path, base_env=None):
+    """Build a process environment using JAVA_HOME (or workspace JDK 17) and isolated Gradle cache."""
+    env = dict(os.environ if base_env is None else base_env)
+    current = env.get("JAVA_HOME", "").strip()
+    if not current or not _is_jdk17(Path(current)):
+        candidates = []
+        for tools_dir in (root / ".tools" / "jdk17", root.parent / ".tools" / "jdk17"):
+            if tools_dir.is_dir():
+                candidates.append(tools_dir)
+                candidates.extend(sorted(p for p in tools_dir.iterdir() if p.is_dir()))
+        for candidate in candidates:
+            if _is_jdk17(candidate):
+                env["JAVA_HOME"] = str(candidate)
+                bin_dir = str(candidate / "bin")
+                env["PATH"] = bin_dir + os.pathsep + env["PATH"] if env.get("PATH") else bin_dir
+                break
+    forge_cache = root.parent / ".dev-cache" / "forge-1.20.1" / "gradle"
+    default_cache = root.parent / ".dev-cache" / "gradle"
+    cur_gradle = env.get("GRADLE_USER_HOME", "").strip()
+    if forge_cache.is_dir() and (not cur_gradle or Path(cur_gradle).resolve() == default_cache.resolve()):
+        env["GRADLE_USER_HOME"] = str(forge_cache)
+    return env
+
+
 def check_server_properties(text):
     """Accept canonical generated properties only, without escaped keys or continuations."""
     settings = {}
@@ -40,19 +74,19 @@ def check_server_properties(text):
 
 def write_fixture(fixture):
     fixture.mkdir(parents=True)
-    (fixture / "pack.mcmeta").write_text(json.dumps({"pack": {"description": "MFQM isolated compatibility validation", "min_format": [94, 1], "max_format": [94, 1]}}), encoding="utf-8")
+    (fixture / "pack.mcmeta").write_text(json.dumps({"pack": {"description": "MFQM isolated compatibility validation", "pack_format": 15}}), encoding="utf-8")
     mappings = {"bop/hive": "bee_nest", "bop/empty_honeycomb": "honeycomb", "bop/filled_honeycomb": "honey_bottle",
                 "bop/mud": "clay", "bop/mud_ball": "clay_ball", "aoa/face_mask": "leather_helmet",
                 "aoa/doomstone": "obsidian", "aoa/toxic_lump": "slime_ball", "ic2/fertilizer": "bone_meal"}
     for tag, item in mappings.items():
-        out = fixture / ("data/mfqm/tags/item/compat/" + tag + ".json")
+        out = fixture / ("data/mfqm/tags/items/compat/" + tag + ".json")
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(json.dumps({"replace": True, "values": ["minecraft:" + item]}), encoding="utf-8")
 
 
 def run(args, root=ROOT):
     natural_glue = getattr(args, "natural_glue", False)
-    folder = root / "run/1.21.11/server"
+    folder = root / "run/1.20.1/server"
     config_path = folder / "smoke-world/serverconfig/mfqm-server.toml"
     fixture_parent = folder / "smoke-world/datapacks"
     saved_config = None
@@ -91,10 +125,10 @@ def run(args, root=ROOT):
             log_name += "-persistence-" + args.persistence_phase
         if natural_glue:
             log_name += "-natural-glue"
-        logfile = root / ("run/1.21.11/validation/" + log_name + ".log")
+        logfile = root / ("run/1.20.1/validation/" + log_name + ".log")
         logfile.parent.mkdir(parents=True, exist_ok=True)
-        environment = os.environ.copy()
-        command = gradle_command(root, "runServer", "-PmfqmPortChecks", "--console=plain", "--max-workers=2")
+        environment = gradle_env(root)
+        command = gradle_command(root, "runServer", "-PmfqmPortChecks", "--no-daemon", "--console=plain", "--max-workers=2")
         if args.persistence_phase:
             command.append("-PmfqmPersistencePhase=" + args.persistence_phase)
         if natural_glue:

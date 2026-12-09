@@ -32,7 +32,7 @@ class ReleasePlan:
     is_prerelease: bool
     release_title: str
     minecraft_version: str
-    neo_version: str
+    forge_version: str
 
     def as_dict(self) -> dict[str, str]:
         return {
@@ -45,7 +45,7 @@ class ReleasePlan:
             "is_prerelease": "true" if self.is_prerelease else "false",
             "release_title": self.release_title,
             "minecraft_version": self.minecraft_version,
-            "neo_version": self.neo_version,
+            "forge_version": self.forge_version,
         }
 
 
@@ -174,8 +174,8 @@ def resolve_release_plan(
     props_path = repo_root / "gradle.properties"
     props = read_gradle_properties(props_path)
     mod_version = props.get("mod_version", "")
-    mc_version = props.get("minecraft_version", "1.21.11")
-    neo_version = props.get("neo_version", "21.11.45")
+    mc_version = props.get("minecraft_version", "1.20.1")
+    forge_version = props.get("forge_version") or props.get("neo_version") or "1.20.1-47.4.28"
 
     gradle_core = parse_semver_core(mod_version)
     if gradle_core is None:
@@ -246,7 +246,7 @@ def resolve_release_plan(
         is_prerelease=is_prerelease,
         release_title=release_title,
         minecraft_version=mc_version,
-        neo_version=neo_version,
+        forge_version=forge_version,
     )
 
 
@@ -325,10 +325,11 @@ def generate_release_notes(
         groups[classify_commit(clean_subject)].append((sha, clean_subject))
 
     kind_text = "Pre-release（预发布版）" if plan.is_prerelease else "正式版"
+    loader_ver = plan.forge_version.removeprefix(f"{plan.minecraft_version}-")
     sections = [
         f"# {plan.release_title}",
         "",
-        f"面向 **Minecraft {plan.minecraft_version} / NeoForge {plan.neo_version} / Java 21**，发布类型为 **{kind_text}**。",
+        f"面向 **Minecraft {plan.minecraft_version} / Forge {loader_ver} / Java 17**，发布类型为 **{kind_text}**。",
     ]
     if extra:
         sections.extend(["", "## 更新亮点", "", extra])
@@ -360,7 +361,7 @@ def generate_release_notes(
     else:
         sections.extend(["", "- 本次发布基于当前主线代码构建并通过全量离线校验。"])
 
-    jar_name = f"MFQM-neoforge-{plan.minecraft_version}-{plan.full_version}.jar"
+    jar_name = f"MFQM-forge-{plan.minecraft_version}-{plan.full_version}.jar"
     sections.extend(
         [
             "",

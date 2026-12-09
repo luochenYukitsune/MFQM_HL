@@ -6,7 +6,7 @@ import com.mfqm.morefunquicksandmod.gameplay.QuicksandPhysics;
 import com.mfqm.morefunquicksandmod.registry.ModBlocks;
 import com.mfqm.morefunquicksandmod.registry.ModFluids;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.player.ClientInput;
+import net.minecraft.client.player.Input;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.EquipmentSlot;
@@ -14,12 +14,11 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.material.Fluids;
-import net.minecraft.world.phys.Vec2;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.api.distmarker.Dist;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.fml.common.EventBusSubscriber;
-import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -29,7 +28,7 @@ import java.util.Set;
 import java.util.function.Consumer;
 
 /** Opt-in, screenshot-free measurements from a LocalPlayer loaded from mods/*.jar. */
-@EventBusSubscriber(modid=MFQM.MOD_ID,value=Dist.CLIENT)
+@Mod.EventBusSubscriber(modid=MFQM.MOD_ID,value=Dist.CLIENT)
 public final class ViscosityClientChecks {
     private record Case(String medium,String geometry,GameType mode,boolean flying) {
         String key(){return mode.getName()+"/"+(flying?"flying/":"ground/")+geometry+"/"+medium;}
@@ -55,7 +54,7 @@ public final class ViscosityClientChecks {
     private static int index,phase,ticks,contactTicks,maxObservedSampleAge;
     private static volatile boolean serverReady;
     private static volatile Observation observation;
-    private static ClientInput previousInput;
+    private static Input previousInput;
     private static Vec3 clientStart,serverStart;
     private static double maxPredictionError,maxClientY;
 
@@ -89,13 +88,13 @@ public final class ViscosityClientChecks {
         prepareDryReset(game);
     }
 
-    @SubscribeEvent public static void serverFlight(net.neoforged.neoforge.event.tick.EntityTickEvent.Pre event) {
-        if(movementWindow && event.getEntity() instanceof ServerPlayer player && player.getUUID().equals(playerId)
-                && player.getAbilities().flying!=expectedFlight)serverFlightViolation=true;
+    @SubscribeEvent public static void serverFlight(TickEvent.PlayerTickEvent event) {
+        if(event.phase==TickEvent.Phase.START && movementWindow && event.player instanceof ServerPlayer player
+                && player.getUUID().equals(playerId) && player.getAbilities().flying!=expectedFlight)serverFlightViolation=true;
     }
 
-    @SubscribeEvent public static void tick(ClientTickEvent.Post event) {
-        if(!running)return;
+    @SubscribeEvent public static void tick(TickEvent.ClientTickEvent event) {
+        if(event.phase!=TickEvent.Phase.END || !running)return;
         Minecraft game=Minecraft.getInstance();
         if(game.player==null || game.level==null)return;
         try {
@@ -132,7 +131,7 @@ public final class ViscosityClientChecks {
                         require(contact!=null && contact.material().id.equals(test.medium()),"actual fixture medium "+test.key());
                         if(physics)require(observation.medium().equals(test.medium()),"active starting medium "+test.key()+" got="+observation.medium());
                         else require(observation.medium().isEmpty() && observation.connections()==0,"immune creative ground state remains clear "+test.key());
-                        if(physics)require(Math.abs(game.player.getFieldOfViewModifier(false,1)-1)<.00001,
+                        if(physics)require(Math.abs(game.player.getFieldOfViewModifier()-1)<.00001,
                                 "stationary adhesive FOV matches ordinary unsprinted walking: "+test.key());
                     }
                     contactTicks=0;maxPredictionError=0;maxObservedSampleAge=0;maxClientY=game.player.getY();game.player.input=forwardInput(CASES.get(index).jumping());
@@ -185,11 +184,11 @@ public final class ViscosityClientChecks {
     private static void prepareDryReset(Minecraft game) {
         phase=0;ticks=0;serverReady=false;observation=null;game.player.input=idleInput();
         execute(game,player->{
-            var level=player.level();var dry=new BlockPos(77,253,-4);level.getChunk(dry);
+            var level=player.serverLevel();var dry=new BlockPos(77,253,-4);level.getChunk(dry);
             level.setBlock(dry.below(),Blocks.SMOOTH_STONE.defaultBlockState(),3);
             for(int up=0;up<4;up++)level.setBlock(dry.above(up),Blocks.AIR.defaultBlockState(),3);
             player.setGameMode(GameType.SURVIVAL);player.getAbilities().flying=false;player.onUpdateAbilities();
-            player.teleportTo(level,77.5,253,-3.5,Set.of(),0,0,false);player.setDeltaMovement(Vec3.ZERO);
+            player.teleportTo(level,77.5,253,-3.5,Set.of(),0,0);player.setDeltaMovement(Vec3.ZERO);
             player.setHealth(player.getMaxHealth());player.getFoodData().setFoodLevel(20);
             for(var slot:EquipmentSlot.values())player.setItemSlot(slot,ItemStack.EMPTY);
             player.removeAllEffects();serverReady=true;
@@ -198,7 +197,7 @@ public final class ViscosityClientChecks {
 
     private static void buildCase(Minecraft game,Case test) {
         execute(game,player->{
-            var level=player.level();level.setDayTime(6000);level.setWeatherParameters(6000,0,false,false);
+            var level=player.serverLevel();level.setDayTime(6000);level.setWeatherParameters(6000,0,false,false);
             int floor=test.deep()?250:252;
             for(int x=79;x<=92;x++)for(int z=-1;z<=75;z++) {
                 var at=new BlockPos(x,floor,z);level.getChunk(at);
@@ -221,7 +220,7 @@ public final class ViscosityClientChecks {
             double startX=test.thin()?(test.medium().equals("water")?86.5:83.5):85.5;
             double startY=floor+1.04;
             player.setGameMode(test.mode());player.getAbilities().flying=test.flying();player.onUpdateAbilities();
-            player.teleportTo(level,startX,startY,4.5,Set.of(),0,0,false);player.setDeltaMovement(Vec3.ZERO);
+            player.teleportTo(level,startX,startY,4.5,Set.of(),0,0);player.setDeltaMovement(Vec3.ZERO);
             player.setHealth(player.getMaxHealth());player.getFoodData().setFoodLevel(20);serverReady=true;
         });
     }
@@ -266,8 +265,8 @@ public final class ViscosityClientChecks {
         }
         return failures;
     }
-    private static ClientInput idleInput(){return new ClientInput(){@Override public void tick(){keyPresses=new net.minecraft.world.entity.player.Input(false,false,false,false,false,false,false);moveVector=Vec2.ZERO;}};}
-    private static ClientInput forwardInput(boolean jump){return new ClientInput(){@Override public void tick(){keyPresses=new net.minecraft.world.entity.player.Input(true,false,false,false,jump,false,false);moveVector=new Vec2(0,1);}};}
+    private static Input idleInput(){return new Input(){@Override public void tick(boolean slow,float multiplier){}};}
+    private static Input forwardInput(boolean jump){return new Input(){@Override public void tick(boolean slow,float multiplier){up=true;forwardImpulse=1;jumping=jump;}};}
     private static void probe(Minecraft game) {
         if(probing)return;probing=true;
         execute(game,player->{try{var state=QuicksandPhysics.state(player);observation=new Observation(player.position(),state.material,state.depth,

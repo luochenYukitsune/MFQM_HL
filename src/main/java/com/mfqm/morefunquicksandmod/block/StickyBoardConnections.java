@@ -9,14 +9,14 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.chunk.LevelChunk;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.fml.common.EventBusSubscriber;
-import net.neoforged.neoforge.event.level.ChunkEvent;
-import net.neoforged.neoforge.event.server.ServerStoppedEvent;
-import net.neoforged.neoforge.event.tick.ServerTickEvent;
+import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.event.level.ChunkEvent;
+import net.minecraftforge.event.server.ServerStoppedEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
 
 /** Upgrade old saved boards after FULL; never request chunks from the load callback. */
-@EventBusSubscriber(modid=MFQM.MOD_ID)
+@Mod.EventBusSubscriber(modid=MFQM.MOD_ID)
 public final class StickyBoardConnections {
     private record Pending(ResourceKey<Level> dimension,ChunkPos pos){}
     private static final ConcurrentLinkedQueue<Pending> PENDING=new ConcurrentLinkedQueue<>();
@@ -27,7 +27,8 @@ public final class StickyBoardConnections {
                 PENDING.add(new Pending(level.dimension(),event.getChunk().getPos()));return;
             }
     }
-    @SubscribeEvent public static void tick(ServerTickEvent.Post event) {
+    @SubscribeEvent public static void tick(TickEvent.ServerTickEvent event) {
+        if(event.phase!=TickEvent.Phase.END)return;
         for(int i=0;i<4;i++) {
             var next=PENDING.poll();if(next==null)return;
             var level=event.getServer().getLevel(next.dimension());if(level==null)continue;
@@ -42,7 +43,7 @@ public final class StickyBoardConnections {
             var section=sections[i];if(!section.maybeHas(state->state.getBlock() instanceof StickyBoardBlock))continue;
             for(int x=0;x<16;x++)for(int y=0;y<16;y++)for(int z=0;z<16;z++) {
                 if(!(section.getBlockState(x,y,z).getBlock() instanceof StickyBoardBlock board))continue;
-                pos.set(chunk.getPos().getMinBlockX()+x,chunk.getMinY()+i*16+y,chunk.getPos().getMinBlockZ()+z);
+                pos.set(chunk.getPos().getMinBlockX()+x,chunk.getMinBuildHeight()+i*16+y,chunk.getPos().getMinBlockZ()+z);
                 board.refreshConnections(level,pos);
                 // Repair the already-loaded side of a chunk boundary as well.
                 for(var direction:Direction.Plane.HORIZONTAL) {

@@ -1,0 +1,27 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "result": {
+    "item": "mfqm:slimy_tall_leather_boots",
+    "count": 1
+  },
+  "pattern": [
+    "sss",
+    "sis",
+    "sss"
+  ],
+  "key": {
+    "i": {
+      "item": "mfqm:tall_leather_boots"
+    },
+    "s": {
+      "item": "minecraft:slime_ball"
+    }
+  },
+  "forge:conditions": [
+    {
+      "type": "mfqm:item_enabled",
+      "item": "slimy_tall_leather_boots"
+    }
+  ]
+}

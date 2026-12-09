@@ -1,5 +1,6 @@
 package com.mfqm.morefunquicksandmod.client;
 
+import com.mfqm.morefunquicksandmod.CompatMath;
 import com.mfqm.morefunquicksandmod.ModConfig;
 import com.mfqm.morefunquicksandmod.client.CoatingVoxels.Vec;
 import com.mfqm.morefunquicksandmod.gameplay.AdhesionController;
@@ -13,12 +14,12 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.rendertype.RenderTypes;
+import net.minecraft.client.renderer.RenderType;
 import net.minecraft.core.BlockPos;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
+import net.minecraftforge.client.event.RenderLevelStageEvent;
 
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
@@ -51,7 +52,7 @@ final class FootprintStrandRenderer {
             this.leftFoot = leftFoot;
             this.material = material;
             this.rgb = rgb & 0xffffff;
-            this.strength = Math.clamp(strength, 0.0, 1.0);
+            this.strength = CompatMath.clamp(strength, 0.0, 1.0);
             this.seed = seed;
         }
     }
@@ -67,7 +68,7 @@ final class FootprintStrandRenderer {
         if (level == null || player == null || !FootprintStrandStyle.supportsMaterial(material)) return;
         if (!ModConfig.CLIENT.stickyFootprints.get() || !ModConfig.CLIENT.adhesiveTethers.get()) return;
         if (material.equals("tar") && !ModConfig.CLIENT.tarTreadsEffect.get()) return;
-        double strength = Math.clamp(soleResidueTicks / (double) ResidualDragRules.MAX_SOLE_RESIDUE_TICKS, 0.0, 1.0);
+        double strength = CompatMath.clamp(soleResidueTicks / (double) ResidualDragRules.MAX_SOLE_RESIDUE_TICKS, 0.0, 1.0);
         if (strength <= 0.0) return;
 
         int existingForPlayer = 0;
@@ -120,19 +121,20 @@ final class FootprintStrandRenderer {
         }
     }
 
-    static void render(RenderLevelStageEvent.AfterEntities event) {
+    static void render(RenderLevelStageEvent event) {
+        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_ENTITIES) return;
         if (ANCHORS.isEmpty() || ShaderCompatibility.shadowPass()) return;
         if (!ModConfig.CLIENT.stickyFootprints.get() || !ModConfig.CLIENT.adhesiveTethers.get()) return;
         Minecraft game = Minecraft.getInstance();
         ClientLevel level = game.level;
         if (level == null) return;
 
-        float partialTick = game.getDeltaTracker().getGameTimeDeltaPartialTick(false);
-        Vec3 camPos = event.getLevelRenderState().cameraRenderState.pos;
+        float partialTick = event.getPartialTick();
+        Vec3 camPos = event.getCamera().getPosition();
         if (camPos == null) return;
         PoseStack pose = event.getPoseStack();
         MultiBufferSource.BufferSource bufferSource = game.renderBuffers().bufferSource();
-        var renderType = RenderTypes.entityTranslucent(TranslucentGeometry.TEXTURE);
+        var renderType = RenderType.entityTranslucent(TranslucentGeometry.TEXTURE);
         VertexConsumer vertices = bufferSource.getBuffer(renderType);
 
         PoseStack.Pose matrix = pose.last();
@@ -145,7 +147,7 @@ final class FootprintStrandRenderer {
             if (anchor.material.equals("tar") && !ModConfig.CLIENT.tarTreadsEffect.get()) continue;
 
             double recoil = anchor.breaking
-                    ? Math.clamp((anchor.breakAge + partialTick) / FootprintStrandStyle.BREAK_TICKS, 0.0, 1.0)
+                    ? CompatMath.clamp((anchor.breakAge + partialTick) / FootprintStrandStyle.BREAK_TICKS, 0.0, 1.0)
                     : 0.0;
             double remaining = anchor.breaking ? WetAdhesiveStyle.contraction(recoil) : 1.0;
             if (remaining <= 0.01) continue;

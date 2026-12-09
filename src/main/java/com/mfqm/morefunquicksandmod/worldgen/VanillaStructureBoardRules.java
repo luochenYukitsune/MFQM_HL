@@ -20,10 +20,10 @@ public final class VanillaStructureBoardRules {
     public static final int HAZARD_RADIUS_SQR = HAZARD_RADIUS * HAZARD_RADIUS;
 
     public enum StructureKind {
-        JUNGLE_TEMPLE(0x4A554E474C45544DL, 1, 3, 100, 9),
-        DESERT_PYRAMID(0x4445534552545059L, 1, 3, 100, 16),
-        STRONGHOLD(0x5354524F4E47484CL, 1, 2, 100, 16),
-        MINESHAFT(0x4D494E4553484146L, 1, 1, 25, 16),
+        JUNGLE_TEMPLE(0x4A554E474C45544DL, 2, 4, 100, 9),
+        DESERT_PYRAMID(0x4445534552545059L, 2, 4, 100, 9),
+        STRONGHOLD(0x5354524F4E47484CL, 4, 8, 100, 16),
+        MINESHAFT(0x4D494E4553484146L, 1, 2, 35, 16),
         DUNGEON(0x44554E47454F4E53L, 1, 1, 35, 9);
 
         final long salt;
@@ -205,6 +205,20 @@ public final class VanillaStructureBoardRules {
         return Math.abs(candidate.x() - centerX) > 1 || Math.abs(candidate.z() - centerZ) > 1;
     }
 
+    public static boolean isDesertPyramidPrimaryHall(Pos candidate, Box pyramidBox) {
+        if (!isDesertPyramidSafe(candidate, pyramidBox)) return false;
+        if (candidate.y() != pyramidBox.minY() + 1) return false;
+        return candidate.x() >= pyramidBox.minX() + 3 && candidate.x() <= pyramidBox.maxX() - 3
+                && candidate.z() >= pyramidBox.minZ() + 3 && candidate.z() <= pyramidBox.maxZ() - 3;
+    }
+
+    public static boolean isJungleTemplePrimaryFloor(Pos candidate, Box templeBox) {
+        if (candidate == null || templeBox == null) return false;
+        if (candidate.y() != templeBox.minY() + 1) return false;
+        return candidate.x() >= templeBox.minX() + 2 && candidate.x() <= templeBox.maxX() - 2
+                && candidate.z() >= templeBox.minZ() + 2 && candidate.z() <= templeBox.maxZ() - 2;
+    }
+
     public static boolean isEligibleStrongholdRole(StrongholdPieceRole role) {
         return role == StrongholdPieceRole.ROOM_OR_CORRIDOR;
     }
@@ -285,6 +299,48 @@ public final class VanillaStructureBoardRules {
         return List.copyOf(selected);
     }
 
+    /**
+     * Distributes totalQuota across distinct pieces (1 or 2 boards per selected piece), targeting up to maxPairs doubles.
+     */
+    public static Map<Integer, Integer> allocatePieceQuotas(
+            List<PieceSlice> eligible, int totalQuota, int minDistSqr, int maxPairs, long seed) {
+        if (eligible == null || eligible.isEmpty() || totalQuota <= 0) return Map.of();
+        int pairLimit = Math.max(0, Math.min(maxPairs, totalQuota / 2));
+        int targetPairs = pairLimit == 0 ? 0 : Math.floorMod(mixSeed(seed, 0x50414952434F554EL), pairLimit + 1);
+        int targetPieces = Math.max(1, totalQuota - targetPairs);
+        List<PieceSlice> chosen = selectPieces(eligible, Math.min(targetPieces, eligible.size()), minDistSqr, seed);
+        if (chosen.isEmpty()) return Map.of();
+
+        Map<Integer, Integer> quotas = new LinkedHashMap<>();
+        int assigned = 0;
+        for (PieceSlice slice : chosen) {
+            if (assigned >= totalQuota) break;
+            quotas.put(slice.index(), 1);
+            assigned++;
+        }
+        int remaining = totalQuota - assigned;
+        while (remaining > 0) {
+            boolean progressed = false;
+            for (PieceSlice slice : chosen) {
+                if (remaining <= 0) break;
+                int current = quotas.getOrDefault(slice.index(), 0);
+                if (current < 2) {
+                    quotas.put(slice.index(), current + 1);
+                    remaining--;
+                    progressed = true;
+                }
+            }
+            if (!progressed) {
+                for (PieceSlice slice : chosen) {
+                    if (remaining <= 0) break;
+                    quotas.merge(slice.index(), 1, Integer::sum);
+                    remaining--;
+                }
+            }
+        }
+        return Map.copyOf(quotas);
+    }
+
     public static List<Pos> selectBoards(List<Pos> candidates, int quota, int minDistSqr, long seed) {
         return selectBoards(candidates, List.of(), quota, minDistSqr, seed);
     }
@@ -306,6 +362,113 @@ public final class VanillaStructureBoardRules {
             }
         }
         return List.copyOf(selected);
+    }
+
+    /**
+     * Selects up to totalQuota boards prioritizing primaryCandidates before fallbackCandidates,
+     * mixing single boards with occasional cardinal-adjacent 2-board pairs up to maxPairs.
+     */
+    public static List<Pos> selectBoardsWithClusters(
+            List<Pos> primaryCandidates,
+            List<Pos> fallbackCandidates,
+            List<Pos> existingBoards,
+            int totalQuota,
+            int minClusterDistSqr,
+            int maxPairs,
+            long seed) {
+        if (totalQuota <= 0) return List.of();
+        List<Pos> primary = shuffleDistinct(primaryCandidates, mixSeed(seed, 0x5052494D4152594CL));
+        List<Pos> fallback = shuffleDistinct(fallbackCandidates, mixSeed(seed, 0x46414C4C4241434BL));
+        if (primary.isEmpty() && fallback.isEmpty()) return List.of();
+
+        LinkedHashSet<Pos> primarySet = new LinkedHashSet<>(primary);
+        LinkedHashSet<Pos> allValid = new LinkedHashSet<>(primarySet);
+        allValid.addAll(fallback);
+
+        List<Pos> ordered = new ArrayList<>(allValid.size());
+        ordered.addAll(primary);
+        for (Pos pos : fallback) {
+            if (!primarySet.contains(pos)) ordered.add(pos);
+        }
+
+        List<Pos> selected = new ArrayList<>();
+        LinkedHashSet<Pos> selectedSet = new LinkedHashSet<>();
+        int pairsPlaced = 0;
+
+        for (Pos candidate : ordered) {
+            if (selected.size() >= totalQuota) break;
+            if (selectedSet.contains(candidate)) continue;
+            if (!isSpacedFromAll(candidate, existingBoards, minClusterDistSqr)
+                    || !isSpacedFromAll(candidate, selected, minClusterDistSqr)) {
+                continue;
+            }
+            selected.add(candidate);
+            selectedSet.add(candidate);
+
+            if (selected.size() < totalQuota && pairsPlaced < maxPairs) {
+                long pairHash = mixSeed(seed, (((long) candidate.x()) * 341873128712L)
+                        ^ (((long) candidate.y()) * 132897987541L)
+                        ^ ((long) candidate.z()));
+                if (Math.floorMod(pairHash, 100) < 45) {
+                    Pos partner = pickPartner(candidate, primarySet, allValid, existingBoards, selected, selectedSet, minClusterDistSqr, pairHash);
+                    if (partner != null) {
+                        selected.add(partner);
+                        selectedSet.add(partner);
+                        pairsPlaced++;
+                    }
+                }
+            }
+        }
+        return List.copyOf(selected);
+    }
+
+    private static List<Pos> shuffleDistinct(List<Pos> input, long seed) {
+        if (input == null || input.isEmpty()) return List.of();
+        List<Pos> ordered = new ArrayList<>();
+        for (Pos pos : new LinkedHashSet<>(input)) {
+            if (pos != null) ordered.add(pos);
+        }
+        ordered.sort(Comparator.comparingInt(Pos::x).thenComparingInt(Pos::y).thenComparingInt(Pos::z));
+        Collections.shuffle(ordered, new Random(seed));
+        return ordered;
+    }
+
+    private static Pos pickPartner(
+            Pos anchor,
+            LinkedHashSet<Pos> primarySet,
+            LinkedHashSet<Pos> allValid,
+            List<Pos> existingBoards,
+            List<Pos> selected,
+            LinkedHashSet<Pos> selectedSet,
+            int minClusterDistSqr,
+            long seed) {
+        List<Pos> neighbors = new ArrayList<>(4);
+        neighbors.add(new Pos(anchor.x() + 1, anchor.y(), anchor.z()));
+        neighbors.add(new Pos(anchor.x() - 1, anchor.y(), anchor.z()));
+        neighbors.add(new Pos(anchor.x(), anchor.y(), anchor.z() + 1));
+        neighbors.add(new Pos(anchor.x(), anchor.y(), anchor.z() - 1));
+        Collections.shuffle(neighbors, new Random(seed));
+
+        for (int pass = 0; pass < 2; pass++) {
+            boolean requirePrimary = pass == 0;
+            for (Pos neighbor : neighbors) {
+                if (!allValid.contains(neighbor) || selectedSet.contains(neighbor)) continue;
+                if (requirePrimary && !primarySet.contains(neighbor)) continue;
+                if (!isSpacedFromAll(neighbor, existingBoards, minClusterDistSqr)) continue;
+                if (isSpacedExcluding(neighbor, selected, anchor, minClusterDistSqr)) {
+                    return neighbor;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static boolean isSpacedExcluding(Pos candidate, List<Pos> others, Pos excluded, int minDistSqr) {
+        for (Pos other : others) {
+            if (other == null || other.equals(excluded)) continue;
+            if (candidate.distSqr(other) < minDistSqr) return false;
+        }
+        return true;
     }
 
     private static boolean isSpacedFromAll(Pos candidate, List<Pos> others, int minDistSqr) {

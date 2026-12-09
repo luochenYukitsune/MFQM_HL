@@ -33,7 +33,7 @@ class InstalledRuntimeTest(unittest.TestCase):
         vm = base / "vm.txt"
         vm.write_text("-Dmfqm.clientChecks=true\n", encoding="utf-8")
         program = base / "program.txt"
-        program.write_text("net.neoforged.fml.startup.Client\n", encoding="utf-8")
+        program.write_text("cpw.mods.bootstraplauncher.BootstrapLauncher\n", encoding="utf-8")
         return dict(classpath=[str(dependency)], vmArgsFile=str(vm), programArgsFile=str(program))
 
     def test_rejects_output_folder_on_classpath(self):
@@ -59,7 +59,7 @@ class InstalledRuntimeTest(unittest.TestCase):
             base = Path(temporary)
             runtime = self.runtime(base)
             Path(runtime["programArgsFile"]).write_text("net.neoforged.devlaunch.Main\n", encoding="utf-8")
-            with self.assertRaisesRegex(ValueError, "NeoForge Client"):
+            with self.assertRaisesRegex(ValueError, "Forge BootstrapLauncher"):
                 validate_runtime(runtime, base)
 
     def test_quotes_windows_paths_without_escape_sequences(self):

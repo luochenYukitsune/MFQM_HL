@@ -50,7 +50,7 @@ def viscosity_vm(vm, creative_ground_traps, fail_fast=True, flight_controls=Fals
 
 
 def run(timeout, creative_ground_traps, fail_fast, flight_controls=False, bounded_only=False, board_visual=False, actions_only=False, coating_only=False, skin_layers=False, coating_visual=False, first_person=False, dynamic_only=False, dynamic_visual=False, animations=False, visual_only=False):
-    game = workspace_path(ROOT / ("run/1.21.11/coating-client" if coating_only else "run/1.21.11/viscosity-client"))
+    game = workspace_path(ROOT / ("run/1.20.1/coating-client" if coating_only else "run/1.20.1/viscosity-client"))
     with instance_lock(game):
         return run_locked(game, timeout, creative_ground_traps, fail_fast, flight_controls, bounded_only, board_visual, actions_only, coating_only, skin_layers, coating_visual, first_person, dynamic_only, dynamic_visual, animations, visual_only)
 
@@ -61,7 +61,7 @@ def run_locked(game, timeout, creative_ground_traps, fail_fast, flight_controls,
     jar = workspace_path(Path(runtime["jar"]))
     if not jar.is_file():
         raise ValueError("Build the installed JAR first")
-    source = ROOT / "run/1.21.11/server/smoke-world"
+    source = ROOT / "run/1.20.1/server/smoke-world"
     if not (source / "level.dat").is_file():
         raise ValueError("Run smoke_port.py first")
     prepare_fml_config(game / "config/fml.toml")
@@ -71,10 +71,10 @@ def run_locked(game, timeout, creative_ground_traps, fail_fast, flight_controls,
     mods.mkdir(parents=True, exist_ok=True)
     for old in mods.iterdir():
         old = workspace_path(old)
-        known_skin = coating_only and old.name == "skinlayers3d-neoforge-1.11.3-mc1.21.11.jar"
-        known_first = coating_only and old.name == "firstperson-neoforge-2.7.3-mc1.21.11.jar"
-        known_animation=coating_only and old.name=="notenoughanimations-neoforge-1.12.6-mc1.21.11.jar"
-        if not old.is_file() or old.suffix != ".jar" or not (old.name.startswith("MFQM-neoforge-") or known_skin or known_first or known_animation):
+        known_skin = coating_only and old.name == "skinlayers3d-forge-1.11.4-mc1.20.1.jar"
+        known_first = coating_only and old.name == "firstperson-forge-2.7.3-mc1.20.1.jar"
+        known_animation=coating_only and old.name=="notenoughanimations-forge-1.12.8-mc1.20.1.jar"
+        if not old.is_file() or old.suffix != ".jar" or not (old.name.startswith("MFQM-forge-") or known_skin or known_first or known_animation):
             raise ValueError("Unexpected file in isolated mods directory: " + str(old))
         archive = workspace_path(archives / stamp / "mods" / old.name)
         archive.parent.mkdir(parents=True, exist_ok=True)
@@ -85,19 +85,19 @@ def run_locked(game, timeout, creative_ground_traps, fail_fast, flight_controls,
     if sha256(installed) != digest:
         raise ValueError("Installed copy differs from built JAR")
     if skin_layers:
-        optional = workspace_path(ROOT / "run/compat/skinlayers3d-neoforge-1.11.3-mc1.21.11.jar")
-        if sha256(optional) != "222f325cbee333ab7be5a87788462ca71cda09e2c693f1b1c0186c1d44979d20":
-            raise ValueError("Optional skin mod does not match the verified official 1.11.3 artifact")
+        optional = workspace_path(ROOT / "run/compat/skinlayers3d-forge-1.11.4-mc1.20.1.jar")
+        if sha256(optional) != "df839af815c55fff84136136bc02868d93771f4a7fcbbf9a9f9d0e04c0d29904":
+            raise ValueError("Optional skin mod does not match the verified official 1.11.4 artifact")
         shutil.copy2(optional, workspace_path(mods / optional.name))
     if first_person:
-        optional=workspace_path(ROOT / "run/compat/firstperson-neoforge-2.7.3-mc1.21.11.jar")
-        if sha256(optional)!="3e4ee53a6cc14f0f34041360d1d6b6ab9fa6358e9228785afa3a9378b86b5956":
+        optional=workspace_path(ROOT / "run/compat/firstperson-forge-2.7.3-mc1.20.1.jar")
+        if sha256(optional)!="94441e7d294a51dc48754b7cd0f8780df38bb5c326feb46c2b88d2052fde42da":
             raise ValueError("Optional FirstPersonModel JAR differs from official 2.7.3 artifact")
         shutil.copy2(optional,workspace_path(mods / optional.name))
     if animations:
-        optional=workspace_path(ROOT / "run/compat/notenoughanimations-neoforge-1.12.6-mc1.21.11.jar")
-        if sha256(optional)!="3c9baab464687df8e86353b82679d10d05c0d69bfc2bada6e5cc4eab8c46c798":
-            raise ValueError("Animation test JAR differs from the verified user's 1.12.6 artifact")
+        optional=workspace_path(ROOT / "run/compat/notenoughanimations-forge-1.12.8-mc1.20.1.jar")
+        if sha256(optional)!="3e0f1c56608dee1743a6bcf13c4a1f17a86e236d7b125e3e84fd271da4581faf":
+            raise ValueError("Animation test JAR differs from the verified 1.12.8 artifact")
         shutil.copy2(optional,workspace_path(mods / optional.name))
     save = workspace_path(game / "saves/mfqm-port-checks")
     if save.exists():
@@ -119,9 +119,9 @@ def run_locked(game, timeout, creative_ground_traps, fail_fast, flight_controls,
         if key.upper() in ("FML_MOD_CLASSES", "MOD_CLASSES", "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS", "CLASSPATH"):
             del environment[key]
     process = None
-    logfile = ROOT / ("run/1.21.11/validation/coating-client-" + str(skin_layers).lower() + ("-firstperson" if first_person else "") + ("-animations" if animations else "") + ".log" if coating_only else "run/1.21.11/validation/viscosity-client-smoke.log")
-    if visual_only:logfile=ROOT / "run/1.21.11/validation/adhesive-visual-client.log"
-    if dynamic_only:logfile=ROOT / "run/1.21.11/validation/dynamic-client.log"
+    logfile = ROOT / ("run/1.20.1/validation/coating-client-" + str(skin_layers).lower() + ("-firstperson" if first_person else "") + ("-animations" if animations else "") + ".log" if coating_only else "run/1.20.1/validation/viscosity-client-smoke.log")
+    if visual_only:logfile=ROOT / "run/1.20.1/validation/adhesive-visual-client.log"
+    if dynamic_only:logfile=ROOT / "run/1.20.1/validation/dynamic-client.log"
     logfile.parent.mkdir(parents=True, exist_ok=True)
     output = queue.Queue()
     captured = []
@@ -230,12 +230,12 @@ if __name__ == "__main__":
     parser.add_argument("--actions-only", action="store_true", help="Repeat only actual F/rescue/dry/knockback and board cases after a sampling-only fixture fix")
     parser.add_argument("--board-visual", action="store_true", help="Opt in to one necessary empty/coated board model screenshot")
     parser.add_argument("--coating-only", action="store_true", help="Run isolated glue voxel coating, arm, skin compatibility and resource reload checks")
-    parser.add_argument("--skin-layers", action="store_true", help="Install the hash-verified 3D Skin Layers 1.11.3 test JAR in the coating test instance")
+    parser.add_argument("--skin-layers", action="store_true", help="Install the hash-verified 3D Skin Layers 1.11.4 test JAR in the coating test instance")
     parser.add_argument("--coating-visual", action="store_true", help="Save necessary coating comparison screenshots")
     parser.add_argument("--first-person", action="store_true", help="Install official FirstPersonModel 2.7.3 and verify actual first-person body rendering")
     parser.add_argument("--dynamic-only",action="store_true",help="Real non-flying W/S input accumulates 64 synchronized strands and verifies the display budget")
     parser.add_argument("--dynamic-visual",action="store_true",help="Save one necessary dense-strand screenshot; requires dynamic-only")
-    parser.add_argument("--animations",action="store_true",help="Also test the verified user's Not Enough Animations 1.12.6 JAR with FirstPersonModel")
+    parser.add_argument("--animations",action="store_true",help="Also test the verified Not Enough Animations 1.12.8 JAR with FirstPersonModel")
     parser.add_argument("--visual-only",action="store_true",help="Only connected-board and straight-strand fixes, with two necessary screenshots")
     arguments = parser.parse_args()
     if arguments.visual_only and any((arguments.flight_controls,arguments.bounded_only,arguments.board_visual,arguments.actions_only,arguments.coating_only,arguments.dynamic_only,arguments.dynamic_visual,arguments.skin_layers,arguments.coating_visual,arguments.first_person,arguments.animations)):

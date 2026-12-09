@@ -1,0 +1,33 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "result": {
+    "item": "mfqm:gas_mask",
+    "count": 1
+  },
+  "pattern": [
+    "lll",
+    "lgl",
+    "fif"
+  ],
+  "key": {
+    "f": {
+      "item": "mfqm:filter"
+    },
+    "l": {
+      "item": "minecraft:leather"
+    },
+    "g": {
+      "item": "minecraft:glass_pane"
+    },
+    "i": {
+      "item": "minecraft:iron_ingot"
+    }
+  },
+  "forge:conditions": [
+    {
+      "type": "mfqm:item_enabled",
+      "item": "gas_mask"
+    }
+  ]
+}

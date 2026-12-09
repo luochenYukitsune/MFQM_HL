@@ -2,7 +2,7 @@
 
 Prepare with Gradle prepareInstalledClient -PmfqmClientChecks
 -PmfqmTextureChecks after building the JAR and running smoke_port.py.
-This runs NeoForge/Minecraft using cached runtime dependencies, without Gradle
+This runs Forge/Minecraft using cached runtime dependencies, without Gradle
 development mod folders. It never writes to a launcher or a player's own save.
 """
 import argparse
@@ -53,8 +53,8 @@ def validate_runtime(runtime, root):
     if any(value in vm + program for value in forbidden):
         raise ValueError("Installed runtime contains development mod injection")
     tokens = [line.strip() for line in program.splitlines() if line.strip() and not line.lstrip().startswith("#")]
-    if not tokens or tokens[0] != "net.neoforged.fml.startup.Client":
-        raise ValueError("Installed runtime must directly launch NeoForge Client")
+    if not tokens or tokens[0] != "cpw.mods.bootstraplauncher.BootstrapLauncher":
+        raise ValueError("Installed runtime must directly launch Forge BootstrapLauncher")
     return classpath, vm, program
 
 
@@ -114,7 +114,7 @@ def instance_lock(game):
 
 
 def run(timeout):
-    with instance_lock(workspace_path(ROOT / "run/1.21.11/installed-client")):
+    with instance_lock(workspace_path(ROOT / "run/1.20.1/installed-client")):
         return run_locked(timeout)
 
 
@@ -124,9 +124,9 @@ def run_locked(timeout):
     assert "-Dmfqm.clientChecks=true" in vm and "-Dmfqm.textureChecks=true" in vm, "Prepare runtime with both check properties"
     jar = workspace_path(Path(runtime["jar"]))
     assert jar.is_file() and jar.suffix == ".jar", "Build the mod JAR first"
-    source = ROOT / "run/1.21.11/server/smoke-world"
+    source = ROOT / "run/1.20.1/server/smoke-world"
     assert (source / "level.dat").is_file(), "Run tools/smoke_port.py first"
-    game = workspace_path(ROOT / "run/1.21.11/installed-client")
+    game = workspace_path(ROOT / "run/1.20.1/installed-client")
     fml_config=game / "config/fml.toml"
     prepare_fml_config(fml_config)
     mods = workspace_path(game / "mods")
@@ -135,7 +135,7 @@ def run_locked(timeout):
     stamp = time.strftime("%Y%m%d-%H%M%S") + "-" + str(time.time_ns())
     for old in mods.iterdir():
         old = workspace_path(old)
-        if not old.is_file() or not old.name.startswith("MFQM-neoforge-") or old.suffix != ".jar":
+        if not old.is_file() or not old.name.startswith("MFQM-forge-") or old.suffix != ".jar":
             raise ValueError("Unexpected file in isolated mods directory: " + str(old))
         archive = workspace_path(archives / stamp / "mods" / old.name)
         archive.parent.mkdir(parents=True, exist_ok=True)
@@ -170,7 +170,7 @@ def run_locked(timeout):
         if key.upper() in ("FML_MOD_CLASSES", "MOD_CLASSES", "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS", "CLASSPATH"):
             del environment[key]
     process = None
-    logfile = ROOT / "run/1.21.11/validation/installed-client-smoke.log"
+    logfile = ROOT / "run/1.20.1/validation/installed-client-smoke.log"
     logfile.parent.mkdir(parents=True, exist_ok=True)
     output = queue.Queue()
     captured = []
@@ -225,7 +225,7 @@ def run_locked(timeout):
             assert (screenshots / name).is_file() and (screenshots / name).stat().st_size > 1000, "Missing actual screenshot: " + name
             assert screenshot_saved(text, name), "No screenshot completion log: " + name
         assert sha256(installed) == digest, "Installed artifact changed during testing"
-        print("PASS: actual mods JAR, NeoForge client, gameplay assertions, six rendered screenshots; SHA256=" + digest, flush=True)
+        print("PASS: actual mods JAR, Forge client, gameplay assertions, six rendered screenshots; SHA256=" + digest, flush=True)
         return 0
     finally:
         if process is not None and process.poll() is None:

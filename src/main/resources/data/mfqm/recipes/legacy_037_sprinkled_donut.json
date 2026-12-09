@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "result": {
+    "item": "mfqm:sprinkled_donut",
+    "count": 1
+  },
+  "ingredients": [
+    {
+      "item": "mfqm:glazed_donut"
+    },
+    {
+      "item": "minecraft:sugar"
+    },
+    {
+      "item": "minecraft:red_dye"
+    }
+  ]
+}

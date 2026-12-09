@@ -4,7 +4,7 @@ import com.mfqm.morefunquicksandmod.registry.ModItems;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import net.minecraft.core.component.DataComponents;
+import net.minecraft.nbt.Tag;
 import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.ItemStack;
 
@@ -112,16 +112,22 @@ public final class GlueColors {
         return Pure.fluidArgb(color == null ? 0 : color.getId());
     }
 
+    public static final String BUCKET_COLOR_TAG = "GlueColor";
+
+    public static boolean hasBucketColor(ItemStack stack) {
+        return stack != null && !stack.isEmpty() && stack.hasTag()
+                && stack.getTag().contains(BUCKET_COLOR_TAG, Tag.TAG_ANY_NUMERIC);
+    }
+
     public static DyeColor bucketColor(ItemStack stack) {
-        if (stack == null || stack.isEmpty()) return DyeColor.WHITE;
-        DyeColor color = stack.get(DataComponents.BASE_COLOR);
-        return color != null ? color : DyeColor.WHITE;
+        if (!hasBucketColor(stack)) return DyeColor.WHITE;
+        return byId(stack.getTag().getInt(BUCKET_COLOR_TAG));
     }
 
     public static ItemStack coloredBucket(DyeColor color) {
         ItemStack stack = new ItemStack(ModItems.byId("glue_bucket"));
         if (color != null && color != DyeColor.WHITE) {
-            stack.set(DataComponents.BASE_COLOR, color);
+            stack.getOrCreateTag().putInt(BUCKET_COLOR_TAG, color.getId());
         }
         return stack;
     }

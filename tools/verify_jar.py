@@ -1,4 +1,4 @@
-"""Validate the distributable's Minecraft 1.21.11 compatibility and resources.
+"""Validate the distributable's Minecraft 1.20.1 Forge compatibility and resources.
 
 Usage: python tools/verify_jar.py path/to/mod.jar (Python 3.11+).
 """
@@ -25,26 +25,38 @@ def verify(jar_path: Path) -> list[str]:
         entries = set(names)
         require(all(count == 1 for count in Counter(names).values()), "Duplicate JAR entries")
         require(not any(".cache/" in name for name in names), "Datagen cache included in JAR")
-        metadata = tomllib.loads(jar.read("META-INF/neoforge.mods.toml").decode("utf-8"))
-        dependencies = {entry["modId"]: entry for entry in metadata["dependencies"]["mfqm"]}
-        require(dependencies["minecraft"]["versionRange"] == "[1.21.11]", "Minecraft dependency must be [1.21.11]")
-        require(dependencies["neoforge"]["versionRange"] == "[21.11.45,)", "NeoForge dependency must be [21.11.45,)")
-        mod = next(entry for entry in metadata["mods"] if entry["modId"] == "mfqm")
-        require("${" not in str(metadata), "Unexpanded mod metadata")
-        require(mod.get("logoFile") in entries, "Missing logoFile resource")
-        require(mod.get("logoBlur") is False, "Pixel-art logo must use nearest-neighbor scaling")
-        if mod.get("logoFile") in entries:
-            image = jar.read(mod["logoFile"])
-            require(len(image) >= 24 and image[:8] == b'\x89PNG\r\n\x1a\n'
-                    and struct.unpack('>II', image[16:24]) == (256, 256), "Mod icon must be a square 256x256 PNG")
+        require("META-INF/mods.toml" in entries, "Missing META-INF/mods.toml")
+        require("META-INF/neoforge.mods.toml" not in entries, "Unexpected NeoForge metadata: META-INF/neoforge.mods.toml")
+        require("META-INF/LICENSE" in entries, "Missing META-INF/LICENSE")
+        require("META-INF/NOTICE.md" in entries, "Missing META-INF/NOTICE.md")
+        require("mfqm.mixins.json" in entries, "Missing mfqm.mixins.json")
+        require("mfqm.refmap.json" in entries, "Missing mfqm.refmap.json")
+        if "mfqm.refmap.json" in entries:
+            refmap = json.loads(jar.read("mfqm.refmap.json").decode("utf-8"))
+            require(isinstance(refmap, dict) and bool(refmap.get("mappings")), "Empty or invalid mfqm.refmap.json")
+        if "META-INF/mods.toml" in entries:
+            metadata = tomllib.loads(jar.read("META-INF/mods.toml").decode("utf-8"))
+            dependencies = {entry["modId"]: entry for entry in metadata["dependencies"]["mfqm"]}
+            require(dependencies["minecraft"]["versionRange"] == "[1.20.1]", "Minecraft dependency must be [1.20.1]")
+            require(dependencies["forge"]["versionRange"] == "[47.4,)", "Forge dependency must be [47.4,)")
+            mod = next(entry for entry in metadata["mods"] if entry["modId"] == "mfqm")
+            require("${" not in str(metadata), "Unexpanded mod metadata")
+            require(mod.get("logoFile") in entries, "Missing logoFile resource")
+            require(mod.get("logoBlur") is False, "Pixel-art logo must use nearest-neighbor scaling")
+            if mod.get("logoFile") in entries:
+                image = jar.read(mod["logoFile"])
+                require(len(image) >= 24 and image[:8] == b'\x89PNG\r\n\x1a\n'
+                        and struct.unpack('>II', image[16:24]) == (256, 256), "Mod icon must be a square 256x256 PNG")
         require("META-INF/accesstransformer.cfg" in entries, "Missing recipe manager access transformer")
         if "META-INF/accesstransformer.cfg" in entries:
-            require("public net.minecraft.world.item.crafting.RecipeManager recipes" in jar.read("META-INF/accesstransformer.cfg").decode("utf-8"), "Missing acquisition/compatibility recipe access")
+            at_text = jar.read("META-INF/accesstransformer.cfg").decode("utf-8")
+            require("public net.minecraft.world.item.crafting.RecipeManager f_44007_" in at_text,
+                    "Missing acquisition/compatibility recipe access (RecipeManager.f_44007_)")
 
         classes = [name for name in names if name.startswith("com/mfqm/") and name.endswith(".class")]
         require(bool(classes), "No mod classes found")
         majors = {struct.unpack(">H", jar.read(name)[6:8])[0] for name in classes}
-        require(majors == {65}, f"Expected Java 21 bytecode (65), found {sorted(majors)}")
+        require(majors == {61}, f"Expected Java 17 bytecode (61), found {sorted(majors)}")
 
         generated = Path(__file__).resolve().parents[1] / "src/generated/resources"
         for path in generated.rglob("*.json"):
@@ -62,6 +74,17 @@ def verify(jar_path: Path) -> list[str]:
                     image = jar.read(name)
                     require(len(image) >= 24 and image[:8] == b'\x89PNG\r\n\x1a\n' and struct.unpack('>II', image[16:24]) == (128, 64), f"Invalid coating UV dimensions: {name}")
                     require(hashlib.sha256(image).digest() == hashlib.sha256((resources / name).read_bytes()).digest(), f"Coating differs from verified source: {name}")
+
+        require(any(n.startswith("data/mfqm/recipes/") and n.endswith(".json") for n in names), "Missing 1.20.1 recipes directory")
+        require(any(n.startswith("data/mfqm/loot_tables/") and n.endswith(".json") for n in names), "Missing 1.20.1 loot_tables directory")
+        require("data/mfqm/structures/desert_tomb.nbt" in entries, "Missing 1.20.1 structures/desert_tomb.nbt")
+        require(any(n.startswith("data/mfqm/forge/biome_modifier/") and n.endswith(".json") for n in names), "Missing 1.20.1 forge/biome_modifier directory")
+        for tag_dir in ("blocks", "items", "fluids", "entity_types"):
+            require(any(n.startswith(f"data/mfqm/tags/{tag_dir}/") and n.endswith(".json") for n in names), f"Missing 1.20.1 plural tag directory: tags/{tag_dir}/")
+        require(any(n.startswith("assets/mfqm/models/item/") and n.endswith(".json") for n in names), "Missing 1.20.1 assets/mfqm/models/item/ directory")
+        require(any(n.startswith("assets/mfqm/textures/models/armor/") and n.endswith(".png") for n in names), "Missing 1.20.1 assets/mfqm/textures/models/armor/ directory")
+        for legacy_prefix in ("data/mfqm/recipe/", "data/mfqm/loot_table/", "data/mfqm/structure/", "data/mfqm/neoforge/", "assets/mfqm/items/", "assets/mfqm/equipment/", "data/minecraft/tags/damage_types/"):
+            require(not any(n.startswith(legacy_prefix) for n in names), f"Unexpected 1.21+ resource path in 1.20.1 JAR: {legacy_prefix}")
 
         language = json.loads(jar.read("assets/mfqm/lang/en_us.json"))
         for name in names:
@@ -103,4 +126,4 @@ if __name__ == "__main__":
         print("FAIL:", problem)
     if problems:
         raise SystemExit(1)
-    print("PASS: Minecraft 1.21.11, NeoForge 21.11.45+, Java 21 and packaged resources")
+    print("PASS: Minecraft 1.20.1, Forge 47.4+, Java 17 and packaged resources")

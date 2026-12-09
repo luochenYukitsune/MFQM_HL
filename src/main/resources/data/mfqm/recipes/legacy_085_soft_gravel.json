@@ -1,0 +1,24 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "result": {
+    "item": "mfqm:soft_gravel",
+    "count": 4
+  },
+  "pattern": [
+    "wdw",
+    "gwd",
+    "wgw"
+  ],
+  "key": {
+    "d": {
+      "item": "minecraft:sand"
+    },
+    "w": {
+      "item": "minecraft:water_bucket"
+    },
+    "g": {
+      "item": "minecraft:gravel"
+    }
+  }
+}

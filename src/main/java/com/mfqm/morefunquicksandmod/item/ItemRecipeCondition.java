@@ -1,53 +1,99 @@
 package com.mfqm.morefunquicksandmod.item;
 
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import com.mfqm.morefunquicksandmod.MFQM;
 import com.mfqm.morefunquicksandmod.ModConfig;
-import com.mojang.serialization.Codec;
-import com.mojang.serialization.MapCodec;
-import net.neoforged.neoforge.common.ModConfigSpec;
-import net.neoforged.neoforge.common.conditions.ICondition;
-import net.neoforged.neoforge.registries.DeferredRegister;
-import net.neoforged.neoforge.registries.NeoForgeRegistries;
+import java.io.IOException;
+import java.util.ArrayList;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.packs.resources.ResourceManager;
+import net.minecraft.util.GsonHelper;
+import net.minecraft.world.item.crafting.Recipe;
+import net.minecraft.world.item.crafting.RecipeManager;
+import net.minecraftforge.common.ForgeConfigSpec;
+import net.minecraftforge.common.crafting.CraftingHelper;
+import net.minecraftforge.common.crafting.conditions.ICondition;
+import net.minecraftforge.common.crafting.conditions.IConditionSerializer;
+import net.minecraftforge.event.OnDatapackSyncEvent;
+import net.minecraftforge.event.server.ServerAboutToStartEvent;
+import net.minecraftforge.eventbus.api.IEventBus;
 
 /** Legacy Turn* switches govern acquisition recipes, never registry availability. */
 public record ItemRecipeCondition(String item) implements ICondition {
-    public static final MapCodec<ItemRecipeCondition> CODEC = Codec.STRING.fieldOf("item").xmap(ItemRecipeCondition::new, ItemRecipeCondition::item);
-    public static final DeferredRegister<MapCodec<? extends ICondition>> CONDITIONS = DeferredRegister.create(NeoForgeRegistries.CONDITION_SERIALIZERS, MFQM.MOD_ID);
-    static { CONDITIONS.register("item_enabled", () -> CODEC); }
+    public static final ResourceLocation ID = MFQM.id("item_enabled");
 
+    @Override public ResourceLocation getID() { return ID; }
     @Override public boolean test(IContext context) { return enabled(item); }
-    @Override public MapCodec<? extends ICondition> codec() { return CODEC; }
 
-    public static void register(net.neoforged.bus.api.IEventBus bus) { bus.addListener(ItemRecipeCondition::serverConfigLoaded); }
-    private static void serverConfigLoaded(net.neoforged.neoforge.event.server.ServerAboutToStartEvent event) {
-        var server = event.getServer();
-        var manager = server.getRecipeManager();
-        var resources = server.getResourceManager();
-        var retained = new java.util.ArrayList<net.minecraft.world.item.crafting.RecipeHolder<?>>();
-        for (var recipe : manager.getRecipes()) {
+    public enum Serializer implements IConditionSerializer<ItemRecipeCondition> {
+        INSTANCE;
+
+        @Override public void write(JsonObject json, ItemRecipeCondition value) {
+            json.addProperty("item", value.item());
+        }
+        @Override public ItemRecipeCondition read(JsonObject json) {
+            return new ItemRecipeCondition(GsonHelper.getAsString(json, "item"));
+        }
+        @Override public ResourceLocation getID() {
+            return ID;
+        }
+    }
+
+    public static void register(IEventBus modBus, IEventBus forgeBus) {
+        CraftingHelper.register(Serializer.INSTANCE);
+        forgeBus.addListener(ItemRecipeCondition::serverConfigLoaded);
+        forgeBus.addListener(ItemRecipeCondition::datapackSynced);
+    }
+
+    private static void serverConfigLoaded(ServerAboutToStartEvent event) {
+        filterRecipes(event.getServer());
+    }
+
+    private static void datapackSynced(OnDatapackSyncEvent event) {
+        if (event.getPlayer() == null) filterRecipes(event.getPlayerList().getServer());
+    }
+
+    private static void filterRecipes(MinecraftServer server) {
+        RecipeManager manager = server.getRecipeManager();
+        ResourceManager resources = server.getResourceManager();
+        var retained = new ArrayList<Recipe<?>>();
+        for (Recipe<?> recipe : manager.getRecipes()) {
             boolean allowed = true;
-            var id = recipe.id().identifier();
-            var resource = resources.getResource(net.minecraft.resources.Identifier.fromNamespaceAndPath(id.getNamespace(), "recipe/" + id.getPath() + ".json"));
+            ResourceLocation id = recipe.getId();
+            var resource = resources.getResource(new ResourceLocation(id.getNamespace(), "recipes/" + id.getPath() + ".json"));
             if (resource.isPresent()) try (var reader = resource.get().openAsReader()) {
-                var json = com.google.gson.JsonParser.parseReader(reader).getAsJsonObject();
-                if (json.has("neoforge:conditions")) for (var value : json.getAsJsonArray("neoforge:conditions")) {
-                    var condition = value.getAsJsonObject();
-                    if (condition.has("type") && condition.get("type").getAsString().equals("mfqm:item_enabled"))
-                        allowed &= enabled(condition.get("item").getAsString());
-                }
-            } catch (java.io.IOException failure) { throw new IllegalStateException("Cannot apply MFQM acquisition config to " + id, failure); }
+                JsonObject json = JsonParser.parseReader(reader).getAsJsonObject();
+                allowed &= checkConditions(json, "conditions");
+                allowed &= checkConditions(json, "forge:conditions");
+            } catch (IOException failure) {
+                throw new IllegalStateException("Cannot apply MFQM acquisition config to " + id, failure);
+            }
             if (allowed) retained.add(recipe);
         }
         int removed = manager.getRecipes().size() - retained.size();
         if (removed > 0) {
-            manager.recipes = net.minecraft.world.item.crafting.RecipeMap.create(retained);
-            manager.finalizeRecipeLoading(server.getWorldData().enabledFeatures());
+            manager.replaceRecipes(retained);
             MFQM.LOGGER.info("MFQM acquisition config removed {} recipes before server startup", removed);
         }
     }
 
+    private static boolean checkConditions(JsonObject json, String key) {
+        if (!json.has(key)) return true;
+        boolean allowed = true;
+        for (JsonElement value : json.getAsJsonArray(key)) {
+            JsonObject condition = value.getAsJsonObject();
+            if (condition.has("type") && condition.get("type").getAsString().equals("mfqm:item_enabled")) {
+                allowed &= enabled(condition.get("item").getAsString());
+            }
+        }
+        return allowed;
+    }
+
     public static boolean enabled(String item) {
-        ModConfigSpec.BooleanValue value = switch (item) {
+        ForgeConfigSpec.BooleanValue value = switch (item) {
             case "long_stick" -> ModConfig.SERVER.enableLongStick;
             case "rope" -> ModConfig.SERVER.enableRope;
             case "grappling_hook", "hook", "cable", "coil" -> ModConfig.SERVER.enableGrapplingHook;

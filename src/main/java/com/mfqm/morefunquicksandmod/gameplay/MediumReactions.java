@@ -1,5 +1,6 @@
 package com.mfqm.morefunquicksandmod.gameplay;
 
+import com.mfqm.morefunquicksandmod.CompatMath;
 import com.mfqm.morefunquicksandmod.MFQM;
 import com.mfqm.morefunquicksandmod.ModConfig;
 import com.mfqm.morefunquicksandmod.block.LegacyStateBlock;
@@ -8,7 +9,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
-import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.FluidTags;
@@ -31,7 +31,7 @@ import java.util.HashSet;
 public final class MediumReactions {
     private record ConversionTarget(TagKey<Block> tag, BlockState defaultState, String id, int variant) {
         private ConversionTarget(String id, int variant) {
-            this(TagKey.create(Registries.BLOCK, Identifier.fromNamespaceAndPath(MFQM.MOD_ID, "convertible_to_" + id)), null, id, variant);
+            this(TagKey.create(Registries.BLOCK, MFQM.id("convertible_to_" + id)), null, id, variant);
         }
         private BlockState result() { return block(id, variant); }
     }
@@ -64,7 +64,7 @@ public final class MediumReactions {
     public static int variant(BlockState state) { return state.hasProperty(LegacyStateBlock.VARIANT) ? state.getValue(LegacyStateBlock.VARIANT) : 0; }
     public static BlockState block(String id, int variant) {
         var state = ModBlocks.byId(id).defaultBlockState();
-        return state.hasProperty(LegacyStateBlock.VARIANT) ? state.setValue(LegacyStateBlock.VARIANT, Math.clamp(variant, 0, 15)) : state;
+        return state.hasProperty(LegacyStateBlock.VARIANT) ? state.setValue(LegacyStateBlock.VARIANT, CompatMath.clamp(variant, 0, 15)) : state;
     }
     public static boolean nearFluid(ServerLevel level, BlockPos pos, net.minecraft.tags.TagKey<net.minecraft.world.level.material.Fluid> tag) {
         for (var direction : Direction.values()) {
@@ -100,7 +100,7 @@ public final class MediumReactions {
                 int target = variant;
                 if (hot || (level.getMaxLocalRawBrightness(pos.above()) > 12 && random.nextInt(3) == 0)) target++;
                 if (wet || level.getBlockState(pos.above()).is(Blocks.ICE) || level.getBlockState(pos.above()).is(Blocks.SNOW)) target--;
-                target = Math.clamp(target, 0, 15);
+                target = CompatMath.clamp(target, 0, 15);
                 if (target != variant) level.setBlock(pos, block(id, target), 3);
             }
             case "sinking_clay" -> {
@@ -141,7 +141,7 @@ public final class MediumReactions {
             }
             case "chocolate" -> { if (hot(level, pos)) level.setBlock(pos, block("liquid_chocolate", 0), 3); }
             case "liquid_chocolate" -> {
-                if (nearFluid(level, pos, FluidTags.WATER) || (!hot(level, pos) && level.getBiome(pos).value().coldEnoughToSnow(pos, level.getSeaLevel())))
+                if (nearFluid(level, pos, FluidTags.WATER) || (!hot(level, pos) && level.getBiome(pos).value().coldEnoughToSnow(pos)))
                     level.setBlock(pos, block("chocolate", 0), 3);
             }
             case "soft_snow" -> { if (hot(level, pos)) level.removeBlock(pos, false); }
@@ -161,7 +161,7 @@ public final class MediumReactions {
             case "larvae" -> {
                 if (hot(level, pos)) { level.removeBlock(pos, false); Block.popResource(level, pos, new ItemStack(Items.ROTTEN_FLESH)); }
                 else if (random.nextInt(4) == 0) {
-                    for (var item : level.getEntitiesOfClass(ItemEntity.class, new AABB(pos).inflate(.5), e -> e.getItem().has(net.minecraft.core.component.DataComponents.FOOD))) {
+                    for (var item : level.getEntitiesOfClass(ItemEntity.class, new AABB(pos).inflate(.5), e -> e.getItem().isEdible())) {
                         item.getItem().shrink(1);
                         if (item.getItem().isEmpty()) item.discard();
                         level.setBlock(pos, block(id, Math.min(15, variant + 1)), 3);
@@ -172,7 +172,7 @@ public final class MediumReactions {
             case "honeycomb" -> { if (variant == 3) level.removeBlock(pos, false); }
             case "brown_clay" -> {
                 if (nearFluid(level, pos, FluidTags.LAVA)) level.setBlock(pos, variant > 3 ? Blocks.CLAY.defaultBlockState() : Blocks.TERRACOTTA.defaultBlockState(), 3);
-                else if (random.nextInt(5) == 0 && pos.getY() > level.getMinY() && level.isEmptyBlock(pos.below())) {
+                else if (random.nextInt(5) == 0 && pos.getY() > level.getMinBuildHeight() && level.isEmptyBlock(pos.below())) {
                     level.setBlock(pos.below(), state, 3);
                     level.removeBlock(pos, false);
                 }
@@ -247,7 +247,7 @@ public final class MediumReactions {
         if (converted == null) return false;
         level.setBlock(pos, converted, 3);
         var below = pos.below();
-        if (below.getY() >= level.getMinY() && level.hasChunkAt(below)) {
+        if (below.getY() >= level.getMinBuildHeight() && level.hasChunkAt(below)) {
             var ground = level.getBlockState(below);
             if (!ground.hasBlockEntity() && !ground.is(Blocks.BEDROCK) && fusionTarget(ground) != null) level.setBlock(below, converted, 3);
         }
@@ -362,7 +362,7 @@ public final class MediumReactions {
     }
     private static void moss(ServerLevel level, BlockPos pos, BlockState state, RandomSource random) {
         if (nearFluid(level, pos, FluidTags.LAVA) && random.nextInt(5) == 0) { level.removeBlock(pos, false); return; }
-        if (pos.getY() > level.getMinY() && level.isEmptyBlock(pos.below())) {
+        if (pos.getY() > level.getMinBuildHeight() && level.isEmptyBlock(pos.below())) {
             if (variant(state) != 0 && random.nextInt(4) == 0) {
                 level.setBlock(pos.below(), block("tangleroot_moss", 0), 3);
                 level.removeBlock(pos, false);

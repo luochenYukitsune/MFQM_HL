@@ -1,0 +1,30 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "result": {
+    "item": "mfqm:pink_sprinkled_donut",
+    "count": 4
+  },
+  "pattern": [
+    "cxs",
+    "xax",
+    "sxv"
+  ],
+  "key": {
+    "x": {
+      "item": "minecraft:wheat"
+    },
+    "a": {
+      "item": "minecraft:pink_dye"
+    },
+    "c": {
+      "item": "minecraft:yellow_dye"
+    },
+    "v": {
+      "item": "minecraft:red_dye"
+    },
+    "s": {
+      "item": "minecraft:sugar"
+    }
+  }
+}

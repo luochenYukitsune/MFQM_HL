@@ -1,5 +1,7 @@
 package com.mfqm.morefunquicksandmod.gameplay;
 
+import com.mfqm.morefunquicksandmod.CompatMath;
+
 /** Pure rules for sticky residue remaining on footwear after leaving adhesive media. */
 public final class ResidualDragRules {
     public static final int MAX_SOLE_RESIDUE_TICKS = 1200;
@@ -28,14 +30,23 @@ public final class ResidualDragRules {
             return 0.0;
         }
         double base = baseDrag(coatingType);
-        double scaledMultiplier = Math.clamp(multiplier, 0.0, 2.0);
-        double residueRatio = Math.clamp(soleResidueTicks / (double) MAX_SOLE_RESIDUE_TICKS, 0.35, 1.0);
-        return Math.clamp(base * scaledMultiplier * residueRatio, 0.0, 0.65);
+        double scaledMultiplier = CompatMath.clamp(multiplier, 0.0, 2.0);
+        double residueRatio = CompatMath.clamp(soleResidueTicks / (double) MAX_SOLE_RESIDUE_TICKS, 0.35, 1.0);
+        return CompatMath.clamp(base * scaledMultiplier * residueRatio, 0.0, 0.65);
     }
 
     public static int nextSoleResidue(int currentTicks, int steps, boolean inWaterOrRain) {
+        return nextSoleResidue(currentTicks, steps, inWaterOrRain, false);
+    }
+
+    public static int nextSoleResidue(int currentTicks, int steps, boolean inWaterOrRain, boolean persistent) {
         if (inWaterOrRain || currentTicks <= 0) return 0;
+        if (persistent) return Math.min(currentTicks, MAX_SOLE_RESIDUE_TICKS);
         long depletion = (long) Math.max(0, steps) * STEP_DEPLETION_TICKS;
         return (int) Math.max(0L, (long) currentTicks - depletion);
+    }
+
+    public static boolean keepSoleCoating(String coatingType, int coatingLevel, int soleResidueTicks, boolean persistent) {
+        return persistent && coatingLevel == 1 && soleResidueTicks > 0 && isStickyCoating(coatingType);
     }
 }

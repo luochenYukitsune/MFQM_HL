@@ -5,14 +5,13 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
-import com.google.gson.JsonPrimitive;
 import com.mfqm.morefunquicksandmod.MFQM;
 import com.mfqm.morefunquicksandmod.ModConfig;
 import com.mfqm.morefunquicksandmod.item.ItemRecipeCondition;
-import com.mojang.serialization.JsonOps;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -20,13 +19,14 @@ import java.util.Optional;
 import java.util.WeakHashMap;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
-import net.minecraft.core.HolderLookup;
+import java.util.stream.Collectors;
+import net.minecraft.core.Holder;
+import net.minecraft.core.Registry;
 import net.minecraft.core.RegistryAccess;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.FileToIdConverter;
-import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.tags.TagKey;
@@ -34,23 +34,22 @@ import net.minecraft.world.flag.FeatureFlagSet;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.Recipe;
-import net.minecraft.world.item.crafting.RecipeHolder;
 import net.minecraft.world.item.crafting.RecipeManager;
-import net.minecraft.world.item.crafting.RecipeMap;
-import net.minecraft.world.item.crafting.RecipeType;
-import net.neoforged.bus.api.IEventBus;
-import net.neoforged.neoforge.common.ModConfigSpec;
-import net.neoforged.neoforge.common.conditions.ICondition;
-import net.neoforged.neoforge.event.OnDatapackSyncEvent;
-import net.neoforged.neoforge.event.server.ServerAboutToStartEvent;
-import net.neoforged.neoforge.event.server.ServerStoppedEvent;
+import net.minecraftforge.common.ForgeConfigSpec;
+import net.minecraftforge.common.crafting.CraftingHelper;
+import net.minecraftforge.common.crafting.conditions.ICondition;
+import net.minecraftforge.event.OnDatapackSyncEvent;
+import net.minecraftforge.event.server.ServerAboutToStartEvent;
+import net.minecraftforge.event.server.ServerStoppedEvent;
+import net.minecraftforge.eventbus.api.IEventBus;
+import net.minecraftforge.registries.ForgeRegistries;
 
 /** Resolves legacy cross-mod semantics through explicit, pack-owned item tags. */
 public final class CompatRecipes {
     private static final FileToIdConverter TEMPLATES = FileToIdConverter.json("mfqm_compat_recipe");
-    private static final FileToIdConverter NORMAL_RECIPES = FileToIdConverter.json("recipe");
-    // RecipeHolder.equals compares only IDs. Ownership must use object identity instead.
-    private static final Map<RecipeManager, Map<ResourceKey<Recipe<?>>, RecipeHolder<?>>> INJECTED = new WeakHashMap<>();
+    private static final FileToIdConverter NORMAL_RECIPES = FileToIdConverter.json("recipes");
+    // Ownership must use object identity so datapack/mod overrides with the same ID are preserved.
+    private static final Map<RecipeManager, Map<ResourceLocation, Recipe<?>>> INJECTED = new WeakHashMap<>();
 
     private CompatRecipes() {}
 
@@ -63,23 +62,22 @@ public final class CompatRecipes {
     private static void starting(ServerAboutToStartEvent event) { refresh(event.getServer()); }
 
     private static void syncing(OnDatapackSyncEvent event) {
-        RecipeManager manager = event.getPlayerList().getServer().getRecipeManager();
-        boolean changed = event.getPlayer() == null && refresh(event.getPlayerList().getServer());
-        if (changed || !INJECTED.getOrDefault(manager, Map.of()).isEmpty())
-            event.sendRecipes(RecipeType.CRAFTING, RecipeType.SMELTING);
+        if (event.getPlayer() == null) {
+            refresh(event.getPlayerList().getServer());
+        }
     }
 
-    /** Called after static tags are applied, before recipe displays and properties are synchronized. */
+    /** Called after static tags are applied, before PlayerList broadcasts recipes on join/reload. */
     private static boolean refresh(MinecraftServer server) {
         RecipeManager manager = server.getRecipeManager();
         ResourceManager resources = server.getResourceManager();
-        var registries = server.registryAccess();
-        var features = server.getWorldData().enabledFeatures();
-        var context = context(registries, features);
-        TagResolver tags = tag -> registries.lookupOrThrow(Registries.ITEM).get(tag)
-                .map(set -> set.stream().map(holder -> holder.value()).filter(item -> item != Items.AIR && item.isEnabled(features)).toList())
+        RegistryAccess registries = server.registryAccess();
+        FeatureFlagSet features = server.getWorldData().enabledFeatures();
+        ICondition.IContext context = context(registries, features);
+        TagResolver tags = tag -> registries.registryOrThrow(Registries.ITEM).getTag(tag)
+                .map(set -> set.stream().map(Holder::value).filter(item -> item != Items.AIR && item.isEnabled(features)).toList())
                 .orElse(List.of());
-        List<RecipeHolder<?>> candidates = new ArrayList<>();
+        List<Recipe<?>> candidates = new ArrayList<>();
         for (Template template : readTemplates(resources)) {
             try {
                 resolve(template, registries, tags, context, CompatRecipes::integrationEnabled, ItemRecipeCondition::enabled,
@@ -90,10 +88,9 @@ public final class CompatRecipes {
             }
         }
         Merge merged = merge(manager.getRecipes(), INJECTED.getOrDefault(manager, Map.of()), candidates,
-                key -> resources.getResource(NORMAL_RECIPES.idToFile(key.identifier())).isPresent());
+                id -> resources.getResource(NORMAL_RECIPES.idToFile(id)).isPresent());
         if (merged.changed()) {
-            manager.recipes = RecipeMap.create(merged.recipes());
-            manager.finalizeRecipeLoading(features);
+            manager.replaceRecipes(merged.recipes());
             MFQM.LOGGER.info("MFQM compatibility recipes resolved {} explicit mappings", merged.owned().size());
         }
         INJECTED.put(manager, merged.owned());
@@ -105,7 +102,7 @@ public final class CompatRecipes {
         // listResources chooses the highest-priority resource, allowing ordinary datapack overrides.
         for (var entry : TEMPLATES.listMatchingResources(resources).entrySet().stream()
                 .sorted(Map.Entry.comparingByKey()).toList()) {
-            Identifier id = TEMPLATES.fileToId(entry.getKey());
+            ResourceLocation id = TEMPLATES.fileToId(entry.getKey());
             try (var reader = entry.getValue().openAsReader()) {
                 result.add(parse(id, JsonParser.parseReader(reader).getAsJsonObject()));
             } catch (IOException | RuntimeException failure) {
@@ -115,7 +112,7 @@ public final class CompatRecipes {
         return List.copyOf(result);
     }
 
-    static Template parse(Identifier id, JsonObject json) {
+    static Template parse(ResourceLocation id, JsonObject json) {
         JsonObject recipe = json.getAsJsonObject("recipe");
         if (recipe == null) throw new JsonParseException("Compatibility template requires recipe");
         String integration = json.has("integration") ? json.get("integration").getAsString() : "none";
@@ -125,10 +122,10 @@ public final class CompatRecipes {
     }
 
     /** Pure resolution: empty/missing mappings never become recipes; output tags must be unambiguous. */
-    static Optional<RecipeHolder<?>> resolve(Template template, HolderLookup.Provider registries, TagResolver tags,
+    static Optional<Recipe<?>> resolve(Template template, RegistryAccess registries, TagResolver tags,
             ICondition.IContext context, Predicate<String> integrationEnabled, Predicate<String> itemEnabled, Consumer<String> warning) {
         if (!template.enabled() || !integrationEnabled.test(template.integration())) return Optional.empty();
-        if (!conditionsMatch(template.metadata(), registries, context) || !conditionsMatch(template.recipe(), registries, context))
+        if (!conditionsMatch(template.metadata(), context) || !conditionsMatch(template.recipe(), context))
             return Optional.empty();
         JsonObject recipe = template.recipe().deepCopy();
         try {
@@ -140,7 +137,7 @@ public final class CompatRecipes {
                     warning.accept("output tag " + template.resultTag() + " contains " + output.size() + " items; exactly one is required");
                     return Optional.empty();
                 }
-                recipe.getAsJsonObject("result").addProperty("id", BuiltInRegistries.ITEM.getKey(output.getFirst()).toString());
+                recipe.getAsJsonObject("result").addProperty("item", ForgeRegistries.ITEMS.getKey(output.get(0)).toString());
             }
             // Resolve each ingredient independently: alternatives must not become extra crafting slots.
             if (recipe.has("ingredient")) recipe.add("ingredient", expand(recipe.get("ingredient"), tags));
@@ -156,25 +153,20 @@ public final class CompatRecipes {
         } catch (MissingMapping ignored) {
             return Optional.empty();
         }
-        Identifier output = Identifier.parse(recipe.getAsJsonObject("result").get("id").getAsString());
+        ResourceLocation output = ResourceLocation.tryParse(recipe.getAsJsonObject("result").get("item").getAsString());
+        if (output == null) throw new JsonParseException("Invalid result item in " + template.id());
         if (output.getNamespace().equals(MFQM.MOD_ID) && !itemEnabled.test(output.getPath())) return Optional.empty();
-        Recipe<?> decoded = Recipe.CODEC.parse(registries.createSerializationContext(JsonOps.INSTANCE), recipe).getOrThrow(JsonParseException::new);
-        return Optional.of(new RecipeHolder<>(ResourceKey.create(Registries.RECIPE, template.id()), decoded));
+        return Optional.of(RecipeManager.fromJson(template.id(), recipe, context));
     }
 
-    private static boolean conditionsMatch(JsonObject json, HolderLookup.Provider registries, ICondition.IContext context) {
-        return !json.has("neoforge:conditions") || ICondition.LIST_CODEC
-                .parse(registries.createSerializationContext(JsonOps.INSTANCE), json.get("neoforge:conditions"))
-                .getOrThrow(JsonParseException::new).stream().allMatch(condition -> condition.test(context));
+    private static boolean conditionsMatch(JsonObject json, ICondition.IContext context) {
+        return CraftingHelper.processConditions(json, "conditions", context)
+                && CraftingHelper.processConditions(json, "forge:conditions", context);
     }
 
     private static JsonElement expand(JsonElement ingredient, TagResolver tags) {
         if (ingredient.isJsonPrimitive() && ingredient.getAsJsonPrimitive().isString() && ingredient.getAsString().startsWith("#")) {
-            List<Item> values = mappedItems(ingredient.getAsString().substring(1), tags);
-            if (values.size() == 1) return new JsonPrimitive(BuiltInRegistries.ITEM.getKey(values.getFirst()).toString());
-            JsonArray alternatives = new JsonArray();
-            values.forEach(item -> alternatives.add(BuiltInRegistries.ITEM.getKey(item).toString()));
-            return alternatives;
+            return expandedTagItems(mappedItems(ingredient.getAsString().substring(1), tags));
         }
         if (ingredient.isJsonArray()) {
             JsonArray alternatives = new JsonArray();
@@ -187,7 +179,10 @@ public final class CompatRecipes {
         }
         if (ingredient.isJsonObject()) {
             JsonObject object = ingredient.getAsJsonObject().deepCopy();
-            // Component predicates are payloads, not item references. Leave their strings untouched.
+            if (object.has("tag") && !object.has("type")) {
+                return expandedTagItems(mappedItems(object.get("tag").getAsString(), tags));
+            }
+            // NBT/component payloads are not item references; leave their strings untouched.
             for (String key : List.copyOf(object.keySet())) {
                 if ((key.equals("children") || key.equals("ingredients")) && object.get(key).isJsonArray()) {
                     // These are lists of predicates, unlike a holder-set list of item alternatives.
@@ -195,36 +190,55 @@ public final class CompatRecipes {
                     JsonArray children = new JsonArray();
                     for (JsonElement child : object.getAsJsonArray(key)) children.add(expand(child, tags));
                     object.add(key, children);
-                } else if (!key.equals("components") && !key.equals("predicate") && !key.equals("custom_data") && !key.equals("display"))
+                } else if (!key.equals("nbt") && !key.equals("components") && !key.equals("predicate")
+                        && !key.equals("custom_data") && !key.equals("display")) {
                     object.add(key, expand(object.get(key), tags));
+                }
             }
             return object;
         }
         return ingredient.deepCopy();
     }
 
+    private static JsonElement expandedTagItems(List<Item> values) {
+        if (values.size() == 1) {
+            JsonObject single = new JsonObject();
+            single.addProperty("item", ForgeRegistries.ITEMS.getKey(values.get(0)).toString());
+            return single;
+        }
+        JsonArray alternatives = new JsonArray();
+        for (Item item : values) {
+            JsonObject entry = new JsonObject();
+            entry.addProperty("item", ForgeRegistries.ITEMS.getKey(item).toString());
+            alternatives.add(entry);
+        }
+        return alternatives;
+    }
+
     private static List<Item> mappedItems(String name, TagResolver tags) {
-        TagKey<Item> tag = TagKey.create(Registries.ITEM, Identifier.parse(name));
+        ResourceLocation id = ResourceLocation.tryParse(name);
+        if (id == null) throw new JsonParseException("Invalid item tag " + name);
+        TagKey<Item> tag = TagKey.create(Registries.ITEM, id);
         List<Item> items = tags.get(tag).stream().filter(item -> item != Items.AIR).distinct()
-                .sorted(java.util.Comparator.comparing(item -> BuiltInRegistries.ITEM.getKey(item))).toList();
+                .sorted(Comparator.comparing(item -> ForgeRegistries.ITEMS.getKey(item))).toList();
         if (items.isEmpty()) throw new MissingMapping();
         return items;
     }
 
-    static Merge merge(Collection<RecipeHolder<?>> existing, Map<ResourceKey<Recipe<?>>, RecipeHolder<?>> previous,
-            List<RecipeHolder<?>> candidates, Predicate<ResourceKey<Recipe<?>>> normalRecipePresent) {
-        Map<ResourceKey<Recipe<?>>, RecipeHolder<?>> recipes = new LinkedHashMap<>();
+    static Merge merge(Collection<Recipe<?>> existing, Map<ResourceLocation, Recipe<?>> previous,
+            List<Recipe<?>> candidates, Predicate<ResourceLocation> normalRecipePresent) {
+        Map<ResourceLocation, Recipe<?>> recipes = new LinkedHashMap<>();
         boolean changed = false;
-        for (RecipeHolder<?> holder : existing) {
-            if (previous.get(holder.id()) == holder) changed = true;
-            else recipes.put(holder.id(), holder);
+        for (Recipe<?> recipe : existing) {
+            if (previous.get(recipe.getId()) == recipe) changed = true;
+            else recipes.put(recipe.getId(), recipe);
         }
-        Map<ResourceKey<Recipe<?>>, RecipeHolder<?>> owned = new LinkedHashMap<>();
-        for (RecipeHolder<?> holder : candidates) {
+        Map<ResourceLocation, Recipe<?>> owned = new LinkedHashMap<>();
+        for (Recipe<?> recipe : candidates) {
             // Even a normal recipe filtered out by its conditions explicitly owns this resource ID.
-            if (normalRecipePresent.test(holder.id()) || recipes.containsKey(holder.id())) continue;
-            recipes.put(holder.id(), holder);
-            owned.put(holder.id(), holder);
+            if (normalRecipePresent.test(recipe.getId()) || recipes.containsKey(recipe.getId())) continue;
+            recipes.put(recipe.getId(), recipe);
+            owned.put(recipe.getId(), recipe);
             changed = true;
         }
         return new Merge(List.copyOf(recipes.values()), Map.copyOf(owned), changed);
@@ -232,16 +246,27 @@ public final class CompatRecipes {
 
     static ICondition.IContext context(RegistryAccess registries, FeatureFlagSet features) {
         return new ICondition.IContext() {
-            @Override public <T> boolean isTagLoaded(TagKey<T> tag) {
-                return registries.lookup(tag.registry()).flatMap(registry -> registry.get(tag)).isPresent();
+            @Override
+            public <T> Map<ResourceLocation, Collection<Holder<T>>> getAllTags(ResourceKey<? extends Registry<T>> registry) {
+                return registries.registry(registry)
+                        .map(reg -> reg.getTags().collect(Collectors.toMap(
+                                pair -> pair.getFirst().location(),
+                                pair -> (Collection<Holder<T>>) pair.getSecond().stream().toList())))
+                        .orElse(Map.of());
             }
-            @Override public RegistryAccess registryAccess() { return registries; }
-            @Override public FeatureFlagSet enabledFeatures() { return features; }
+
+            @Override
+            public <T> Collection<Holder<T>> getTag(TagKey<T> key) {
+                return registries.registry(key.registry())
+                        .flatMap(reg -> reg.getTag(key))
+                        .map(set -> (Collection<Holder<T>>) set.stream().toList())
+                        .orElse(List.of());
+            }
         };
     }
 
     static boolean integrationEnabled(String integration) {
-        ModConfigSpec.BooleanValue config = switch (integration) {
+        ForgeConfigSpec.BooleanValue config = switch (integration) {
             case "bop" -> ModConfig.COMMON.biomesOPlenty;
             case "aoa" -> ModConfig.COMMON.adventOfAscension;
             case "ic2", "none" -> null;
@@ -251,7 +276,7 @@ public final class CompatRecipes {
     }
 
     @FunctionalInterface interface TagResolver { List<Item> get(TagKey<Item> tag); }
-    record Template(Identifier id, int sourceLine, String integration, boolean enabled, String resultTag, JsonObject metadata, JsonObject recipe) {}
-    record Merge(List<RecipeHolder<?>> recipes, Map<ResourceKey<Recipe<?>>, RecipeHolder<?>> owned, boolean changed) {}
+    record Template(ResourceLocation id, int sourceLine, String integration, boolean enabled, String resultTag, JsonObject metadata, JsonObject recipe) {}
+    record Merge(List<Recipe<?>> recipes, Map<ResourceLocation, Recipe<?>> owned, boolean changed) {}
     private static final class MissingMapping extends RuntimeException {}
 }

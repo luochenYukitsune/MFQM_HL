@@ -1,5 +1,6 @@
 package com.mfqm.morefunquicksandmod.client;
 
+import com.mfqm.morefunquicksandmod.CompatMath;
 import com.mfqm.morefunquicksandmod.MFQM;
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -7,7 +8,7 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.renderer.texture.DynamicTexture;
-import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceLocation;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
@@ -22,12 +23,12 @@ final class NativeSkinSurface {
         Face(CoatingVoxels.Quad quad,double u,double v){this(quad,u,v,null);}
     }
     private record Pixels(int width,int height,int[] rgba) {
-        int alpha(double u,double v){return rgba[Math.clamp((int)(v*height),0,height-1)*width+Math.clamp((int)(u*width),0,width-1)]>>>24;}
+        int alpha(double u,double v){return rgba[CompatMath.clamp((int)(v*height),0,height-1)*width+CompatMath.clamp((int)(u*width),0,width-1)]>>>24;}
     }
-    private static final LinkedHashMap<Identifier,Pixels> SKINS=new LinkedHashMap<>(32,.75F,true);
+    private static final LinkedHashMap<ResourceLocation,Pixels> SKINS=new LinkedHashMap<>(32,.75F,true);
     record Surface(List<Face> faces,boolean flat){}
     private record FlatSnapshot(List<ModelPart.Cube> cubes,List<Face> raw,List<Face> pixels){}
-    private static final WeakHashMap<ModelPart,LinkedHashMap<Identifier,FlatSnapshot>> FLAT=new WeakHashMap<>();
+    private static final WeakHashMap<ModelPart,LinkedHashMap<ResourceLocation,FlatSnapshot>> FLAT=new WeakHashMap<>();
     private static final WeakHashMap<Object,IdentityHashMap<Object,List<Face>>> MESH_CACHE=new WeakHashMap<>();
     private static final WeakHashMap<Object,Boolean> FAILED_MESHES=new WeakHashMap<>();
     private static Method getMesh,getOffset,visible,render,applyOffset;
@@ -35,13 +36,13 @@ final class NativeSkinSurface {
     private static long voxelSnapshots;
     static long voxelSnapshots(){return voxelSnapshots;}
     static void clear(){SKINS.clear();FLAT.clear();MESH_CACHE.clear();FAILED_MESHES.clear();apiUnavailable=false;}
-    static List<Face> capture(ModelPart part,Identifier skin) {
+    static List<Face> capture(ModelPart part,ResourceLocation skin) {
         return capture(part,skin,false,"",false);
     }
-    static List<Face> capture(ModelPart part,Identifier skin,boolean firstPerson,String name,boolean slim) {
+    static List<Face> capture(ModelPart part,ResourceLocation skin,boolean firstPerson,String name,boolean slim) {
         return surface(part,skin,firstPerson,name,slim,true).faces();
     }
-    static Surface surface(ModelPart part,Identifier skin,boolean firstPerson,String name,boolean slim,boolean detailed) {
+    static Surface surface(ModelPart part,ResourceLocation skin,boolean firstPerson,String name,boolean slim,boolean detailed) {
         var empty=new Surface(List.of(),false);
         if(part==null || !part.visible || part.skipDraw)return empty;
         if(SkinLayerClearance.present() && apiUnavailable)return empty;
@@ -85,19 +86,19 @@ final class NativeSkinSurface {
         var cache=FLAT.computeIfAbsent(part,key->new LinkedHashMap<>(4,.75F,true));
         var snapshot=cache.get(skin);
         if(snapshot==null || !snapshot.cubes().equals(cubes)) {
-            var buffer=new Capture();for(var cube:cubes)cube.compile(new PoseStack().last(),buffer,0,0,0xffffffff);
+            var buffer=new Capture();for(var cube:cubes)cube.compile(new PoseStack().last(),buffer,0,0,1.0F,1.0F,1.0F,1.0F);
             var raw=buffer.finish();snapshot=new FlatSnapshot(List.copyOf(cubes),raw,splitVisible(raw,pixels));
             cache.put(skin,snapshot);if(cache.size()>4)cache.remove(cache.keySet().iterator().next());
         }
         return new Surface(detailed?snapshot.pixels():snapshot.raw(),true);
     }
-    static int skinAlpha(Identifier skin,double u,double v){var image=skin==null?null:pixels(skin);return image==null?0:image.alpha(u,v);}
+    static int skinAlpha(ResourceLocation skin,double u,double v){var image=skin==null?null:pixels(skin);return image==null?0:image.alpha(u,v);}
     static List<Face> base(ModelPart part) {
         var capture=new Capture();part.visit(new PoseStack(),(pose,path,index,cube)->{
-            if(path.isEmpty())cube.compile(new PoseStack().last(),capture,0,0,0xffffffff);
+            if(path.isEmpty())cube.compile(new PoseStack().last(),capture,0,0,1.0F,1.0F,1.0F,1.0F);
         });return capture.finish();
     }
-    private static Pixels pixels(Identifier id) {
+    private static Pixels pixels(ResourceLocation id) {
         var cached=SKINS.get(id);if(cached!=null)return cached;
         var game=Minecraft.getInstance();Pixels result=null;
         var texture=game.getTextureManager().getTexture(id);
@@ -108,7 +109,7 @@ final class NativeSkinSurface {
     }
     private static Pixels copy(NativeImage image) {
         int[] pixels=new int[image.getWidth()*image.getHeight()];
-        for(int y=0;y<image.getHeight();y++)for(int x=0;x<image.getWidth();x++)pixels[y*image.getWidth()+x]=image.getPixel(x,y);
+        for(int y=0;y<image.getHeight();y++)for(int x=0;x<image.getWidth();x++)pixels[y*image.getWidth()+x]=image.getPixelRGBA(x,y);
         return new Pixels(image.getWidth(),image.getHeight(),pixels);
     }
     private static List<Face> splitVisible(List<Face> faces,Pixels skin) {
@@ -131,21 +132,28 @@ final class NativeSkinSurface {
         }
         return List.copyOf(result);
     }
-    private static final class Capture implements VertexConsumer {
+    static final class Capture implements VertexConsumer {
         private final ArrayList<Face> result=new ArrayList<>();
         private final CoatingVoxels.Vec[] points=new CoatingVoxels.Vec[4];
         private final double[] uv=new double[8];
-        private int count;private CoatingVoxels.Vec normal;
-        public VertexConsumer addVertex(float x,float y,float z){
-            if(count==4)quad();points[count++]=new CoatingVoxels.Vec(x,y,z);return this;
+        private int count;
+        private CoatingVoxels.Vec pendingPoint=new CoatingVoxels.Vec(0,0,0);
+        private double pendingU,pendingV;
+        private CoatingVoxels.Vec normal=new CoatingVoxels.Vec(0,1,0);
+        @Override public VertexConsumer vertex(double x,double y,double z){
+            pendingPoint=new CoatingVoxels.Vec(x,y,z);return this;
         }
-        public VertexConsumer setUv(float u,float v){uv[(count-1)*2]=u;uv[(count-1)*2+1]=v;return this;}
-        public VertexConsumer setNormal(float x,float y,float z){normal=new CoatingVoxels.Vec(x,y,z);return this;}
-        public VertexConsumer setColor(int c){return this;}
-        public VertexConsumer setColor(int r,int g,int b,int a){return this;}
-        public VertexConsumer setUv1(int u,int v){return this;}
-        public VertexConsumer setUv2(int u,int v){return this;}
-        public VertexConsumer setLineWidth(float width){return this;}
+        @Override public VertexConsumer color(int r,int g,int b,int a){return this;}
+        @Override public VertexConsumer uv(float u,float v){pendingU=u;pendingV=v;return this;}
+        @Override public VertexConsumer overlayCoords(int u,int v){return this;}
+        @Override public VertexConsumer uv2(int u,int v){return this;}
+        @Override public VertexConsumer normal(float x,float y,float z){normal=new CoatingVoxels.Vec(x,y,z);return this;}
+        @Override public void endVertex(){
+            points[count]=pendingPoint;uv[count*2]=pendingU;uv[count*2+1]=pendingV;
+            if(++count==4)quad();
+        }
+        @Override public void defaultColor(int r,int g,int b,int a){}
+        @Override public void unsetDefaultColor(){}
         private void quad(){
             var q=new CoatingVoxels.Quad(points[0],points[1],points[2],points[3],normal.unit(),0xffffffff);
             result.add(new Face(q,(uv[0]+uv[2]+uv[4]+uv[6])*.25,(uv[1]+uv[3]+uv[5]+uv[7])*.25,uv));count=0;

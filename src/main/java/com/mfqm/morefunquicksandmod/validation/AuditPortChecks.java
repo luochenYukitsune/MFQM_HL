@@ -10,34 +10,30 @@ import java.util.UUID;
 import io.netty.channel.embedded.EmbeddedChannel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.core.component.DataComponents;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.Connection;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.network.protocol.Packet;
-import net.minecraft.server.level.ClientInformation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
-import net.minecraft.util.ProblemReporter;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.EntitySpawnReason;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.level.gamerules.GameRules;
-import net.minecraft.world.level.portal.TeleportTransition;
-import net.minecraft.world.level.storage.TagValueInput;
-import net.minecraft.world.level.storage.TagValueOutput;
+import net.minecraft.world.level.GameRules;
+import net.minecraft.world.level.portal.PortalInfo;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.neoforge.common.NeoForge;
-import net.neoforged.bus.api.EventPriority;
-import net.neoforged.neoforge.event.entity.EntityTravelToDimensionEvent;
+import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.common.util.ITeleporter;
+import net.minecraftforge.event.entity.EntityTravelToDimensionEvent;
+import net.minecraftforge.eventbus.api.EventPriority;
 
 /** Real callbacks for the full-audit regressions, enabled only in the isolated port-check world. */
 public final class AuditPortChecks {
@@ -50,7 +46,7 @@ public final class AuditPortChecks {
         check("blob-peaceful-return", () -> returnedTool(level, at, false, true), passed, failures);
         check("hostile-types-exclude-peaceful", () -> {
             for (String id : List.of("vore_slime", "muddy_blob", "sand_blob", "tar_slime", "bee"))
-                require(!ModEntities.byId(id).isAllowedInPeaceful(), id + " must be disabled in peaceful");
+                require(!ModEntities.byId(id).getCategory().isFriendly(), id + " must be disabled in peaceful");
         }, passed, failures);
         check("blob-rejected-hit-keeps-tool", () -> rejectedHit(level, at), passed, failures);
         check("capture-teleport", () -> teleport(level, at), passed, failures);
@@ -66,13 +62,12 @@ public final class AuditPortChecks {
     }
     private static ServerPlayer player(ServerLevel level, BlockPos at) {
         var profile = new GameProfile(UUID.randomUUID(), "MFQMAuditProbe");
-        var player = new ServerPlayer(level.getServer(), level, profile, ClientInformation.createDefault());
+        var player = new ServerPlayer(level.getServer(), level, profile);
         // The listener must belong to this player: borrowing a FakePlayer listener
         // would teleport its own FakePlayer and give misleading teleport results.
         var connection = new Connection(PacketFlow.SERVERBOUND);
         new EmbeddedChannel(connection);
-        player.connection = new ServerGamePacketListenerImpl(level.getServer(), connection,
-                player, CommonListenerCookie.createInitial(profile, false)) {
+        player.connection = new ServerGamePacketListenerImpl(level.getServer(), connection, player) {
             @Override public void send(Packet<?> packet) {}
         };
         player.setPos(Vec3.atCenterOf(at));
@@ -80,35 +75,35 @@ public final class AuditPortChecks {
     }
     private static void returnedTool(ServerLevel level, BlockPos at, boolean drops, boolean peaceful) {
         var originalDifficulty = level.getDifficulty();
-        boolean originalDrops = level.getGameRules().get(GameRules.MOB_DROPS);
+        boolean originalDrops = level.getGameRules().getBoolean(GameRules.RULE_DOMOBLOOT);
         var area = new AABB(at).inflate(4);
         var existing = level.getEntitiesOfClass(ItemEntity.class, area).stream().map(Entity::getUUID).toList();
         var player = player(level, at);
-        BlobEntity blob = ModEntities.MUDDY_BLOB.get().create(level, EntitySpawnReason.TRIGGERED);
+        BlobEntity blob = ModEntities.MUDDY_BLOB.get().create(level);
         require(blob != null, "create blob");
         try {
             level.getServer().setDifficulty(Difficulty.HARD, true);
-            level.getGameRules().set(GameRules.MOB_DROPS, drops, level.getServer());
+            level.getGameRules().getRule(GameRules.RULE_DOMOBLOOT).set(drops, level.getServer());
             blob.setPos(player.position());
             require(level.addFreshEntity(blob), "spawn blob");
             var tool = new ItemStack(Items.WOODEN_SWORD);
-            tool.setDamageValue(7); tool.set(DataComponents.CUSTOM_NAME, Component.literal("保留原始武器"));
+            tool.setDamageValue(7); tool.setHoverName(Component.literal("保留原始武器"));
             player.setItemInHand(InteractionHand.MAIN_HAND, tool.copy());
-            blob.hurtServer(level, level.damageSources().playerAttack(player), 1);
+            blob.hurt(level.damageSources().playerAttack(player), 1);
             require(player.getMainHandItem().isEmpty(), "actual theft");
             // Unload and dimension transfer preserve the saved copy's inventory,
             // even if another hook later discards the stale original reference.
             for (var reason : List.of(Entity.RemovalReason.UNLOADED_TO_CHUNK, Entity.RemovalReason.CHANGED_DIMENSION)) {
-                var saved = TagValueOutput.createWithContext(ProblemReporter.DISCARDING, level.registryAccess());
+                var saved = new CompoundTag();
                 blob.saveWithoutId(saved);
                 blob.remove(reason);
                 blob.discard();
                 require(level.getEntitiesOfClass(ItemEntity.class, area).stream()
                         .noneMatch(item -> !existing.contains(item.getUUID()) && ItemStack.matches(item.getItem(), tool)),
                         reason + " must not release stolen weapon");
-                blob = ModEntities.MUDDY_BLOB.get().create(level, EntitySpawnReason.LOAD);
+                blob = ModEntities.MUDDY_BLOB.get().create(level);
                 require(blob != null, "create saved blob");
-                blob.load(TagValueInput.create(ProblemReporter.DISCARDING, level.registryAccess(), saved.buildResult()));
+                blob.load(saved);
                 require(level.addFreshEntity(blob), "restore saved blob");
                 require(!blob.removeWhenFarAway(10000), "restored stolen equipment prevents natural despawn");
             }
@@ -118,7 +113,7 @@ public final class AuditPortChecks {
                 require(blob.isRemoved(), "peaceful still removes hostile blob");
             } else {
                 blob.invulnerableTime = 0;
-                require(blob.hurtServer(level, level.damageSources().genericKill(), 1000), "actual lethal damage");
+                require(blob.hurt(level.damageSources().genericKill(), 1000), "actual lethal damage");
                 require(!blob.isAlive(), "actual death");
             }
             var returned = level.getEntitiesOfClass(ItemEntity.class, area).stream()
@@ -134,43 +129,51 @@ public final class AuditPortChecks {
         } finally {
             blob.discard(); discardPlayer(player);
             level.getEntitiesOfClass(ItemEntity.class, area).stream().filter(item -> !existing.contains(item.getUUID())).forEach(Entity::discard);
-            level.getGameRules().set(GameRules.MOB_DROPS, originalDrops, level.getServer());
+            level.getGameRules().getRule(GameRules.RULE_DOMOBLOOT).set(originalDrops, level.getServer());
             level.getServer().setDifficulty(originalDifficulty, true);
         }
     }
+    private static ITeleporter fixedTeleporter(Vec3 destination) {
+        return new ITeleporter() {
+            @Override
+            public PortalInfo getPortalInfo(Entity entity, ServerLevel destWorld,
+                    java.util.function.Function<ServerLevel, PortalInfo> defaultPortalInfo) {
+                return new PortalInfo(destination, Vec3.ZERO, 0, 0);
+            }
+        };
+    }
     private static void teleport(ServerLevel level, BlockPos at) {
         var player = player(level, at);
-        var blob = ModEntities.MUDDY_BLOB.get().create(level, EntitySpawnReason.TRIGGERED);
+        var blob = ModEntities.MUDDY_BLOB.get().create(level);
         require(blob != null, "create capture blob");
         blob.setPos(player.position());
         try {
-            require(player.startRiding(blob, true, true), "mount blob"); blob.tick();
+            require(player.startRiding(blob, true), "mount blob"); blob.tick();
             player.stopRiding(); require(player.getVehicle() == blob, "ordinary dismount still requires escape");
             var canceled = new EntityTravelToDimensionEvent(player, level.dimension()); canceled.setCanceled(true);
-            NeoForge.EVENT_BUS.post(canceled);
+            MinecraftForge.EVENT_BUS.post(canceled);
             require(player.getVehicle() == blob, "canceled teleport does not release capture");
             var destination = Vec3.atCenterOf(at.east(3));
+            var nether = level.getServer().getLevel(net.minecraft.world.level.Level.NETHER);
+            require(nether != null, "nether exists"); nether.getChunkAt(at);
             java.util.function.Consumer<EntityTravelToDimensionEvent> cancelTravel = event -> {
                 if (event.getEntity() == player) event.setCanceled(true);
             };
-            NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, cancelTravel);
+            MinecraftForge.EVENT_BUS.addListener(EventPriority.LOWEST, cancelTravel);
             try {
-                require(player.teleport(new TeleportTransition(level, destination, Vec3.ZERO, 0, 0, TeleportTransition.DO_NOTHING)) == null,
+                require(player.changeDimension(nether, fixedTeleporter(destination)) == null,
                         "late listener cancels actual teleport");
                 require(player.getVehicle() == blob && blob.getPassengers().contains(player),
                         "late-canceled actual teleport must retain capture");
-            } finally { NeoForge.EVENT_BUS.unregister(cancelTravel); }
-            require(player.teleport(new TeleportTransition(level, player.position(), Vec3.ZERO, 0, 0, TeleportTransition.DO_NOTHING)
-                    .transitionAsPassenger()) == player, "passenger transition succeeds");
+            } finally { MinecraftForge.EVENT_BUS.unregister(cancelTravel); }
+            require(blob.teleportTo(level, player.getX(), player.getY(), player.getZ(), java.util.Set.of(), 0, 0), "passenger transition succeeds");
             require(player.getVehicle() == blob && blob.getPassengers().contains(player), "passenger transition preserves capture");
-            require(player.teleport(new TeleportTransition(level, destination, Vec3.ZERO, 0, 0, TeleportTransition.DO_NOTHING)) == player,
+            require(player.teleportTo(level, destination.x, destination.y, destination.z, java.util.Set.of(), 0, 0),
                     "same-level teleport succeeds");
             require(player.getVehicle() == null && blob.getPassengers().isEmpty(), "same-level teleport clears both mount references");
             require(player.position().distanceTo(destination) < .001, "same-level teleport reaches destination");
-            require(player.startRiding(blob, true, true), "recapture before cross-level teleport"); blob.tick();
-            var nether = level.getServer().getLevel(net.minecraft.world.level.Level.NETHER);
-            require(nether != null, "nether exists"); nether.getChunkAt(at);
-            require(player.teleport(new TeleportTransition(nether, destination, Vec3.ZERO, 0, 0, TeleportTransition.DO_NOTHING)) == player,
+            require(player.startRiding(blob, true), "recapture before cross-level teleport"); blob.tick();
+            require(player.changeDimension(nether, fixedTeleporter(destination)) == player,
                     "cross-level teleport succeeds");
             require(player.level() == nether && player.getVehicle() == null && blob.getPassengers().isEmpty(),
                     "cross-level teleport has no old-world mount references");
@@ -182,45 +185,44 @@ public final class AuditPortChecks {
     private static void rejectedHit(ServerLevel level, BlockPos at) {
         var difficulty = level.getDifficulty();
         var player = player(level, at);
-        var blob = ModEntities.MUDDY_BLOB.get().create(level, EntitySpawnReason.TRIGGERED);
+        var blob = ModEntities.MUDDY_BLOB.get().create(level);
         require(blob != null, "create combat blob"); blob.setPos(player.position());
         try {
             level.getServer().setDifficulty(Difficulty.HARD, true);
-            require(blob.hurtServer(level, level.damageSources().generic(), 1), "initial damage starts invulnerability window");
+            require(blob.hurt(level.damageSources().generic(), 1), "initial damage starts invulnerability window");
             var sword = new ItemStack(Items.WOODEN_SWORD); player.setItemInHand(InteractionHand.MAIN_HAND, sword);
-            require(!blob.hurtServer(level, level.damageSources().playerAttack(player), 1), "equal damage inside invulnerability window is rejected");
+            require(!blob.hurt(level.damageSources().playerAttack(player), 1), "equal damage inside invulnerability window is rejected");
             require(player.getMainHandItem() == sword && blob.removeWhenFarAway(10000), "rejected damage cannot steal equipment");
         } finally { blob.discard(); discardPlayer(player); level.getServer().setDifficulty(difficulty, true); }
     }
     private static void mobTeleport(ServerLevel level, BlockPos at) {
-        Entity victim = net.minecraft.world.entity.EntityType.PIG.create(level, EntitySpawnReason.TRIGGERED);
-        var blob = ModEntities.MUDDY_BLOB.get().create(level, EntitySpawnReason.TRIGGERED);
+        Entity victim = EntityType.PIG.create(level);
+        var blob = ModEntities.MUDDY_BLOB.get().create(level);
         require(victim != null && blob != null, "create captured mob");
         victim.setPos(Vec3.atCenterOf(at)); blob.setPos(victim.position());
         try {
-            require(victim.startRiding(blob, true, true), "mount captured mob"); blob.tick();
+            require(victim.startRiding(blob, true), "mount captured mob"); blob.tick();
             victim.stopRiding(); require(victim.getVehicle() == blob, "ordinary mob dismount remains constrained");
-            require(victim.teleport(new TeleportTransition(level, victim.position(), Vec3.ZERO, 0, 0, TeleportTransition.DO_NOTHING)
-                    .transitionAsPassenger()) == victim, "mob passenger transition succeeds");
+            require(blob.teleportTo(level, victim.getX(), victim.getY(), victim.getZ(), java.util.Set.of(), 0, 0), "mob passenger transition succeeds");
             require(victim.getVehicle() == blob, "mob passenger transition retains mount");
             var destination = Vec3.atCenterOf(at.east(3));
+            var nether = level.getServer().getLevel(net.minecraft.world.level.Level.NETHER);
+            require(nether != null, "nether exists"); nether.getChunkAt(at);
             var original = victim;
             java.util.function.Consumer<EntityTravelToDimensionEvent> cancelTravel = event -> {
                 if (event.getEntity() == original) event.setCanceled(true);
             };
-            NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, cancelTravel);
+            MinecraftForge.EVENT_BUS.addListener(EventPriority.LOWEST, cancelTravel);
             try {
-                require(victim.teleport(new TeleportTransition(level, destination, Vec3.ZERO, 0, 0, TeleportTransition.DO_NOTHING)) == null,
+                require(victim.changeDimension(nether, fixedTeleporter(destination)) == null,
                         "late listener cancels actual mob teleport");
                 require(victim.getVehicle() == blob && blob.getPassengers().contains(victim), "canceled mob teleport retains capture");
-            } finally { NeoForge.EVENT_BUS.unregister(cancelTravel); }
-            require(victim.teleport(new TeleportTransition(level, destination, Vec3.ZERO, 0, 0, TeleportTransition.DO_NOTHING)) == victim,
+            } finally { MinecraftForge.EVENT_BUS.unregister(cancelTravel); }
+            require(victim.teleportTo(level, destination.x, destination.y, destination.z, java.util.Set.of(), 0, 0),
                     "same-level mob teleport succeeds");
             require(victim.getVehicle() == null && blob.getPassengers().isEmpty(), "same-level mob teleport clears capture");
-            require(victim.startRiding(blob, true, true), "recapture mob"); blob.tick();
-            var nether = level.getServer().getLevel(net.minecraft.world.level.Level.NETHER);
-            require(nether != null, "nether exists"); nether.getChunkAt(at);
-            Entity transferred = victim.teleport(new TeleportTransition(nether, destination, Vec3.ZERO, 0, 0, TeleportTransition.DO_NOTHING));
+            require(victim.startRiding(blob, true), "recapture mob"); blob.tick();
+            Entity transferred = victim.changeDimension(nether, fixedTeleporter(destination));
             require(transferred != null, "cross-level mob teleport succeeds");
             victim = transferred;
             require(victim.level() == nether && victim.getVehicle() == null && blob.getPassengers().isEmpty(),
@@ -242,10 +244,10 @@ public final class AuditPortChecks {
                 var tool = new ItemStack(Items.SHEARS); player.setItemInHand(InteractionHand.MAIN_HAND, tool);
                 var hit = new BlockHitResult(Vec3.atCenterOf(at), Direction.UP, at, false);
                 player.getAbilities().mayBuild = false;
-                state.useItemOn(tool, level, player, InteractionHand.MAIN_HAND, hit);
+                state.use(level, player, InteractionHand.MAIN_HAND, hit);
                 require(level.getBlockState(at).equals(state) && tool.getDamageValue() == 0, id + " unauthorized use cannot remove block or damage tool");
                 player.getAbilities().mayBuild = true;
-                require(state.useItemOn(tool, level, player, InteractionHand.MAIN_HAND, hit).consumesAction(), id + " permitted harvest");
+                require(state.use(level, player, InteractionHand.MAIN_HAND, hit).consumesAction(), id + " permitted harvest");
                 require(level.getBlockState(at).isAir() && tool.getDamageValue() == 1, id + " successful harvest wears shears exactly once");
             }
         } finally {
@@ -255,7 +257,7 @@ public final class AuditPortChecks {
     }
     private static void discardPlayer(ServerPlayer player) {
         player.discard();
-        ((EmbeddedChannel) player.connection.getConnection().channel()).finishAndReleaseAll();
+        ((EmbeddedChannel) player.connection.connection.channel()).finishAndReleaseAll();
     }
     private static void unloadedNeighbors(ServerLevel level) {
         // A FULL center does not require a FULL east neighbor. Choose a fresh
@@ -275,12 +277,12 @@ public final class AuditPortChecks {
         try {
             // Direct chunk placement avoids vanilla neighbor-shape notifications,
             // which can themselves load the east chunk before the callback is tested.
-            level.getChunkAt(at).setBlockState(at, ModBlocks.byId("vore_hole").defaultBlockState(), 0);
+            level.getChunkAt(at).setBlockState(at, ModBlocks.byId("vore_hole").defaultBlockState(), false);
             require(!level.hasChunkAt(at.east()), "hole fixture placement must start with unloaded east neighbor");
             com.mfqm.morefunquicksandmod.gameplay.MediumReactions.validateHole("vore_hole", level, at);
             require(level.getBlockState(at).is(ModBlocks.byId("vore_hole")) && !level.hasChunkAt(at.east()),
                     "possible unloaded parent defers orphan-hole removal without loading its chunk: state=" + level.getBlockState(at) + " eastLoaded=" + level.hasChunkAt(at.east()));
-        } finally { level.getChunkAt(at).setBlockState(at, previous, 0); }
+        } finally { level.getChunkAt(at).setBlockState(at, previous, false); }
     }
     private static void require(boolean value, String message) { if (!value) throw new IllegalStateException(message); }
     private AuditPortChecks() {}

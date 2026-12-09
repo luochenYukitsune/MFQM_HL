@@ -3,6 +3,7 @@ package com.mfqm.morefunquicksandmod.block;
 import com.mfqm.morefunquicksandmod.gameplay.MediumReactions;
 import com.mfqm.morefunquicksandmod.gameplay.SinkingMaterial;
 import com.mfqm.morefunquicksandmod.registry.ModBlocks;
+import com.mfqm.morefunquicksandmod.registry.ModEntities;
 import com.mfqm.morefunquicksandmod.registry.ModItems;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -13,21 +14,20 @@ import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.enchantment.EnchantmentHelper;
+import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.RenderShape;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
 import net.minecraft.world.level.block.state.properties.IntegerProperty;
-import net.minecraft.world.level.block.entity.BlockEntity;
-import net.minecraft.world.item.enchantment.EnchantmentHelper;
-import net.minecraft.world.item.enchantment.Enchantments;
-import net.minecraft.core.registries.Registries;
-import net.minecraft.world.level.redstone.Orientation;
 import net.minecraft.world.level.pathfinder.PathComputationType;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.shapes.CollisionContext;
@@ -64,7 +64,7 @@ public class LegacyStateBlock extends Block {
     }
     @Override protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) { builder.add(VARIANT); }
 
-    @Override protected VoxelShape getCollisionShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
+    @Override public VoxelShape getCollisionShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
         int variant = state.getValue(VARIANT);
         return switch (legacyId) {
             case "mud" -> switch (mudDepth(state, level, pos)) {
@@ -119,7 +119,7 @@ public class LegacyStateBlock extends Block {
                 ? Blocks.AIR.defaultBlockState() : level.getBlockState(pos);
     }
 
-    @Override protected VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
+    @Override public VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
         return switch (legacyId) {
             case "leaves_pile" -> LEAVES_PILE_SHAPE;
             case "custom_lily_pad" -> LILY_PAD_SHAPE;
@@ -132,13 +132,13 @@ public class LegacyStateBlock extends Block {
     }
     public static double mossBottom(BlockState state) { return switch (state.getValue(VARIANT)) { case 0, 2, 3, 5, 6 -> -.8; default -> 0; }; }
     public static double mossTop(BlockState state) { return switch (state.getValue(VARIANT)) { case 0, 2, 6 -> 0; case 1, 3, 5 -> .2; default -> 1; }; }
-    @Override protected RenderShape getRenderShape(BlockState state) {
+    @Override public RenderShape getRenderShape(BlockState state) {
         return legacyId.equals("vore_hole") || legacyId.equals("meat_hole") ? RenderShape.INVISIBLE : RenderShape.MODEL;
     }
-    @Override protected boolean isPathfindable(BlockState state, PathComputationType type) {
-        return SinkingMaterial.byId(legacyId) == null && super.isPathfindable(state, type);
+    @Override public boolean isPathfindable(BlockState state, BlockGetter level, BlockPos pos, PathComputationType type) {
+        return SinkingMaterial.byId(legacyId) == null && super.isPathfindable(state, level, pos, type);
     }
-    @Override protected boolean canSurvive(BlockState state, LevelReader level, BlockPos pos) {
+    @Override public boolean canSurvive(BlockState state, LevelReader level, BlockPos pos) {
         var below = level.getBlockState(pos.below());
         return switch (legacyId) {
             case "moor_grass" -> !below.isAir() && below.getFluidState().isEmpty();
@@ -149,11 +149,11 @@ public class LegacyStateBlock extends Block {
             default -> true;
         };
     }
-    @Override protected void onPlace(BlockState state, Level level, BlockPos pos, BlockState old, boolean moved) {
+    @Override public void onPlace(BlockState state, Level level, BlockPos pos, BlockState old, boolean moved) {
         super.onPlace(state, level, pos, old, moved);
         if (!level.isClientSide()) level.scheduleTick(pos, this, legacyId.equals("gas") ? 10 : 20);
     }
-    @Override protected void neighborChanged(BlockState state, Level level, BlockPos pos, Block block, Orientation orientation, boolean moved) {
+    @Override public void neighborChanged(BlockState state, Level level, BlockPos pos, Block block, BlockPos fromPos, boolean moved) {
         if (level instanceof ServerLevel server) {
             if (!state.canSurvive(level, pos)) { level.destroyBlock(pos, true); return; }
             if (legacyId.equals("sandstone_trap") && level.hasNeighborSignal(pos)) MediumReactions.triggerTrap(server, pos);
@@ -161,17 +161,28 @@ public class LegacyStateBlock extends Block {
             server.scheduleTick(pos, this, 10);
         }
     }
-    @Override protected void randomTick(BlockState state, ServerLevel level, BlockPos pos, RandomSource random) {
+    @Override public void randomTick(BlockState state, ServerLevel level, BlockPos pos, RandomSource random) {
         MediumReactions.tick(legacyId, state, level, pos, random);
     }
-    @Override protected void tick(BlockState state, ServerLevel level, BlockPos pos, RandomSource random) {
+    @Override public void tick(BlockState state, ServerLevel level, BlockPos pos, RandomSource random) {
         MediumReactions.tick(legacyId, state, level, pos, random);
         if (level.getBlockState(pos).is(this) && (legacyId.equals("gas") || legacyId.equals("vore_hole") || legacyId.equals("meat_hole"))) {
             level.scheduleTick(pos, this, legacyId.equals("gas") ? 10 : 20);
         }
         if (level.getBlockState(pos).is(this) && (legacyId.equals("meat_wall") && state.getValue(VARIANT) == 10 || legacyId.equals("blossom") && state.getValue(VARIANT) == 11)) level.scheduleTick(pos, this, 100);
     }
-    @Override protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hit) {
+    @Override public InteractionResult use(BlockState state, Level level, BlockPos pos, Player player, InteractionHand hand, BlockHitResult hit) {
+        ItemStack stack = player.getItemInHand(hand);
+        if (stack.is(Items.SHEARS) && (legacyId.equals("leaves_pile") || legacyId.equals("tendrils") || legacyId.equals("moor_grass"))) {
+            if (!player.mayBuild() || !level.mayInteract(player, pos) || !player.mayUseItemAt(pos, hit.getDirection(), stack))
+                return InteractionResult.FAIL;
+            if (!level.isClientSide()) {
+                Block.dropResources(state, level, pos, level.getBlockEntity(pos), player, stack);
+                level.removeBlock(pos, false);
+                stack.hurtAndBreak(1, player, p -> p.broadcastBreakEvent(hand));
+            }
+            return InteractionResult.SUCCESS;
+        }
         int variant = state.getValue(VARIANT);
         if (legacyId.equals("moor_grass") && variant == 5) {
             if (!level.isClientSide()) {
@@ -182,19 +193,6 @@ public class LegacyStateBlock extends Block {
         }
         return InteractionResult.PASS;
     }
-    @Override protected InteractionResult useItemOn(ItemStack stack, BlockState state, Level level, BlockPos pos, Player player, InteractionHand hand, BlockHitResult hit) {
-        if (stack.is(Items.SHEARS) && (legacyId.equals("leaves_pile") || legacyId.equals("tendrils") || legacyId.equals("moor_grass"))) {
-            if (!player.mayBuild() || !level.mayInteract(player, pos) || !player.mayUseItemAt(pos, hit.getDirection(), stack))
-                return InteractionResult.FAIL;
-            if (!level.isClientSide()) {
-                Block.dropResources(state, level, pos, level.getBlockEntity(pos), player, stack);
-                level.removeBlock(pos, false);
-                stack.hurtAndBreak(1, player, hand);
-            }
-            return InteractionResult.SUCCESS;
-        }
-        return super.useItemOn(stack, state, level, pos, player, hand, hit);
-    }
     @Override public void playerDestroy(Level level, Player player, BlockPos pos, BlockState state, BlockEntity entity, ItemStack tool) {
         if (legacyId.equals("sinking_clay") && state.getValue(VARIANT) < 7) {
             if (!level.isClientSide()) level.setBlock(pos, state.setValue(VARIANT, 7), 3);
@@ -202,13 +200,12 @@ public class LegacyStateBlock extends Block {
         }
         super.playerDestroy(level, player, pos, state, entity, tool);
         if (!(level instanceof ServerLevel server)) return;
-        boolean silk = EnchantmentHelper.getItemEnchantmentLevel(server.registryAccess().lookupOrThrow(Registries.ENCHANTMENT).getOrThrow(Enchantments.SILK_TOUCH), tool) > 0;
-        if (!silk && legacyId.equals("mire")) level.setBlock(pos, ModBlocks.byId("liquid_mire").defaultBlockState().setValue(net.minecraft.world.level.block.LiquidBlock.LEVEL, 4), 3);
+        boolean silk = EnchantmentHelper.getItemEnchantmentLevel(Enchantments.SILK_TOUCH, tool) > 0;
+        if (!silk && legacyId.equals("mire")) level.setBlock(pos, ModBlocks.byId("liquid_mire").defaultBlockState().setValue(LiquidBlock.LEVEL, 4), 3);
         if (!silk && legacyId.equals("wet_peat")) level.setBlock(pos, ModBlocks.byId("stable_liquid_mire").defaultBlockState(), 3);
         if (legacyId.equals("honeycomb")) {
             if (state.getValue(VARIANT) == 0 && server.random.nextBoolean()) {
-                var type = net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getValue(net.minecraft.resources.Identifier.fromNamespaceAndPath(com.mfqm.morefunquicksandmod.MFQM.MOD_ID, "bee"));
-                var bee = type.create(server, net.minecraft.world.entity.EntitySpawnReason.TRIGGERED);
+                var bee = ModEntities.BEE.get().create(server);
                 if (bee != null) { bee.setPos(pos.getX() + .5, pos.getY(), pos.getZ() + .5); server.addFreshEntity(bee); }
             }
             if (!silk && state.getValue(VARIANT) == 2) level.setBlock(pos, ModBlocks.byId("honey").defaultBlockState(), 3);

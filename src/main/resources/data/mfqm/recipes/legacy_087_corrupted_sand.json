@@ -1,0 +1,24 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "result": {
+    "item": "mfqm:corrupted_sand",
+    "count": 4
+  },
+  "pattern": [
+    "cdc",
+    "dpd",
+    "cdc"
+  ],
+  "key": {
+    "d": {
+      "item": "minecraft:dirt"
+    },
+    "c": {
+      "item": "minecraft:soul_sand"
+    },
+    "p": {
+      "item": "mfqm:sinking_potion"
+    }
+  }
+}

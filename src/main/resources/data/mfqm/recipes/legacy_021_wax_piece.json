@@ -1,0 +1,20 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "result": {
+    "item": "mfqm:wax_piece",
+    "count": 9
+  },
+  "pattern": [
+    "hhh",
+    "w  "
+  ],
+  "key": {
+    "h": {
+      "tag": "minecraft:wool"
+    },
+    "w": {
+      "item": "minecraft:water_bucket"
+    }
+  }
+}

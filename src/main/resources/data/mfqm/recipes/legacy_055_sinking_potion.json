@@ -1,0 +1,26 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "result": {
+    "item": "mfqm:sinking_potion",
+    "count": 1
+  },
+  "ingredients": [
+    {
+      "type": "forge:partial_nbt",
+      "item": "minecraft:potion",
+      "nbt": {
+        "Potion": "minecraft:water"
+      }
+    },
+    {
+      "item": "mfqm:corrupted_sand"
+    }
+  ],
+  "forge:conditions": [
+    {
+      "type": "mfqm:item_enabled",
+      "item": "sinking_potion"
+    }
+  ]
+}

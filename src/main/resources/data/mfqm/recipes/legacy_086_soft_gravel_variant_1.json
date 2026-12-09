@@ -1,0 +1,24 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "result": {
+    "item": "mfqm:soft_gravel_variant_1",
+    "count": 4
+  },
+  "pattern": [
+    "cmc",
+    "mwm",
+    "cmc"
+  ],
+  "key": {
+    "c": {
+      "item": "minecraft:clay_ball"
+    },
+    "m": {
+      "item": "mfqm:soft_gravel"
+    },
+    "w": {
+      "item": "minecraft:water_bucket"
+    }
+  }
+}

@@ -1,5 +1,6 @@
 package com.mfqm.morefunquicksandmod.client;
 
+import com.mfqm.morefunquicksandmod.CompatMath;
 import com.mfqm.morefunquicksandmod.client.CoatingVoxels.Vec;
 import com.mfqm.morefunquicksandmod.gameplay.ResidualDragRules;
 
@@ -18,19 +19,19 @@ public final class FootprintStrandStyle {
 
     public static double maxHorizontal(double strength) {
         if (!Double.isFinite(strength) || strength <= 0.0) return 0.0;
-        double clamped = Math.clamp(strength, 0.0, 1.0);
+        double clamped = CompatMath.clamp(strength, 0.0, 1.0);
         return 0.55 + 0.45 * clamped;
     }
 
     public static double maxVertical(double strength) {
         if (!Double.isFinite(strength) || strength <= 0.0) return 0.0;
-        double clamped = Math.clamp(strength, 0.0, 1.0);
+        double clamped = CompatMath.clamp(strength, 0.0, 1.0);
         return 0.65 + 0.45 * clamped;
     }
 
     public static int strandCount(double strength) {
         if (!Double.isFinite(strength) || strength <= 0.0) return 0;
-        double clamped = Math.clamp(strength, 0.0, 1.0);
+        double clamped = CompatMath.clamp(strength, 0.0, 1.0);
         if (clamped >= 0.68) return 4;
         if (clamped >= 0.34) return 3;
         return 2;
@@ -38,7 +39,7 @@ public final class FootprintStrandStyle {
 
     public static double footWidth(double length, double strength, int variation, String material) {
         if (!Double.isFinite(length) || !Double.isFinite(strength) || strength <= 0.0) return 0.0;
-        double clamped = Math.clamp(strength, 0.0, 1.0);
+        double clamped = CompatMath.clamp(strength, 0.0, 1.0);
         double base = WetAdhesiveStyle.width(Math.max(0.0, length), variation, material);
         // Keep footprint strands slenderer than deep-pool tethers while scaling smoothly with residue.
         return base * (0.42 + 0.34 * clamped);
@@ -76,11 +77,11 @@ public final class FootprintStrandStyle {
         if (maxH <= 0.0 || maxV <= 0.0) return 0.0;
         if (horizontal >= maxH || Math.abs(vertical) >= maxV) return 0.0;
         double ratio = Math.max(horizontal / maxH, Math.abs(vertical) / maxV);
-        double stretchFade = ratio <= 0.72 ? 1.0 : Math.clamp(1.0 - (ratio - 0.72) / 0.28, 0.0, 1.0);
+        double stretchFade = ratio <= 0.72 ? 1.0 : CompatMath.clamp(1.0 - (ratio - 0.72) / 0.28, 0.0, 1.0);
         if (stretchFade <= 0.0) return 0.0;
-        double residueFade = 0.35 + 0.65 * Math.clamp(strength, 0.0, 1.0);
-        double breakFade = 1.0 - Math.clamp(recoil, 0.0, 1.0);
-        return Math.clamp(stretchFade * residueFade * breakFade * CoatingAppearance.strandOpacity(material), 0.0, 1.0);
+        double residueFade = 0.35 + 0.65 * CompatMath.clamp(strength, 0.0, 1.0);
+        double breakFade = 1.0 - CompatMath.clamp(recoil, 0.0, 1.0);
+        return CompatMath.clamp(stretchFade * residueFade * breakFade * CoatingAppearance.strandOpacity(material), 0.0, 1.0);
     }
 
     public static boolean shouldRetire(double horizontal, double vertical, int ageTicks, double strength) {

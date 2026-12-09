@@ -1,0 +1,27 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "result": {
+    "item": "mfqm:coil",
+    "count": 1
+  },
+  "pattern": [
+    "x",
+    "s",
+    "x"
+  ],
+  "key": {
+    "x": {
+      "item": "minecraft:iron_ingot"
+    },
+    "s": {
+      "item": "minecraft:obsidian"
+    }
+  },
+  "forge:conditions": [
+    {
+      "type": "mfqm:item_enabled",
+      "item": "coil"
+    }
+  ]
+}

@@ -1,27 +1,25 @@
 package com.mfqm.morefunquicksandmod.data;
 
 import com.mfqm.morefunquicksandmod.MFQM;
-import com.mfqm.morefunquicksandmod.tags.MfqmTags;
 import com.mfqm.morefunquicksandmod.registry.ModFluids;
-import net.minecraft.resources.Identifier;
-import net.minecraft.core.HolderLookup;
-import net.minecraft.core.registries.Registries;
-import net.minecraft.data.PackOutput;
-import net.minecraft.data.tags.TagsProvider;
-import net.minecraft.world.level.material.Fluid;
-
+import com.mfqm.morefunquicksandmod.tags.MfqmTags;
 import java.util.concurrent.CompletableFuture;
+import javax.annotation.Nullable;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.data.PackOutput;
+import net.minecraft.data.tags.FluidTagsProvider;
+import net.minecraftforge.common.data.ExistingFileHelper;
 
-public final class ModFluidTagProvider extends TagsProvider<Fluid> {
-    public ModFluidTagProvider(PackOutput output, CompletableFuture<HolderLookup.Provider> lookupProvider) {
-        super(output, Registries.FLUID, lookupProvider, MFQM.MOD_ID);
+public final class ModFluidTagProvider extends FluidTagsProvider {
+    public ModFluidTagProvider(PackOutput output, CompletableFuture<HolderLookup.Provider> lookupProvider, @Nullable ExistingFileHelper existingFileHelper) {
+        super(output, lookupProvider, MFQM.MOD_ID, existingFileHelper);
     }
 
     @Override
     protected void addTags(HolderLookup.Provider provider) {
         ModFluids.entries().keySet().forEach(id -> {
-            getOrCreateRawBuilder(MfqmTags.QUICKSAND_FLUIDS).addElement(Identifier.fromNamespaceAndPath(MFQM.MOD_ID, id));
-            getOrCreateRawBuilder(MfqmTags.QUICKSAND_FLUIDS).addElement(Identifier.fromNamespaceAndPath(MFQM.MOD_ID, "flowing_" + id));
+            getOrCreateRawBuilder(MfqmTags.QUICKSAND_FLUIDS).addElement(MFQM.id(id));
+            getOrCreateRawBuilder(MfqmTags.QUICKSAND_FLUIDS).addElement(MFQM.id("flowing_" + id));
         });
     }
 }

@@ -1,5 +1,6 @@
 package com.mfqm.morefunquicksandmod.client;
 
+import com.mfqm.morefunquicksandmod.CompatMath;
 import com.mfqm.morefunquicksandmod.client.CoatingVoxels.Vec;
 import java.lang.management.ManagementFactory;
 import java.util.Arrays;
@@ -27,7 +28,7 @@ public final class WetAdhesiveBenchmark {
         if(!Double.isFinite(sink))throw new AssertionError("invalid benchmark output");
     }
     private static Result timed(boolean optimized,int segments,com.sun.management.ThreadMXBean allocations) {
-        int frames=10;long thread=Thread.currentThread().threadId();
+        int frames=10;long thread=Thread.currentThread().getId();
         long before=allocations.isThreadAllocatedMemoryEnabled()?allocations.getThreadAllocatedBytes(thread):-1;
         long start=System.nanoTime();run(optimized,segments,frames);long elapsed=System.nanoTime()-start;
         long after=before<0?-1:allocations.getThreadAllocatedBytes(thread);
@@ -43,7 +44,7 @@ public final class WetAdhesiveBenchmark {
             double width=.02+.025*CompactStrandStyle.variation(seed^37);
             var mesh=optimized?WetAdhesiveStyle.attachedTube(root,hit,leg,segments,width,width,seed)
                     :WetAdhesiveStyleTest.referenceAttached(root,hit,leg,segments,width,width,seed);
-            checksum+=mesh.size();if(!mesh.isEmpty())checksum+=mesh.getFirst().a().x()+mesh.getFirst().normal().y();
+            checksum+=mesh.size();if(!mesh.isEmpty())checksum+=CompatMath.first(mesh).a().x()+CompatMath.first(mesh).normal().y();
         }
         sink=checksum;
     }

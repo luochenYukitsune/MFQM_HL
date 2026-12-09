@@ -1,0 +1,30 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "result": {
+    "item": "mfqm:life_jacket",
+    "count": 1
+  },
+  "pattern": [
+    "l l",
+    "wlw",
+    "nln"
+  ],
+  "key": {
+    "l": {
+      "item": "minecraft:leather"
+    },
+    "w": {
+      "item": "mfqm:wax_piece"
+    },
+    "n": {
+      "item": "minecraft:string"
+    }
+  },
+  "forge:conditions": [
+    {
+      "type": "mfqm:item_enabled",
+      "item": "life_jacket"
+    }
+  ]
+}

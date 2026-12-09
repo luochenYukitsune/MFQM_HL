@@ -1,0 +1,30 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "result": {
+    "item": "mfqm:filter",
+    "count": 2
+  },
+  "pattern": [
+    " w ",
+    "ici",
+    " w "
+  ],
+  "key": {
+    "i": {
+      "item": "minecraft:iron_ingot"
+    },
+    "w": {
+      "tag": "minecraft:wool"
+    },
+    "c": {
+      "item": "minecraft:charcoal"
+    }
+  },
+  "forge:conditions": [
+    {
+      "type": "mfqm:item_enabled",
+      "item": "filter"
+    }
+  ]
+}

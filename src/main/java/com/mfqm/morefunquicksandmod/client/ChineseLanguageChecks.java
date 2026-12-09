@@ -6,14 +6,14 @@ import com.mfqm.morefunquicksandmod.MFQM;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.language.I18n;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceLocation;
 
 /** Resource and actual language-manager checks in the isolated packaged client. */
 final class ChineseLanguageChecks {
     static void run(Minecraft game) throws java.io.IOException {
-        var container=net.neoforged.fml.ModList.get().getModContainerById(MFQM.MOD_ID).orElseThrow();
-        var factory=container.getCustomExtension(net.neoforged.neoforge.client.gui.IConfigScreenFactory.class).orElseThrow();
-        require(factory.createScreen(container,game.screen)!=null,"configuration screen factory");
+        var container=net.minecraftforge.fml.ModList.get().getModContainerById(MFQM.MOD_ID).orElseThrow();
+        var factory=container.getCustomExtension(net.minecraftforge.client.ConfigScreenHandler.ConfigScreenFactory.class).orElseThrow();
+        require(factory.screenFunction().apply(game,game.screen)!=null,"configuration screen factory");
         JsonObject english=read(game,"en_us"),chinese=read(game,"zh_cn");
         for(var entry:english.entrySet()) {
             require(chinese.has(entry.getKey()),"Chinese translation missing: "+entry.getKey());
@@ -37,7 +37,7 @@ final class ChineseLanguageChecks {
                 english.size(),chinese.size(),active);
     }
     private static JsonObject read(Minecraft game,String locale) throws java.io.IOException {
-        try(var reader=game.getResourceManager().getResource(Identifier.fromNamespaceAndPath(MFQM.MOD_ID,"lang/"+locale+".json"))
+        try(var reader=game.getResourceManager().getResource(MFQM.id("lang/"+locale+".json"))
                 .orElseThrow().openAsReader()) {return JsonParser.parseReader(reader).getAsJsonObject();}
     }
     private static java.util.List<String> formats(String value) {

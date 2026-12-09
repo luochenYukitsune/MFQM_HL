@@ -1,0 +1,22 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "result": {
+    "item": "mfqm:splash_sinking_potion",
+    "count": 1
+  },
+  "ingredients": [
+    {
+      "item": "mfqm:sinking_potion"
+    },
+    {
+      "item": "minecraft:gunpowder"
+    }
+  ],
+  "forge:conditions": [
+    {
+      "type": "mfqm:item_enabled",
+      "item": "splash_sinking_potion"
+    }
+  ]
+}

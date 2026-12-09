@@ -40,7 +40,7 @@ class ViscosityLauncherTest(unittest.TestCase):
         self.assertIn("-Dmfqm.viscosityFlightChecks=true\n", actual)
 
     def test_dedicated_instance_stays_inside_workspace(self):
-        expected = ROOT / "run/1.21.11/viscosity-client"
+        expected = ROOT / "run/1.20.1/viscosity-client"
         self.assertEqual(workspace_path(expected), expected.resolve())
         with self.assertRaisesRegex(ValueError, "escapes the workspace"):
             workspace_path(ROOT.parent / "desktop-export")

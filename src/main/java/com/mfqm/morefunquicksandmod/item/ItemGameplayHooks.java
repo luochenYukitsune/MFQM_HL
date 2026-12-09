@@ -4,7 +4,7 @@ import com.mfqm.morefunquicksandmod.gameplay.GlueColors;
 import com.mfqm.morefunquicksandmod.registry.ModItems;
 import java.util.Map;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionHand;
@@ -12,8 +12,8 @@ import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
 import net.minecraft.world.item.ItemUtils;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
@@ -22,8 +22,9 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.gameevent.GameEvent;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
-import net.neoforged.bus.api.IEventBus;
-import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
+import net.minecraftforge.event.entity.player.PlayerInteractEvent;
+import net.minecraftforge.eventbus.api.IEventBus;
+import net.minecraftforge.registries.ForgeRegistries;
 
 public final class ItemGameplayHooks {
     private static final Map<String, String> BUCKETS = Map.ofEntries(
@@ -42,7 +43,7 @@ public final class ItemGameplayHooks {
         }
     }
     private static void onItem(PlayerInteractEvent.RightClickItem event) {
-        if (collect(event.getLevel(), event.getEntity(), event.getHand(), Item.getPlayerPOVHitResult(event.getLevel(), event.getEntity(), ClipContext.Fluid.SOURCE_ONLY))) {
+        if (collect(event.getLevel(), event.getEntity(), event.getHand(), Pov.hit(event.getLevel(), event.getEntity(), ClipContext.Fluid.SOURCE_ONLY))) {
             event.setCancellationResult(InteractionResult.SUCCESS); event.setCanceled(true);
         }
     }
@@ -52,8 +53,8 @@ public final class ItemGameplayHooks {
         BlockPos pos = hit.getBlockPos();
         if (!level.mayInteract(player, pos) || !player.mayUseItemAt(pos, hit.getDirection(), held)) return false;
         BlockState state = level.getBlockState(pos);
-        var id = BuiltInRegistries.BLOCK.getKey(state.getBlock());
-        if (!id.getNamespace().equals("mfqm")) return false;
+        ResourceLocation id = ForgeRegistries.BLOCKS.getKey(state.getBlock());
+        if (id == null || !id.getNamespace().equals("mfqm")) return false;
         ItemStack filled;
         if (id.getPath().equals("brown_clay")) {
             String item = state.getValue(LegacyBlockItem.VARIANT) < 4 ? "brown_clay_bucket" : "mineral_clay_bucket";
@@ -73,6 +74,12 @@ public final class ItemGameplayHooks {
             level.gameEvent(player, GameEvent.FLUID_PICKUP, pos);
         }
         return true;
+    }
+    private static final class Pov extends Item {
+        private Pov() { super(new Properties()); }
+        static BlockHitResult hit(Level level, Player player, ClipContext.Fluid fluid) {
+            return getPlayerPOVHitResult(level, player, fluid);
+        }
     }
     private ItemGameplayHooks() {}
 }
