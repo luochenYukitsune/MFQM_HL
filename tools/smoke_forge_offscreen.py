@@ -9,7 +9,7 @@ import re
 import shutil
 import subprocess
 import sys
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 import uuid
 from zipfile import ZipFile
 
@@ -17,7 +17,7 @@ from smoke_installed_client import ROOT, java_argument, sha256, workspace_path
 
 MINECRAFT = "1.20.1"
 FORGE = "1.20.1-47.4.28"
-MAVEN = "https://maven.minecraftforge.net/net/minecraftforge/forge/"
+MAVEN = "https://maven.minecraftforge.net/releases/net/minecraftforge/forge/"
 MOJANG_VERSION = "da2429a8f122eb71e48cf7f70a996536fba55088"
 INSTALLER_SHA1 = "585dd6071897becaed3b09bff4c3d9559e0cbc75"
 FPM = "firstperson-forge-2.7.3-mc1.20.1.jar"
@@ -35,8 +35,10 @@ def fetch(path, url, expected, algorithm="sha1"):
         return
     path.parent.mkdir(parents=True, exist_ok=True)
     partial = path.with_suffix(path.suffix + ".part")
+    # Forge's public repository rejects Python's generic urllib user agent.
+    request = Request(url, headers={"User-Agent": "MFQM-Forge-Offscreen-CI/1.0"})
     try:
-        with urlopen(url, timeout=60) as source, partial.open("wb") as target:
+        with urlopen(request, timeout=60) as source, partial.open("wb") as target:
             shutil.copyfileobj(source, target)
         if digest(partial, algorithm) != expected:
             raise ValueError(f"Unexpected {algorithm} for {path.name}")
@@ -186,6 +188,8 @@ def main():
     game = workspace_path(ROOT / "build/forge-offscreen")
     runtime = prepare_runtime(game, jar, java)
     fpm = workspace_path(ROOT / "run/compat" / FPM)
+    if fpm.is_file() and sha256(fpm) != FPM_SHA256:
+        raise ValueError(f"{FPM} already exists with a different digest; leaving it untouched")
     fetch(fpm, FPM_URL, FPM_SHA256, "sha256")
 
     env = {key: value for key, value in os.environ.items()
