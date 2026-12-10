@@ -13,6 +13,22 @@ final class RenderedAdhesiveSurface {
     static Root root(Level level,BlockPos cell,String material,Vec3 desired,double radius) {
         return root(cell,minimumHeight(level,cell,material),desired,radius,0,0,1);
     }
+    /** Client verifier: the flattened root cap has six triangles sharing the root center. */
+    static boolean containsRootCap(AdhesiveTetherRenderer.Filament strand,Vec3 origin,BlockPos cell,double height) {
+        var root=strand.root();
+        var center=new CoatingVoxels.Vec(root.x,root.y,root.z);
+        int faces=0;
+        for(var face:strand.geometry()) {
+            var vertices=java.util.List.of(face.a(),face.b(),face.c(),face.d());
+            if(!vertices.contains(center))continue;
+            faces++;
+            for(var p:vertices) {
+                double x=origin.x+p.x()-cell.getX(),y=origin.y+p.y()-cell.getY(),z=origin.z+p.z()-cell.getZ();
+                if(!(x>0 && x<1 && y>0 && y<height && z>0 && z<1))return false;
+            }
+        }
+        return faces==6;
+    }
     /** Reuse the same sampled surface for all independent strands at this contact. */
     static Root root(BlockPos cell,double height,Vec3 desired,double radius,long seed,int index,int count) {
         if(height<=0)return null;

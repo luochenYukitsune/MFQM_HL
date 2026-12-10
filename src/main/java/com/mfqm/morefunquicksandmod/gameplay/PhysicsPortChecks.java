@@ -10,6 +10,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.TransientCraftingContainer;
@@ -20,6 +21,7 @@ import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.storage.ServerLevelData;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -220,12 +222,71 @@ public final class PhysicsPortChecks {
             require(level.getBlockState(origin).is(ModBlocks.byId("meat_hole")), "directional wall creates matching mouth");
             require(level.getBlockEntity(south) instanceof com.mfqm.morefunquicksandmod.blockentity.MechanismBlockEntity, "meat wall has registered behavior block entity");
             passed.add("wetness/heat/crust/gas/orphan-mouth/directional-mouth/block-entity lifecycles");
+            verifyItemTicks(level, origin, saved);
+            passed.add("native item ticks: safe medium survival, dry reset, same-tick deduplication, and hazardous removal only on tick 201");
+            passed.add("native item expiry runs before post-tick sinking physics");
             return List.copyOf(passed);
         } finally {
             if (pig != null) pig.discard();
             for (var entry : saved.entrySet()) level.setBlock(entry.getKey(), entry.getValue(), 3);
         }
     }
+
+    private static void verifyItemTicks(ServerLevel level, BlockPos origin, Map<BlockPos, BlockState> saved) {
+        BlockPos floor = origin.below();
+        saved.putIfAbsent(floor, level.getBlockState(floor));
+        level.setBlock(floor, Blocks.STONE.defaultBlockState(), 2);
+        double x = origin.getX() + .5, y = origin.getY() + .25, z = origin.getZ() + .5;
+        var item = new ItemEntity(level, x, y, z, new ItemStack(Items.COBBLESTONE), 0, 0, 0);
+        item.setNeverPickUp();
+        var expiring = new ItemEntity(level, x, y, z, new ItemStack(Items.COBBLESTONE), 0, 0, 0);
+        expiring.setNeverPickUp();
+        expiring.setNoGravity(true);
+        expiring.lifespan = 1;
+        var data = (ServerLevelData) level.getLevelData();
+        long originalTime = level.getGameTime();
+        long time = originalTime;
+        try {
+            var state = QuicksandPhysics.state(item);
+            require(QuicksandPhysics.state(item) == state, "server drop retains one sinking capability instance");
+            // Run native entity dispatch in the synchronous smoke harness, without waiting for world ticks.
+            level.setBlock(origin, ModBlocks.byId("quicksand").defaultBlockState(), 2);
+            for (int contact = 1; contact <= 201; contact++) {
+                data.setGameTime(++time);
+                level.tickNonPassenger(item);
+                require(item.isAlive() && state.material.equals("quicksand") && state.contactTicks == contact,
+                        "a real drop survives safe quicksand contact tick " + contact);
+            }
+            level.setBlock(origin, Blocks.AIR.defaultBlockState(), 2);
+            data.setGameTime(++time);
+            level.tickNonPassenger(item);
+            require(item.isAlive() && state.material.isEmpty() && state.contactTicks == 0,
+                    "a dry item tick resets contact");
+
+            level.setBlock(origin, ModBlocks.byId("swallowing_flesh").defaultBlockState(), 2);
+            for (int contact = 1; contact <= 200; contact++) {
+                data.setGameTime(++time);
+                level.tickNonPassenger(item);
+                require(item.isAlive() && state.material.equals("swallowing_flesh") && state.contactTicks == contact,
+                        "a real drop survives hazardous contact tick " + contact);
+            }
+            level.tickNonPassenger(item);
+            require(item.isAlive() && state.contactTicks == 200, "repeated dispatch in the same world tick cannot consume the drop");
+            data.setGameTime(++time);
+            level.tickNonPassenger(item);
+            require(item.isRemoved() && state.contactTicks == 201, "hazardous contact consumes the drop on tick 201");
+
+            var expiringState = QuicksandPhysics.state(expiring);
+            level.tickNonPassenger(expiring);
+            require(expiring.isRemoved() && expiringState.contactTicks == 0 && expiring.getDeltaMovement().lengthSqr() == 0,
+                    "post-tick physics skips a drop discarded by vanilla/Forge expiry");
+        } finally {
+            item.discard();
+            expiring.discard();
+            data.setGameTime(originalTime);
+        }
+    }
+
     private static void require(boolean result, String message) {
         if (!result) throw new IllegalStateException("MFQM physics verification failed: " + message);
     }

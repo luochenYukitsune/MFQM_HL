@@ -162,7 +162,7 @@ public final class CoatingClientChecks {
                     require(GlueCoatingRenderer.flatSubmissions()>flat+20,"zero thickness actually selects flat geometry");
                     ModConfig.CLIENT.coatingThickness.set(1.);
                     MFQM.LOGGER.info("MFQM_COATING_DISPLAY_CONTROLS_COMPLETE zeroOpacityHidden=true zeroThicknessFlat=true");
-                    if(!FirstPersonCompatibility.present()){complete(game);return;}
+                    if(!FirstPersonCompatibility.present()){startTetherFixture(game);return;}
                     setHandMode("OFF");firstPersonBodies=MuddyPlayerLayer.firstPersonBodies();phase=6;ticks=0;
                 }
                 case 9->{
@@ -171,20 +171,12 @@ public final class CoatingClientChecks {
                     require(game.player.isCrouching() && !game.player.getMainHandItem().isEmpty(),"actual crouching and held-item first-person view");
                     require(MuddyPlayerLayer.firstPersonBodies()>firstPersonBodies+20,"coating follows native crouching/held-item body");
                     MFQM.LOGGER.info("MFQM_FIRSTPERSON_MODEL_COMPLETE nativeBody=true hiddenHead=true vanillaHands=true crouchingHeldItem=true headLevel3Dry=true flight=false");
-                    game.player.input=new Input();ready=false;
-                    var id=game.player.getUUID();game.getSingleplayerServer().execute(()->{
-                        try {
-                            ModConfig.SERVER.creativeGroundPhysics.set(true);
-                            var player=game.getSingleplayerServer().getPlayerList().getPlayer(id);
-                            for(int x=181;x<=185;x++)for(int z=-2;z<=2;z++)player.level().setBlock(new BlockPos(x,253,z),com.mfqm.morefunquicksandmod.block.StickyBoardBlock.coatedState(7),2);
-                            player.teleportTo(player.serverLevel(),183.5,253.0625,0,Set.of(),0,82);ready=true;
-                        }catch(Throwable e){game.execute(()->fail(game,e));}
-                    });
-                    FirstPersonTetherProof.reset();phase=10;ticks=0;
+                    startTetherFixture(game);
                 }
                 case 10->{
                     if(!ready || ticks<55)return;
                     require(QuicksandPhysics.state(game.player).adhesiveConnections>0,"real coated board has synchronized tethers");
+                    if(!FirstPersonCompatibility.present()){immediateOnly("without_fpm");complete(game);return;}
                     aligned("standing");FirstPersonTetherProof.reset();
                     game.player.input=trappedInput(0,true);phase=11;ticks=0;
                 }
@@ -200,11 +192,13 @@ public final class CoatingClientChecks {
                 }
                 case 13->{
                     if(ticks<25)return;require(!FirstPersonCompatibility.hasCameraFeet() && FirstPersonTetherProof.samples()==0,"third person does not reuse first-person frame");
+                    immediateOnly("third_person");
                     Class.forName("dev.tr7zw.firstperson.api.FirstPersonAPI").getMethod("setEnabled",boolean.class).invoke(null,false);
-                    game.options.setCameraType(CameraType.FIRST_PERSON);phase=14;ticks=0;
+                    game.options.setCameraType(CameraType.FIRST_PERSON);FirstPersonTetherProof.reset();phase=14;ticks=0;
                 }
                 case 14->{
                     if(ticks<25)return;require(!FirstPersonCompatibility.hasCameraFeet() && FirstPersonTetherProof.samples()==0,"F6 off clears stale camera feet");
+                    immediateOnly("fpm_disabled");
                     Class.forName("dev.tr7zw.firstperson.api.FirstPersonAPI").getMethod("setEnabled",boolean.class).invoke(null,true);
                     ready=false;var id=game.player.getUUID();game.getSingleplayerServer().execute(()->{
                         try {
@@ -257,10 +251,29 @@ public final class CoatingClientChecks {
     private static Input trappedInput(int direction,boolean crouch,boolean jump) {
         return new Input(){@Override public void tick(boolean slow,float multiplier){up=direction>0;down=direction<0;forwardImpulse=direction;jumping=jump;shiftKeyDown=crouch;}};
     }
+    private static void startTetherFixture(Minecraft game) {
+        game.player.input=new Input();ready=false;
+        var id=game.player.getUUID();game.getSingleplayerServer().execute(()->{
+            try {
+                ModConfig.SERVER.creativeGroundPhysics.set(true);
+                var player=game.getSingleplayerServer().getPlayerList().getPlayer(id);
+                for(int x=181;x<=185;x++)for(int z=-2;z<=2;z++)player.level().setBlock(new BlockPos(x,253,z),com.mfqm.morefunquicksandmod.block.StickyBoardBlock.coatedState(7),2);
+                player.teleportTo(player.serverLevel(),183.5,253.0625,0,Set.of(),0,82);ready=true;
+            }catch(Throwable e){game.execute(()->fail(game,e));}
+        });
+        FirstPersonTetherProof.reset();phase=10;ticks=0;
+    }
     private static void aligned(String stage) {
         require(FirstPersonTetherProof.samples()>20,"actual body and tethers submit in the same frames "+stage);
         require(FirstPersonTetherProof.error()<.012,"native first-person foot and tether alignment "+stage+" error="+FirstPersonTetherProof.error());
+        require(FirstPersonTetherProof.deferred()>=FirstPersonTetherProof.samples() && FirstPersonTetherProof.immediate()==0
+                && FirstPersonTetherProof.duplicates()==0,"local first-person tethers submit only once, after entities "+stage);
         MFQM.LOGGER.info("MFQM_FIRSTPERSON_TETHER_ALIGNMENT stage={} samples={} maxError={}",stage,FirstPersonTetherProof.samples(),FirstPersonTetherProof.error());
+    }
+    private static void immediateOnly(String stage) {
+        require(FirstPersonTetherProof.immediate()>0 && FirstPersonTetherProof.deferred()==0 && FirstPersonTetherProof.duplicates()==0,
+                "ordinary local tethers still submit once in the entity pass "+stage);
+        MFQM.LOGGER.info("MFQM_TETHER_ENTITY_PASS stage={} submissions={}",stage,FirstPersonTetherProof.immediate());
     }
     private static boolean verifyCompactBundles(Minecraft game) {
         var helpers=game.level.getEntitiesOfClass(com.mfqm.morefunquicksandmod.entity.AdhesiveTetherEntity.class,game.player.getBoundingBox().inflate(12),e->e.target()==game.player && !e.breaking());
@@ -302,9 +315,9 @@ public final class CoatingClientChecks {
                 require(unstretchedWidth>=.03-1e-9 && unstretchedWidth<=.048+1e-9,
                         "actual randomized glue strip stays within its thicker visible width range");
                 var root=origin.add(filament.root());var cell=net.minecraft.core.BlockPos.containing(root);
-                double minimum=RenderedAdhesiveSurface.minimumHeight(game.level,cell,helper.material()),radius=filament.rootWidth();
-                require(minimum>0 && root.y-radius>cell.getY() && root.y+radius<cell.getY()+minimum,"entire root cap stays under the lowest actual fluid corner");
-                require(root.x-radius>cell.getX() && root.x+radius<cell.getX()+1 && root.z-radius>cell.getZ() && root.z+radius<cell.getZ()+1,"entire root cap stays inside its medium cell sides");
+                double minimum=RenderedAdhesiveSurface.minimumHeight(game.level,cell,helper.material());
+                require(RenderedAdhesiveSurface.containsRootCap(filament,origin,cell,minimum),
+                        "every emitted root cap vertex stays inside the medium cell and below its lowest rendered corner");
                 var profile=com.mfqm.morefunquicksandmod.gameplay.AdhesionController.profile(helper.material());
                 require(profile!=null && filament.end().subtract(filament.root()).horizontalDistance()<=profile.maxDistance()+CompactStrandStyle.HORIZONTAL_MARGIN+1e-6
                         && Math.abs(origin.y+filament.end().y-(cell.getY()+minimum))<=profile.verticalDistance()+CompactStrandStyle.VERTICAL_MARGIN+1e-6,

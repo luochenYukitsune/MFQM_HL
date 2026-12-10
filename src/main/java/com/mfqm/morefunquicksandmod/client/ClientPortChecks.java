@@ -3,6 +3,8 @@ package com.mfqm.morefunquicksandmod.client;
 import com.mfqm.morefunquicksandmod.MFQM;
 import com.mfqm.morefunquicksandmod.registry.*;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Gui;
+import net.minecraft.client.gui.screens.controls.KeyBindsList;
 import net.minecraft.client.renderer.texture.MissingTextureAtlasSprite;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.CreativeModeTabs;
@@ -12,6 +14,7 @@ import net.minecraftforge.client.extensions.common.IClientFluidTypeExtensions;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
+import net.minecraftforge.fml.util.ObfuscationReflectionHelper;
 
 /** Enabled only by -PmfqmClientChecks in a copied isolated save. */
 @Mod.EventBusSubscriber(modid = MFQM.MOD_ID, value = Dist.CLIENT)
@@ -199,7 +202,8 @@ public final class ClientPortChecks {
     }
     private static void verifyNoInputHint(Minecraft game) {
         try {
-            var field=net.minecraft.client.gui.Gui.class.getDeclaredField("overlayMessageString");field.setAccessible(true);
+            // Forge resolves the SRG names in both the official and development launchers.
+            var field=ObfuscationReflectionHelper.findField(Gui.class,"f_92990_"); // overlayMessageString
             String sentinel="MFQM optional input hint check";
             game.gui.setOverlayMessage(net.minecraft.network.chat.Component.literal(sentinel),false);
             MfqmClient.tick();
@@ -212,16 +216,16 @@ public final class ClientPortChecks {
         try {
             var screen=new net.minecraft.client.gui.screens.controls.KeyBindsScreen(new net.minecraft.client.gui.screens.PauseScreen(false),game.options);
             game.setScreen(screen);
-            var list=screen.children().stream().filter(child->child instanceof net.minecraft.client.gui.screens.controls.KeyBindsList)
-                    .map(child->(net.minecraft.client.gui.screens.controls.KeyBindsList)child).findFirst().orElseThrow();
+            var list=screen.children().stream().filter(KeyBindsList.class::isInstance)
+                    .map(KeyBindsList.class::cast).findFirst().orElseThrow();
+            var key=ObfuscationReflectionHelper.findField(KeyBindsList.KeyEntry.class,"f_193910_");
+            var hasCollision=ObfuscationReflectionHelper.findField(KeyBindsList.KeyEntry.class,"f_268447_");
             list.refreshEntries();int entries=0,optional=0;
-            for(var entry:list.children())if(entry instanceof net.minecraft.client.gui.screens.controls.KeyBindsList.KeyEntry) {
-                var field=entry.getClass().getDeclaredField("key");field.setAccessible(true);
-                var mapping=(net.minecraft.client.KeyMapping)field.get(entry);entries++;
+            for(var entry:list.children())if(entry instanceof KeyBindsList.KeyEntry) {
+                var mapping=(net.minecraft.client.KeyMapping)key.get(entry);entries++;
                 if(mapping.getName().equals("key.mfqm.struggle"))optional++;
                 if(!enabled && mapping==game.options.keySwapOffhand) {
-                    var collision=entry.getClass().getDeclaredField("hasCollision");collision.setAccessible(true);
-                    require(!collision.getBoolean(entry),"disabled F is excluded from actual vanilla menu conflict marking");
+                    require(!hasCollision.getBoolean(entry),"disabled F is excluded from actual vanilla menu conflict marking");
                 }
             }
             require(optional==(enabled?1:0),"actual key menu visibility follows setting immediately");return entries;

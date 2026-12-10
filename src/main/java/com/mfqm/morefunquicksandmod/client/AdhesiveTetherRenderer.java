@@ -5,17 +5,28 @@ import com.mfqm.morefunquicksandmod.ModConfig;
 import com.mfqm.morefunquicksandmod.entity.AdhesiveTetherEntity;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import java.util.ArrayList;
+import java.util.List;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.OutlineBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
+import net.minecraftforge.client.event.RenderLevelStageEvent;
 
 /** Wet foot films and independent complete volumetric strands; physics is server-owned. */
 public final class AdhesiveTetherRenderer extends EntityRenderer<AdhesiveTetherEntity> {
     private static final boolean COLLECT_CHECK_STATE=Boolean.getBoolean("mfqm.clientChecks");
+    private static final List<Deferred> DEFERRED = new ArrayList<>();
+    private static Entity deferredTarget;
+    private static PoseStack entityPassPose;
+    private record Deferred(AdhesiveTetherRenderer renderer, AdhesiveTetherEntity entity,
+                            float yaw, float tick, MultiBufferSource buffer, int packedLight) {}
     private final AdhesiveFeetSampler feet;
     record Filament(Vec3 root,Vec3 end,double width,double rootWidth,SkinSurfaceContact.Hit attachment,java.util.List<CoatingVoxels.Quad> geometry){}
     static final class PackedQuads {
@@ -198,24 +209,96 @@ public final class AdhesiveTetherRenderer extends EntityRenderer<AdhesiveTetherE
     private static void appendFaded(java.util.List<CoatingVoxels.Quad> output,java.util.List<CoatingVoxels.Quad> mesh,double opacity) {
         for(var q:mesh)output.add(opacity>=1?q:new CoatingVoxels.Quad(q.a(),q.b(),q.c(),q.d(),q.normal(),CoatingAppearance.tint(q.color(),0xffffffff,opacity)));
     }
+
+    static void beginFrame() {
+        deferredTarget = null;
+        entityPassPose = null;
+        DEFERRED.clear();
+    }
+
+    static void beginEntityPass(RenderLevelStageEvent event) {
+        if (ShaderCompatibility.shadowPass()) return;
+        beginFrame();
+        var camera = event.getCamera();
+        if (!camera.isDetached() && FirstPersonCompatibility.enabledForCamera(camera.getEntity())) {
+            deferredTarget = camera.getEntity();
+            entityPassPose = event.getPoseStack();
+        }
+    }
+
+    static void renderDeferred(RenderLevelStageEvent event) {
+        if (ShaderCompatibility.shadowPass()) return;
+        deferredTarget = null;
+        entityPassPose = null;
+        if (DEFERRED.isEmpty()) return;
+
+        // This is the live world stack after FPM rendered and restored the camera player.
+        // Batch all late tethers with the same translucent render type and quad sorting.
+        var camera = event.getCamera().getPosition();
+        var pose = event.getPoseStack();
+        boolean drewAny = false;
+        try {
+            for (var draw : DEFERRED) {
+                drewAny |= draw.renderer().renderTether(draw.entity(), draw.yaw(), draw.tick(),
+                        pose, draw.buffer(), draw.packedLight(), camera);
+            }
+        } finally {
+            DEFERRED.clear();
+        }
+        if (drewAny) Minecraft.getInstance().renderBuffers().bufferSource()
+                .endBatch(RenderType.entityTranslucent(TranslucentGeometry.TEXTURE));
+    }
+
     @Override public void render(AdhesiveTetherEntity entity,float entityYaw,float tick,PoseStack pose,MultiBufferSource buffer,int packedLight) {
+        // Only defer calls already accepted by LevelRenderer's entity/chunk visibility checks.
+        // Keep outline draws on their original path, but retain shader mods' entity buffer wrappers.
+        if (deferredTarget != null && pose == entityPassPose && !entity.breaking() && entity.target() == deferredTarget
+                && !FirstPersonCompatibility.hasCameraFeet() && !ShaderCompatibility.shadowPass()
+                && !(buffer instanceof OutlineBufferSource)) {
+            DEFERRED.add(new Deferred(this, entity, entityYaw, tick, buffer, packedLight));
+            return;
+        }
+        renderTether(entity, entityYaw, tick, pose, buffer, packedLight, null);
+    }
+
+    private boolean renderTether(AdhesiveTetherEntity entity,float entityYaw,float tick,PoseStack pose,MultiBufferSource buffer,int packedLight,Vec3 camera) {
         State state=sampleState(entity,tick,packedLight);
-        if(!state.visible)return;
-        Vec3 entityPos=entity.getPosition(tick);
-        Vec3 renderOffset=getRenderOffset(entity,tick);
+        if(!state.visible)return false;
+        // A missing FPM body (e.g. vetoed by an activation handler) still draws once with
+        // the ordinary foot sampler. Only the origin differs between the two draw paths.
+        Vec3 origin=camera!=null?camera:renderOrigin(entity,tick);
         pose.pushPose();
-        pose.translate(state.x-entityPos.x-renderOffset.x,state.y-entityPos.y-renderOffset.y,state.z-entityPos.z-renderOffset.z);
-        FirstPersonTetherProof.tether(pose,state.foot,state.side,state.local);
-        var strands=state.strands;var packed=state.packedStrands;var membrane=state.membrane;
-        int light=state.lightCoords,color=CoatingAppearance.tint(state.color,0xffebebeb,1);
-        double textureOpacity=.70;
-        VertexConsumer vertices=buffer.getBuffer(RenderType.entityTranslucent(TranslucentGeometry.TEXTURE));
-        PoseStack.Pose matrix=pose.last();
-        if(packed!=null)packed.emitAll(vertices,matrix,color,light,textureOpacity);
-        else for(var q:strands)TranslucentGeometry.quad(vertices,matrix,q,color,light,textureOpacity);
-        for(var q:membrane)TranslucentGeometry.quad(vertices,matrix,q,color,light,textureOpacity);
-        pose.popPose();
-        super.render(entity,entityYaw,tick,pose,buffer,packedLight);
+        try {
+            pose.translate(state.x-origin.x,state.y-origin.y,state.z-origin.z);
+            var strands=state.strands;var packed=state.packedStrands;var membrane=state.membrane;
+            int light=state.lightCoords,color=CoatingAppearance.tint(state.color,0xffebebeb,1);
+            double textureOpacity=.70;
+            VertexConsumer vertices=buffer.getBuffer(RenderType.entityTranslucent(TranslucentGeometry.TEXTURE));
+            PoseStack.Pose matrix=pose.last();
+            if(packed!=null)packed.emitAll(vertices,matrix,color,light,textureOpacity);
+            else for(var q:strands)TranslucentGeometry.quad(vertices,matrix,q,color,light,textureOpacity);
+            for(var q:membrane)TranslucentGeometry.quad(vertices,matrix,q,color,light,textureOpacity);
+            FirstPersonTetherProof.tether(pose,state.foot,state.side,state.local,entity.getId(),camera!=null);
+        } finally {
+            pose.popPose();
+        }
+        if (camera == null) {
+            super.render(entity,entityYaw,tick,pose,buffer,packedLight);
+        } else {
+            // Base entity labels need the dispatcher's entity-relative origin, not the tether root.
+            Vec3 offset=renderOrigin(entity,tick).subtract(camera);
+            pose.pushPose();
+            try {
+                pose.translate(offset.x,offset.y,offset.z);
+                super.render(entity,entityYaw,tick,pose,buffer,packedLight);
+            } finally {
+                pose.popPose();
+            }
+        }
+        return true;
+    }
+    private Vec3 renderOrigin(AdhesiveTetherEntity entity,float tick) {
+        return FirstPersonCompatibility.renderPosition(entity,tick).add(getRenderOffset(entity,tick));
     }
     private static CoatingVoxels.Vec vector(Vec3 p){return new CoatingVoxels.Vec(p.x,p.y,p.z);}
     private static Vec3 point(CoatingVoxels.Vec p){return new Vec3(p.x(),p.y(),p.z());}

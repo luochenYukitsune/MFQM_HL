@@ -896,5 +896,13 @@
   "block.mfqm.black_glue": "Чёрный клей",
   "fluid.mfqm.black_glue": "Чёрный клей",
   "mfqm.configuration.persistentSoleResidue": "Стойкий клей на подошвах (до смывания)",
-  "mfqm.configuration.persistentSoleResidue.tooltip": "Если включено, остаточный клей на подошвах, замедление, следы и покрытие ступней не исчезают при ходьбе и смываются только водой или дождём. Управляется сервером."
+  "mfqm.configuration.persistentSoleResidue.tooltip": "Если включено, остаточный клей на подошвах, замедление, следы и покрытие ступней не исчезают при ходьбе и смываются только водой или дождём. Управляется сервером.",
+  "mfqm.configuration.forge.remote_server": "Эти настройки задаёт удалённый сервер.",
+  "mfqm.configuration.forge.local_world_required": "Откройте локальный мир для настройки его сервера.",
+  "mfqm.configuration.forge.not_loaded": "Forge не загрузил эти настройки.",
+  "mfqm.configuration.forge.context_changed": "Настройки выгружены. Откройте раздел заново.",
+  "mfqm.configuration.forge.save_failed": "Не удалось сохранить. Повторите попытку или проверьте журнал игры.",
+  "mfqm.configuration.forge.saving": "Сохранение настроек мира…",
+  "mfqm.configuration.forge.invalid_number": "Исправьте выделенные числа перед сохранением.",
+  "mfqm.configuration.forge.range": "Допустимый диапазон: от %1$s до %2$s включительно"
 }

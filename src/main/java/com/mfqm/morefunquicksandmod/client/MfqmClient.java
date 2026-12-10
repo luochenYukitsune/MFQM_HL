@@ -17,15 +17,11 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.model.geom.ModelLayerLocation;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.renderer.entity.ThrownItemRenderer;
 import net.minecraft.client.renderer.entity.player.PlayerRenderer;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.resources.ResourceManager;
@@ -76,7 +72,7 @@ public final class MfqmClient {
         public static void setup(FMLClientSetupEvent event) {
             ModList.get().getModContainerById(MFQM.MOD_ID).ifPresent(container ->
                     container.registerExtensionPoint(ConfigScreenHandler.ConfigScreenFactory.class,
-                            () -> new ConfigScreenHandler.ConfigScreenFactory((minecraft, parent) -> new SimpleConfigScreen(parent))));
+                            () -> new ConfigScreenHandler.ConfigScreenFactory((minecraft, parent) -> new MfqmConfigScreen(parent))));
         }
 
         @SubscribeEvent
@@ -165,6 +161,9 @@ public final class MfqmClient {
     @SubscribeEvent
     public static void playerRenderPre(RenderPlayerEvent.Pre event) {
         StruggleClient.capture(event.getEntity(), event.getRenderer().getModel(), event.getPartialTick());
+        if (event.getEntity() instanceof AbstractClientPlayer player) {
+            FirstPersonCompatibility.beginCapture(player);
+        }
     }
 
     @SubscribeEvent
@@ -185,8 +184,11 @@ public final class MfqmClient {
     }
 
     @SubscribeEvent
-    public static void footprintStrands(RenderLevelStageEvent event) {
-        if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_ENTITIES) {
+    public static void worldRenderStage(RenderLevelStageEvent event) {
+        if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_SKY) {
+            AdhesiveTetherRenderer.beginEntityPass(event);
+        } else if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_ENTITIES) {
+            AdhesiveTetherRenderer.renderDeferred(event);
             FootprintStrandRenderer.render(event);
         }
     }
@@ -195,6 +197,7 @@ public final class MfqmClient {
     public static void renderFrame(TickEvent.RenderTickEvent event) {
         if (event.phase == TickEvent.Phase.START) {
             FirstPersonCompatibility.beginFrame();
+            AdhesiveTetherRenderer.beginFrame();
             FirstPersonTetherProof.beginFrame();
             FlatCoatingTextures.beginFrame();
         }
@@ -373,49 +376,6 @@ public final class MfqmClient {
                 gui.blit(GUI_ICONS_LOCATION, x - i * 8 - 9, y, i < filled ? 16 : 25, 18, 9, 9);
             }
             RenderSystem.disableBlend();
-        }
-    }
-
-    private static final class SimpleConfigScreen extends Screen {
-        private final Screen parent;
-
-        SimpleConfigScreen(Screen parent) {
-            super(Component.translatable("itemGroup.mfqm"));
-            this.parent = parent;
-        }
-
-        @Override
-        protected void init() {
-            int centerX = this.width / 2;
-            int y = this.height / 2 - 24;
-            this.addRenderableWidget(Button.builder(struggleToggleLabel(), button -> {
-                ModConfig.CLIENT.enableStruggleKey.set(!ModConfig.CLIENT.enableStruggleKey.get());
-                ModConfig.CLIENT.enableStruggleKey.save();
-                button.setMessage(struggleToggleLabel());
-            }).bounds(centerX - 110, y, 220, 20).build());
-            this.addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, button -> onClose())
-                    .bounds(centerX - 100, y + 32, 200, 20).build());
-        }
-
-        private static Component struggleToggleLabel() {
-            Component state = ModConfig.CLIENT.enableStruggleKey.get()
-                    ? CommonComponents.OPTION_ON
-                    : CommonComponents.OPTION_OFF;
-            return Component.translatable("mfqm.configuration.enableStruggleKey").append(": ").append(state);
-        }
-
-        @Override
-        public void render(GuiGraphics gui, int mouseX, int mouseY, float partialTick) {
-            this.renderBackground(gui);
-            gui.drawCenteredString(this.font, this.title, this.width / 2, 20, 0xFFFFFF);
-            super.render(gui, mouseX, mouseY, partialTick);
-        }
-
-        @Override
-        public void onClose() {
-            if (this.minecraft != null) {
-                this.minecraft.setScreen(this.parent);
-            }
         }
     }
 

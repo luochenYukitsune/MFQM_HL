@@ -4,7 +4,7 @@
   "package": "com.mfqm.morefunquicksandmod.mixin",
   "compatibilityLevel": "JAVA_17",
   "refmap": "mfqm.refmap.json",
-  "mixins": ["GlueJumpMixin", "CaptureTeleportMixin", "CaptureEntityTeleportMixin", "StructureStartMixin"],
-  "client": ["IrisIdMapMixin", "IrisWaterProgramMixin", "OptionalStruggleMenuMixin", "OptionalStruggleConflictMixin"],
+  "mixins": ["GlueJumpMixin", "ItemEntityMixin", "CaptureTeleportMixin", "CaptureEntityTeleportMixin", "StructureStartMixin"],
+  "client": ["IrisIdMapMixin", "IrisWaterProgramMixin", "OptionalStruggleMenuMixin", "OptionalStruggleConflictMixin", "StruggleArmPoseMixin"],
   "injectors": {"defaultRequire": 1}
 }

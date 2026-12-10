@@ -45,6 +45,7 @@ jobs:
         run: sh ./gradlew build --no-daemon --stacktrace --console=plain
 
       - name: Verify built JAR and ported resources
+        id: jar
         shell: bash
         run: |
           shopt -s nullglob
@@ -64,6 +65,7 @@ jobs:
           echo "Verifying $JAR"
           python tools/verify_jar.py "$JAR"
           python tools/verify_port.py "$JAR"
+          printf 'path=%s\n' "$JAR" >> "$GITHUB_OUTPUT"
 
       - name: Verify connected boards, coating heights, and refreshed textures
         run: |
@@ -126,4 +128,32 @@ jobs:
             !build/libs/*-sources.jar
             !build/libs/*-javadoc.jar
           if-no-files-found: error
+          retention-days: 7
+
+      - name: Install private display and software OpenGL for manual smoke
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          sudo apt-get update
+          # Minecraft eagerly loads the unversioned libflite.so even with narration off.
+          sudo apt-get install -y --no-install-recommends xvfb xauth libgl1 libgl1-mesa-dri libglx-mesa0 flite1-dev
+
+      - name: Run dedicated server smoke and prepare the isolated save
+        if: github.event_name == 'workflow_dispatch'
+        run: python tools/smoke_port.py --reload
+
+      - name: Verify installed Forge and FirstPersonModel offscreen
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          VERIFIED_JAR: ${{ steps.jar.outputs.path }}
+        run: python tools/smoke_forge_offscreen.py "$VERIFIED_JAR"
+
+      - name: Upload manual smoke logs
+        if: always() && github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: forge-offscreen-smoke-logs
+          path: |
+            run/1.20.1/validation/*.log
+            build/forge-offscreen/*.jar.log
+          if-no-files-found: ignore
           retention-days: 7
