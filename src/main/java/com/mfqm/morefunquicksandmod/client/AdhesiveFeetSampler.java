@@ -325,21 +325,9 @@ public final class AdhesiveFeetSampler {
             model.swimAmount=player.getSwimAmount(partialTick);
             var frame=ModConfig.CLIENT.struggleAnimation.get()?StruggleClient.snapshot(player,partialTick):StrugglePose.sample(-1,0,0);
             if(player.isUsingItem() || player.isFallFlying() || player.isPassenger() || player.isSpectator())frame=StrugglePose.sample(-1,0,0);
-            if(frame.amplitude()>0) {
-                model.rightArmPose=StruggleEnumParams.STRUGGLE;
-                model.leftArmPose=HumanoidModel.ArmPose.EMPTY;
-                model.swimAmount=0;
-            }
+            StruggleClient.setModelPose(model,player,frame);
             var pose=preparePose(player,model,partialTick,getRenderOffset(player,partialTick),getAttackAnim(player,partialTick),getBob(player,partialTick),this::setupRotations,this::scale,false);
-            if(frame.amplitude()>0) {
-                model.rightLeg.xRot=(float)frame.rightLeg();
-                model.leftLeg.xRot=(float)frame.leftLeg();
-                model.body.yRot=(float)frame.bodyYaw();
-                model.rightArm.xRot=(float)frame.armPitch();
-                model.leftArm.xRot=(float)frame.armPitch();
-                model.rightArm.zRot=(float)(-.18*frame.amplitude());
-                model.leftArm.zRot=(float)(.18*frame.amplitude());
-            }
+            if(frame.amplitude()>0) StruggleClient.applyModelPose(model,frame);
             var leg=side==0?model.rightLeg:model.leftLeg;
             leg.translateAndRotate(pose);
             var outer=side==0?model.rightPants:model.leftPants;

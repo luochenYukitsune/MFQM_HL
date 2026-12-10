@@ -5,6 +5,6 @@
   "compatibilityLevel": "JAVA_17",
   "refmap": "mfqm.refmap.json",
   "mixins": ["GlueJumpMixin", "ItemEntityMixin", "CaptureTeleportMixin", "CaptureEntityTeleportMixin", "StructureStartMixin"],
-  "client": ["IrisIdMapMixin", "IrisWaterProgramMixin", "OptionalStruggleMenuMixin", "OptionalStruggleConflictMixin"],
+  "client": ["IrisIdMapMixin", "IrisWaterProgramMixin", "OptionalStruggleMenuMixin", "OptionalStruggleConflictMixin", "StruggleArmPoseMixin"],
   "injectors": {"defaultRequire": 1}
 }

@@ -6,7 +6,6 @@ import com.mfqm.morefunquicksandmod.registry.ModEntities;
 import com.mojang.authlib.GameProfile;
 import java.util.UUID;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.model.PlayerModel;
 import net.minecraft.client.model.geom.ModelLayers;
 import net.minecraft.client.player.AbstractClientPlayer;
@@ -37,43 +36,40 @@ public final class StruggleVisualChecks {
             var player=new PlayerModel<AbstractClientPlayer>(game.getEntityModels().bakeLayer(slim?ModelLayers.PLAYER_SLIM:ModelLayers.PLAYER),slim);
             var coating=new LegacyCoatingModel(slim);
             var actor=new RemotePlayer(game.level,new GameProfile(UUID.randomUUID(),"StruggleVisualCheck"));
-            try {
-                for(double depth:new double[]{.1,1.5})for(int side=0;side<2;side++) {
-                    var frame=StrugglePose.sample(6,depth,side);
-                    StruggleClient.setPose(actor,frame);
-                    player.rightArmPose=StruggleEnumParams.STRUGGLE;player.leftArmPose=HumanoidModel.ArmPose.EMPTY;
-                    player.setupAnim(actor,0,0,0,0,0);
-                    coating.rightArmPose=StruggleEnumParams.STRUGGLE;coating.leftArmPose=HumanoidModel.ArmPose.EMPTY;
-                    coating.setupAnim(actor,0,0,0,0,0);
-                    require(Math.abs(player.rightLeg.xRot-frame.rightLeg())<1e-5,"deferred right leg action");
-                    require(Math.abs(player.leftLeg.xRot-frame.leftLeg())<1e-5,"deferred left leg action");
-                    require(Math.abs(player.body.yRot-frame.bodyYaw())<1e-5,"deep body twist");
-                    require(Math.abs(player.rightLeg.xRot-coating.rightLeg.xRot)<1e-6,"coating right leg alignment");
-                    require(Math.abs(player.leftArm.xRot-coating.leftArm.xRot)<1e-6,"coating arm alignment");
-                    player.rightArmPose=HumanoidModel.ArmPose.EMPTY;coating.rightArmPose=HumanoidModel.ArmPose.EMPTY;
-                    StruggleClient.setPose(actor,StrugglePose.sample(-1,0,0));
-                    player.setupAnim(actor,0,0,0,0,0);coating.setupAnim(actor,0,0,0,0,0);
-                    require(Math.abs(player.rightLeg.xRot)<1e-6 && Math.abs(coating.rightLeg.xRot)<1e-6,"finished action resets reused model");
-                    cases++;
-                }
-            } finally { StruggleClient.clearPose(actor); }
+            // Prime vanilla's arm switch before the first custom action, as happens on a live client.
+            player.setupAnim(actor,0,0,0,0,0);
+            coating.setupAnim(actor,0,0,0,0,0);
+            for(double depth:new double[]{.1,1.5})for(int side=0;side<2;side++) {
+                var frame=StrugglePose.sample(6,depth,side);
+                StruggleClient.setModelPose(player,actor,frame);
+                player.setupAnim(actor,0,0,0,0,0);
+                StruggleClient.setModelPose(coating,actor,frame);
+                coating.setupAnim(actor,0,0,0,0,0);
+                require(Math.abs(player.rightLeg.xRot-frame.rightLeg())<1e-5,"deferred right leg action");
+                require(Math.abs(player.leftLeg.xRot-frame.leftLeg())<1e-5,"deferred left leg action");
+                require(Math.abs(player.body.yRot-frame.bodyYaw())<1e-5,"deep body twist");
+                require(Math.abs(player.rightLeg.xRot-coating.rightLeg.xRot)<1e-6,"coating right leg alignment");
+                require(Math.abs(player.leftArm.xRot-coating.leftArm.xRot)<1e-6,"coating arm alignment");
+                require(Math.abs(player.rightPants.xRot-player.rightLeg.xRot)<1e-6,"native outer layer uses the same pose");
+                player.setupAnim(actor,0,0,0,0,0);coating.setupAnim(actor,0,0,0,0,0);
+                require(Math.abs(player.rightLeg.xRot)<1e-6 && Math.abs(coating.rightLeg.xRot)<1e-6,"finished action resets reused model");
+                cases++;
+            }
         }
         var tether=ModEntities.ADHESIVE_TETHER.get().create(game.level);
         var renderer=(AdhesiveTetherRenderer)game.getEntityRenderDispatcher().getRenderer(tether);
         var sampler=renderer.feet();
         for(boolean slim:new boolean[]{false,true})for(int side=0;side<2;side++) {
             var actor=new RemotePlayer(game.level,new GameProfile(UUID.randomUUID(),"CrouchCheck"));
-            try {
-                var state=QuicksandPhysics.state(actor);
-                state.struggleAnimationTick=game.level.getGameTime()-6;state.depth=.1;state.struggleSide=side;
-                var before=sampler.avatar(actor,side,0,slim);
-                actor.setPose(Pose.CROUCHING);
-                var crouched=sampler.avatar(actor,side,0,slim);
-                require(crouched.ankle().z-before.ankle().z<-.23,"crouch includes actual leg local Z offset");
-                require(Math.abs(crouched.ankle().y-before.ankle().y+.125+.2*.9375/16)<1e-5,"crouch includes renderer translation");
-                require(Math.abs(crouched.ankle().distanceTo(crouched.shin())-before.ankle().distanceTo(before.shin()))<1e-5,"crouch bounding box does not shorten the leg");
-                cases++;
-            } finally { StruggleClient.clearPose(actor); }
+            var state=QuicksandPhysics.state(actor);
+            state.struggleAnimationTick=game.level.getGameTime()-6;state.depth=.1;state.struggleSide=side;
+            var before=sampler.avatar(actor,side,0,slim);
+            actor.setPose(Pose.CROUCHING);
+            var crouched=sampler.avatar(actor,side,0,slim);
+            require(crouched.ankle().z-before.ankle().z<-.23,"crouch includes actual leg local Z offset");
+            require(Math.abs(crouched.ankle().y-before.ankle().y+.125+.2*.9375/16)<1e-5,"crouch includes renderer translation");
+            require(Math.abs(crouched.ankle().distanceTo(crouched.shin())-before.ankle().distanceTo(before.shin()))<1e-5,"crouch bounding box does not shorten the leg");
+            cases++;
         }
         for(String kind:new String[]{"cow","pig","sheep"})for(int side=0;side<2;side++) {
             var entity=animalEntity(game,kind,false);

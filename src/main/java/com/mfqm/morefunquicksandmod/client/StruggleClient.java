@@ -3,6 +3,7 @@ package com.mfqm.morefunquicksandmod.client;
 import com.mfqm.morefunquicksandmod.ModConfig;
 import com.mfqm.morefunquicksandmod.gameplay.QuicksandPhysics;
 import com.mojang.math.Axis;
+import java.lang.ref.WeakReference;
 import java.util.Map;
 import java.util.WeakHashMap;
 import net.minecraft.client.Minecraft;
@@ -18,7 +19,8 @@ import net.minecraftforge.client.event.ViewportEvent;
 
 /** Captures synchronized server actions for player models, first-person hands, and camera tilt. */
 public final class StruggleClient {
-    private static final Map<Entity, StrugglePose.Frame> POSES = new WeakHashMap<>();
+    private record ModelPose(WeakReference<LivingEntity> entity, StrugglePose.Frame frame) {}
+    private static final Map<HumanoidModel<?>, ModelPose> POSES = new WeakHashMap<>();
 
     public static StrugglePose.Frame snapshot(Entity entity, float partialTick) {
         var state = QuicksandPhysics.state(entity);
@@ -27,38 +29,36 @@ public final class StruggleClient {
         return StrugglePose.sample(elapsed, state.depth, state.struggleSide);
     }
 
-    public static void setPose(Entity entity, StrugglePose.Frame frame) {
-        if (entity == null) return;
-        if (frame == null) POSES.remove(entity);
-        else POSES.put(entity, frame);
-    }
-
-    public static void clearPose(Entity entity) {
-        if (entity != null) POSES.remove(entity);
-    }
-
-    public static void capture(Entity entity, HumanoidModel<?> model, float partialTick) {
+    public static void capture(LivingEntity entity, HumanoidModel<?> model, float partialTick) {
         var frame = ModConfig.CLIENT.struggleAnimation.get()
                 ? snapshot(entity, partialTick)
                 : StrugglePose.sample(-1, 0, 0);
         // Preserve rescue, bows, consumables and other real use animations.
-        if (entity instanceof LivingEntity living && (living.isUsingItem() || living.isFallFlying() || living.isPassenger() || living.isSpectator())) {
+        if (entity.isUsingItem() || entity.isFallFlying() || entity.isPassenger() || entity.isSpectator()) {
             frame = StrugglePose.sample(-1, 0, 0);
         }
-        POSES.put(entity, frame);
+        setModelPose(model, entity, frame);
+    }
+
+    static void setModelPose(HumanoidModel<?> model, LivingEntity entity, StrugglePose.Frame frame) {
         if (frame.amplitude() > 0) {
-            model.rightArmPose = StruggleEnumParams.STRUGGLE;
+            POSES.put(model, new ModelPose(new WeakReference<>(entity), frame));
+            model.rightArmPose = HumanoidModel.ArmPose.EMPTY;
             model.leftArmPose = HumanoidModel.ArmPose.EMPTY;
             model.swimAmount = 0.0F; // Vanilla swim interpolation would overwrite the custom legs and arms.
+        } else {
+            POSES.remove(model);
         }
     }
 
-    public static void apply(HumanoidModel<?> model, LivingEntity entity) {
-        var frame = POSES.get(entity);
-        if (frame == null && entity != null && ModConfig.CLIENT.struggleAnimation.get()) {
-            frame = snapshot(entity, Minecraft.getInstance().getFrameTime());
-        }
-        if (frame == null || frame.amplitude() <= 0) return;
+    public static boolean applyRightArm(HumanoidModel<?> model, LivingEntity entity) {
+        var pose = POSES.remove(model);
+        if (pose == null || pose.entity().get() != entity) return false;
+        applyModelPose(model, pose.frame());
+        return true;
+    }
+
+    static void applyModelPose(HumanoidModel<?> model, StrugglePose.Frame frame) {
         model.swimAmount = 0.0F;
         model.rightLeg.xRot = (float) frame.rightLeg();
         model.leftLeg.xRot = (float) frame.leftLeg();

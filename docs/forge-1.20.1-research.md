@@ -92,7 +92,7 @@
    - `settings.gradle` 增加 `https://maven.minecraftforge.net/` 与 `https://maven.neoforged.net/releases`。
    - `build.gradle` 使用 `id 'net.neoforged.moddev.legacyforge' version '2.0.150'`、`java.toolchain.languageVersion = JavaLanguageVersion.of(17)`、`archivesName = "MFQM-forge-${minecraft_version}"`、`mixin { add sourceSets.main, 'mfqm.refmap.json' }`。
    - `src/main/resources/META-INF/mods.toml` 替代 `neoforge.mods.toml`（移除 `enumExtensions` 字段，依赖声明改为 `forge` `[47.4,)` 与 `minecraft` `[1.20.1]`）。
-   - `src/main/java/.../client/StruggleEnumParams.java`：改用 1.20.1 原生 `HumanoidModel.ArmPose.create("MFQM_STRUGGLE", false, (model, entity, arm) -> ...)`，删除 `META-INF/enumextensions.json`。
+   - `src/main/java/.../mixin/StruggleArmPoseMixin.java`：在 Forge 的右臂姿势阶段应用一次性挣扎姿势，不使用 `META-INF/enumextensions.json`。正式客户端可能先初始化原版姿势的枚举分发表，运行时再新增 `ArmPose` 会越界。
 2. **`mfqm.mixins.json`（极关键差异）**：
    - **SRG 重混淆**：1.20.1 运行时使用 SRG 混淆名，`mfqm.mixins.json` 必须设 `"compatibilityLevel": "JAVA_17"` 且声明 `"refmap": "mfqm.refmap.json"`。
    - **Vanilla/Forge Mixin 必须移除 `remap = false`**，由 Mixin AP 借助 `namedToIntermediate.tsrg` 生成 `refmap`：
