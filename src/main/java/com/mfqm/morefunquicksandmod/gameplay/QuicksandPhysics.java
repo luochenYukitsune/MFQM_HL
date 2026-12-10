@@ -9,8 +9,6 @@ import com.mfqm.morefunquicksandmod.entity.BlobEntity;
 import com.mfqm.morefunquicksandmod.registry.ModDamageTypes;
 import com.mfqm.morefunquicksandmod.registry.ModEntities;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -41,14 +39,12 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.common.ForgeMod;
-import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.living.LivingEvent;
 import net.minecraftforge.event.entity.living.LivingKnockBackEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.event.entity.player.PlayerInteractEvent;
 import net.minecraftforge.event.level.ExplosionEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
-import net.minecraftforge.fml.LogicalSide;
 import net.minecraftforge.fml.common.Mod;
 import java.util.WeakHashMap;
 import java.lang.ref.WeakReference;
@@ -245,20 +241,9 @@ public final class QuicksandPhysics {
         }
     }
 
-    @SubscribeEvent public static void onLevelTick(TickEvent.LevelTickEvent event) {
-        if (event.side == LogicalSide.SERVER && event.phase == TickEvent.Phase.END && event.level instanceof ServerLevel level) {
-            List<ItemEntity> items = null;
-            for (Entity entity : level.getAllEntities()) {
-                if (entity instanceof ItemEntity item && item.isAlive()) {
-                    if (items == null) items = new ArrayList<>();
-                    items.add(item);
-                }
-            }
-            if (items != null) {
-                for (ItemEntity item : items) {
-                    if (item.isAlive()) tick(item, level);
-                }
-            }
+    public static void onItemTickPost(ItemEntity item) {
+        if (item.level() instanceof ServerLevel level && item.isAlive()) {
+            tick(item, level);
         }
     }
 

@@ -107,6 +107,9 @@ public final class ShaderClientChecks {
                     require(HelperRenderer.bubbleSubmissions()>bubbles,"tiny bubble atlas geometry actually submitted to render pipeline");
                     require(FirstPersonTetherProof.samples()>0,"actual first-person native leg and tether matrices sampled");
                     require(FirstPersonTetherProof.error()<.035,"first-person foot alignment error "+FirstPersonTetherProof.error());
+                    require(FirstPersonTetherProof.deferred()>=FirstPersonTetherProof.samples()
+                            && FirstPersonTetherProof.duplicates()==0 && FirstPersonTetherProof.shadowSubmissions()==0,
+                            "first-person tethers submit once in the main pass, never in the shadow pass");
                     MFQM.LOGGER.info("MFQM_SHADER_FIRSTPERSON_VERIFIED samples={} error={} shadowsSeparate=true",FirstPersonTetherProof.samples(),FirstPersonTetherProof.error());
                     phase=5;ticks=0;screenshot(game,"mfqm-shader-firstperson.png",()->{
                         flat=GlueCoatingRenderer.flatSubmissions();ModConfig.CLIENT.coatingThickness.set(0.);phase=6;ticks=0;

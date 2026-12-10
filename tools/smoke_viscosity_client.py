@@ -32,6 +32,13 @@ def upstream_skin_pack_metadata_error(line, skin_layers, first_person=False, ani
         r'Pack declares support for format 75, but game versions supporting formats 17 to 81 require a supported_formats field\.', line))
 
 
+def upstream_first_person_mixin_notice(line, first_person):
+    # FPM 2.7.3 (hash pinned below) omits this optional declaration. The smoke
+    # still requires its mixins to apply and the first-person pose proof to pass.
+    return first_person and line.rstrip().endswith(
+        '[main/ERROR] [mixin/]: Mixin config firstperson.mixins.json does not specify "minVersion" property')
+
+
 def viscosity_vm(vm, creative_ground_traps, fail_fast=True, flight_controls=False, bounded_only=False, board_visual=False, actions_only=False, coating_only=False, skin_layers=False, coating_visual=False, first_person=False, dynamic_only=False, dynamic_visual=False, animations=False, visual_only=False):
     """Disable broad texture previews; board imagery requires an explicit opt-in."""
     own_flags = re.compile(r"^-Dmfqm\.(?:textureChecks|viscosityChecks|viscosityCreativeGroundTraps|viscosityFailFast|viscosityFlightChecks|clientChecks|installedChecks|boundedOnly|boardVisual|actionsOnly|coatingChecks|coatingSkinLayersExpected|coatingVisual|firstPersonExpected|dynamicAdhesionChecks|dynamicVisual|coatingAnimationsExpected|adhesiveVisualChecks)(?:=|$)")
@@ -151,6 +158,9 @@ def run_locked(game, timeout, creative_ground_traps, fail_fast, flight_controls,
                     print(line.rstrip(), flush=True)
                 if upstream_skin_pack_metadata_error(line, skin_layers, first_person, animations):
                     log.write("KNOWN_UPSTREAM_PACK_METADATA_ERROR_RECORDED\n")
+                    continue
+                if upstream_first_person_mixin_notice(line, first_person):
+                    log.write("KNOWN_UPSTREAM_FIRST_PERSON_MIXIN_NOTICE_RECORDED\n")
                     continue
                 if "Failed to start FML" in line or "MFQM_CLIENT_CHECKS_FAILED" in line or re.search(r"(?:type=ERROR|severity=HIGH|/ERROR\]|\bmain ERROR\b)", line):
                     # Keep the rest of the same failure stack, then stop only our Java PID.

@@ -896,5 +896,13 @@
   "block.mfqm.black_glue": "Black Glue",
   "fluid.mfqm.black_glue": "Black Glue",
   "mfqm.configuration.persistentSoleResidue": "Persistent sole residue (wash-only)",
-  "mfqm.configuration.persistentSoleResidue.tooltip": "When enabled, sticky sole residue, drag, footprints, and sole-level coating persist until washed off in water or rain instead of wearing off while walking. Server-controlled."
+  "mfqm.configuration.persistentSoleResidue.tooltip": "When enabled, sticky sole residue, drag, footprints, and sole-level coating persist until washed off in water or rain instead of wearing off while walking. Server-controlled.",
+  "mfqm.configuration.forge.remote_server": "Only the remote server can change these settings.",
+  "mfqm.configuration.forge.local_world_required": "Open a local world to edit its server settings.",
+  "mfqm.configuration.forge.not_loaded": "Forge has not loaded this configuration.",
+  "mfqm.configuration.forge.context_changed": "Configuration unloaded. Reopen this section to edit it.",
+  "mfqm.configuration.forge.save_failed": "Could not save. Try again or check the game log.",
+  "mfqm.configuration.forge.saving": "Saving world settings…",
+  "mfqm.configuration.forge.invalid_number": "Correct the highlighted numbers before saving.",
+  "mfqm.configuration.forge.range": "Allowed range: %1$s to %2$s (inclusive)"
 }

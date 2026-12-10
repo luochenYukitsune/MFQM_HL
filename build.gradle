@@ -15,7 +15,12 @@ sourceSets.main.resources {
 }
 
 legacyForge {
-    version = forge_version
+    enable {
+        forgeVersion = project.forge_version
+        // The CI binary remap can retain duplicate constructor parameter names.
+        // Use the same recompiled Forge artifacts locally and in CI.
+        disableRecompilation = false
+    }
 
     runs {
         configureEach {

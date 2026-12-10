@@ -81,6 +81,16 @@ class ViscosityLauncherTest(unittest.TestCase):
         self.assertFalse(upstream_skin_pack_metadata_error(line.replace("skinlayers3d", "mfqm"), True))
         self.assertFalse(upstream_skin_pack_metadata_error("[Render thread/ERROR] GPU rendering failed", True))
 
+    def test_first_person_notice_does_not_ignore_mixin_application_errors(self):
+        from smoke_viscosity_client import upstream_first_person_mixin_notice
+
+        line = '[04:48:56] [main/ERROR] [mixin/]: Mixin config firstperson.mixins.json does not specify "minVersion" property\n'
+        self.assertTrue(upstream_first_person_mixin_notice(line, True))
+        self.assertFalse(upstream_first_person_mixin_notice(line, False))
+        self.assertFalse(upstream_first_person_mixin_notice(line.replace("firstperson", "mfqm"), True))
+        self.assertFalse(upstream_first_person_mixin_notice(
+            "[main/ERROR] [mixin/]: Mixin apply failed firstperson.mixins.json", True))
+
     def test_first_person_is_explicit_and_clears_stale_flag(self):
         stale="-Dmfqm.firstPersonExpected=true\n"
         self.assertIn("-Dmfqm.firstPersonExpected=false\n",viscosity_vm(stale,True))

@@ -8,9 +8,11 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraftforge.common.capabilities.Capability;
 import net.minecraftforge.common.capabilities.CapabilityManager;
 import net.minecraftforge.common.capabilities.CapabilityToken;
+import net.minecraftforge.common.capabilities.ICapabilityProvider;
 import net.minecraftforge.common.capabilities.ICapabilitySerializable;
 import net.minecraftforge.common.capabilities.RegisterCapabilitiesEvent;
 import net.minecraftforge.common.util.LazyOptional;
@@ -20,7 +22,7 @@ import net.minecraftforge.eventbus.api.IEventBus;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-/** Forge Capability backing persistent and synchronized {@link SinkingState} on living entities. */
+/** Persistent, synchronized sinking state for living entities and transient contact for server-side drops. */
 public final class SinkingStateCapability {
     public static final ResourceLocation ID = MFQM.id("sinking_state");
     public static final Capability<SinkingState> CAPABILITY = CapabilityManager.get(new CapabilityToken<>() {});
@@ -55,8 +57,11 @@ public final class SinkingStateCapability {
     }
 
     private static void attachCapabilities(AttachCapabilitiesEvent<Entity> event) {
-        if (!(event.getObject() instanceof LivingEntity)) return;
-        Provider provider = new Provider();
+        Entity entity = event.getObject();
+        boolean living = entity instanceof LivingEntity;
+        if (!living && (!(entity instanceof ItemEntity) || entity.level().isClientSide())) return;
+        // Item contact belongs to the current entity instance, not to the save or sync packet.
+        TransientProvider provider = living ? new Provider() : new TransientProvider();
         event.addCapability(ID, provider);
         event.addListener(provider::invalidate);
     }
@@ -97,8 +102,8 @@ public final class SinkingStateCapability {
         }
     }
 
-    public static final class Provider implements ICapabilitySerializable<CompoundTag> {
-        private final SinkingState state = new SinkingState();
+    private static class TransientProvider implements ICapabilityProvider {
+        final SinkingState state = new SinkingState();
         private LazyOptional<SinkingState> optional = LazyOptional.of(() -> state);
 
         @Override
@@ -112,6 +117,12 @@ public final class SinkingStateCapability {
             return LazyOptional.empty();
         }
 
+        public void invalidate() {
+            optional.invalidate();
+        }
+    }
+
+    public static final class Provider extends TransientProvider implements ICapabilitySerializable<CompoundTag> {
         @Override
         public CompoundTag serializeNBT() {
             return state.serializeNBT();
@@ -120,10 +131,6 @@ public final class SinkingStateCapability {
         @Override
         public void deserializeNBT(CompoundTag nbt) {
             state.deserializeNBT(nbt);
-        }
-
-        public void invalidate() {
-            optional.invalidate();
         }
     }
 

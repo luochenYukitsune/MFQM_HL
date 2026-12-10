@@ -896,5 +896,13 @@
   "block.mfqm.black_glue": "黑色胶水",
   "fluid.mfqm.black_glue": "黑色胶水",
   "mfqm.configuration.persistentSoleResidue": "鞋底残胶持久保留（仅水洗清除）",
-  "mfqm.configuration.persistentSoleResidue.tooltip": "开启后，鞋底残留胶质、物理阻尼、脚印与鞋底涂覆不会随走动或时间自然脱落，需涉水或淋雨洗净；关闭后可随走动自然磨掉。服务器设置由服务器决定。"
+  "mfqm.configuration.persistentSoleResidue.tooltip": "开启后，鞋底残留胶质、物理阻尼、脚印与鞋底涂覆不会随走动或时间自然脱落，需涉水或淋雨洗净；关闭后可随走动自然磨掉。服务器设置由服务器决定。",
+  "mfqm.configuration.forge.remote_server": "只有远程服务器能修改这些设置。",
+  "mfqm.configuration.forge.local_world_required": "请打开本地世界以编辑其服务器设置。",
+  "mfqm.configuration.forge.not_loaded": "Forge 尚未加载此配置。",
+  "mfqm.configuration.forge.context_changed": "配置已卸载。请重新打开此页面后编辑。",
+  "mfqm.configuration.forge.save_failed": "保存失败。请重试或查看游戏日志。",
+  "mfqm.configuration.forge.saving": "正在保存世界设置……",
+  "mfqm.configuration.forge.invalid_number": "请修正高亮显示的数值后再保存。",
+  "mfqm.configuration.forge.range": "允许范围：%1$s ～ %2$s（含端点）"
 }
