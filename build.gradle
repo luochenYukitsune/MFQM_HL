@@ -169,6 +169,7 @@ tasks.register('prepareInstalledClient') {
 }
 
 tasks.named('processResources', ProcessResources) {
+    filteringCharset = 'UTF-8'
     def metadata = [mod_version: mod_version, neo_version: neo_version,
                     minecraft_version_range: minecraft_version_range]
     inputs.properties metadata

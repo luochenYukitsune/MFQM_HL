@@ -8,6 +8,8 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
+import time
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
@@ -19,6 +21,10 @@ SEMVER_CORE_STRICT_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
 SUFFIX_RE = re.compile(r"^[A-Za-z][A-Za-z0-9.-]*$")
 HAS_CJK_RE = re.compile(r"[\u4e00-\u9fff]")
 AUTO_RELEASE_SUBJECT_RE = re.compile(r"^release:\s*准备\s+\S+", re.I)
+MAIN_REF = "refs/heads/main"
+FORGE_REF = "refs/heads/1.20.1-forge"
+BOT_NAME = "github-actions[bot]"
+BOT_EMAIL = "41898282+github-actions[bot]@users.noreply.github.com"
 
 
 @dataclass(frozen=True)
@@ -74,16 +80,20 @@ def normalize_suffix(raw: str | None) -> str:
         text = text[1:].strip()
         if not text:
             raise ValueError("字母后缀不能只包含 '-'")
-    if not SUFFIX_RE.fullmatch(text) or ".." in text or text.endswith((".", "-")):
+    if not SUFFIX_RE.fullmatch(text) or ".." in text or text.endswith((".", "-", ".lock")):
         raise ValueError(
-            f"无效的字母后缀 '{raw}': 必须以字母开头，仅含字母、数字、'.' 或 '-'，且不能包含 '..' 或以 '.'/'-' 结尾"
+            f"无效的字母后缀 '{raw}': 必须以字母开头，仅含字母、数字、'.' 或 '-'，且不能包含 '..' 或以 '.'、'-'、'.lock' 结尾"
         )
     return text
 
 
 def read_gradle_properties(path: Path) -> dict[str, str]:
+    return parse_gradle_properties(path.read_text(encoding="utf-8-sig"))
+
+
+def parse_gradle_properties(text: str) -> dict[str, str]:
     props: dict[str, str] = {}
-    for line in path.read_text(encoding="utf-8").splitlines():
+    for line in text.splitlines():
         stripped = line.strip()
         if not stripped or stripped.startswith(("#", "!")):
             continue
@@ -93,25 +103,24 @@ def read_gradle_properties(path: Path) -> dict[str, str]:
     return props
 
 
+def versioned_properties(raw: bytes, full_version: str) -> bytes:
+    rebuilt, count = re.subn(
+        rb"^((?:\xef\xbb\xbf)?[ \t]*mod_version[ \t]*=[ \t]*)[^\r\n]*",
+        lambda match: match[1] + full_version.encode("utf-8"),
+        raw,
+        flags=re.MULTILINE,
+    )
+    if count != 1:
+        raise ValueError(f"gradle.properties 中必须存在唯一的 mod_version= 配置项，实际匹配 {count} 处")
+    return rebuilt
+
+
 def update_gradle_properties(path: Path, full_version: str) -> bool:
     raw = path.read_bytes()
-    eol = b"\r\n" if b"\r\n" in raw else b"\n"
-    text = raw.decode("utf-8")
-    had_trailing_newline = text.endswith(("\n", "\r"))
-    lines = text.splitlines()
-    matches = [i for i, line in enumerate(lines) if re.match(r"^\s*mod_version\s*=", line)]
-    if len(matches) != 1:
-        raise ValueError(f"{path} 中必须存在唯一的 mod_version= 配置项，实际匹配 {len(matches)} 处")
-    idx = matches[0]
-    new_line = f"mod_version={full_version}"
-    changed = lines[idx] != new_line
-    lines[idx] = new_line
-    if changed:
-        rebuilt = eol.join(line.encode("utf-8") for line in lines)
-        if had_trailing_newline:
-            rebuilt += eol
-        path.write_bytes(rebuilt)
-    return changed
+    updated = versioned_properties(raw, full_version)
+    if updated != raw:
+        path.write_bytes(updated)
+    return updated != raw
 
 
 def list_git_tags(repo_root: Path) -> list[str]:
@@ -170,6 +179,8 @@ def resolve_release_plan(
     prerelease: str = "auto",
     title_summary: str = "",
     existing_tags: list[str] | None = None,
+    forge_props: dict[str, str] | None = None,
+    comparison_tags: list[str] | None = None,
 ) -> ReleasePlan:
     props_path = repo_root / "gradle.properties"
     props = read_gradle_properties(props_path)
@@ -186,6 +197,11 @@ def resolve_release_plan(
     valid_tags = [(key, t) for key, t in parsed_tags if key is not None]
 
     candidates = [gradle_core] + [key[0] for key, _ in valid_tags]
+    if forge_props is not None:
+        forge_core = parse_semver_core(forge_props.get("mod_version", ""))
+        if forge_core is None:
+            raise ValueError("Forge 的 gradle.properties 中的 mod_version 不是合法的三段式版本")
+        candidates.append(forge_core)
     base_core = max(candidates)
     base_version = f"{base_core[0]}.{base_core[1]}.{base_core[2]}"
 
@@ -216,8 +232,9 @@ def resolve_release_plan(
     else:
         raise ValueError(f"无效的 prerelease 选项 '{prerelease}': 仅支持 auto / true / false")
 
-    lower_tags = [(key, t) for key, t in valid_tags if t != tag and key[0] < next_core]
-    other_tags = [(key, t) for key, t in valid_tags if t != tag]
+    reachable = set(comparison_tags) if comparison_tags is not None else set(tags)
+    other_tags = [(key, t) for key, t in valid_tags if t in reachable and t != tag]
+    lower_tags = [(key, t) for key, t in other_tags if key[0] < next_core]
     if lower_tags:
         previous_tag = max(lower_tags, key=lambda item: item[0])[1]
     elif other_tags:
@@ -226,7 +243,7 @@ def resolve_release_plan(
         previous_tag = ""
 
     kind_label = "预发布版" if is_prerelease else "正式版"
-    summary_text = (title_summary or "").strip()
+    summary_text = " ".join((title_summary or "").split())
     handwritten = find_handwritten_notes(repo_root, full_version, core_version)
     if summary_text:
         release_title = f"{full_version} {kind_label}：{summary_text}"
@@ -251,7 +268,7 @@ def resolve_release_plan(
 
 
 def collect_commits(repo_root: Path, previous_tag: str, head_ref: str = "HEAD") -> list[tuple[str, str]]:
-    rev_range = f"{previous_tag}..{head_ref}" if previous_tag else head_ref
+    rev_range = f"refs/tags/{previous_tag}..{head_ref}" if previous_tag else head_ref
     cmd = ["git", "-C", str(repo_root), "log", rev_range, "--no-merges", "--format=%H%x1f%s"]
     if not previous_tag:
         cmd.extend(["-n", "30"])
@@ -296,8 +313,9 @@ def generate_release_notes(
     custom_notes: str = "",
     repository: str = "",
     commits: list[tuple[str, str]] | None = None,
+    dual_platform: bool = False,
 ) -> str:
-    extra = (custom_notes or "").strip()
+    extra = (custom_notes or "").replace("\r\n", "\n").replace("\r", "\n").strip()
     handwritten = find_handwritten_notes(repo_root, plan.full_version, plan.core_version)
     if handwritten is not None:
         base_text = handwritten.read_text(encoding="utf-8").replace("\r\n", "\n").rstrip()
@@ -325,11 +343,10 @@ def generate_release_notes(
         groups[classify_commit(clean_subject)].append((sha, clean_subject))
 
     kind_text = "Pre-release（预发布版）" if plan.is_prerelease else "正式版"
-    sections = [
-        f"# {plan.release_title}",
-        "",
-        f"面向 **Minecraft {plan.minecraft_version} / NeoForge {plan.neo_version} / Java 21**，发布类型为 **{kind_text}**。",
-    ]
+    platforms = f"Minecraft {plan.minecraft_version} / NeoForge {plan.neo_version} / Java 21"
+    if dual_platform:
+        platforms += "；Minecraft 1.20.1 / Forge / Java 17"
+    sections = [f"# {plan.release_title}", "", f"面向 **{platforms}**，发布类型为 **{kind_text}**。"]
     if extra:
         sections.extend(["", "## 更新亮点", "", extra])
 
@@ -360,17 +377,18 @@ def generate_release_notes(
     else:
         sections.extend(["", "- 本次发布基于当前主线代码构建并通过全量离线校验。"])
 
-    jar_name = f"MFQM-neoforge-{plan.minecraft_version}-{plan.full_version}.jar"
-    sections.extend(
-        [
-            "",
-            "## 下载与安装",
-            "",
-            f"- 下载 `{jar_name}` 放入游戏实例 `mods/` 目录，移除旧版 MFQM（请勿多版本并存）。",
-            "- 联机时客户端与服务端建议使用同版本 MFQM；可选外部兼容模组未打入本 JAR。",
-            f"- 附件包含模组安装包（`{jar_name}`）与 SHA-256 校验清单（`SHA256SUMS-{plan.full_version}.txt`）；完整 MIT 源码可直接通过 GitHub Release 自动提供的 Source code 下载。",
-        ]
-    )
+    if not dual_platform:
+        jar_name = f"MFQM-neoforge-{plan.minecraft_version}-{plan.full_version}.jar"
+        sections.extend(
+            [
+                "",
+                "## 下载与安装",
+                "",
+                f"- 下载 `{jar_name}` 放入游戏实例 `mods/` 目录，移除旧版 MFQM（请勿多版本并存）。",
+                "- 联机时客户端与服务端建议使用同版本 MFQM；可选外部兼容模组未打入本 JAR。",
+                f"- 附件包含模组安装包（`{jar_name}`）与 SHA-256 校验清单（`SHA256SUMS-{plan.full_version}.txt`）；完整 MIT 源码可直接通过 GitHub Release 自动提供的 Source code 下载。",
+            ]
+        )
     if repository and plan.previous_tag:
         sections.extend(
             [
@@ -380,6 +398,100 @@ def generate_release_notes(
         )
 
     return "\n".join(sections).rstrip() + "\n"
+
+
+def dual_release_notes(plan: ReleasePlan, repo_root: Path, notes: str, repository: str,
+                       main_sha: str, forge_sha: str) -> str:
+    body = generate_release_notes(plan, repo_root=repo_root, custom_notes=notes,
+                                  repository=repository, dual_platform=True)
+    main_link = f"[`{main_sha}`](https://github.com/{repository}/commit/{main_sha})"
+    forge_link = f"[`{forge_sha}`](https://github.com/{repository}/commit/{forge_sha})"
+    return body.rstrip() + f"""
+
+## 本次双平台发布：下载与源码
+
+- Minecraft 1.21.11 / NeoForge / Java 21：`MFQM-neoforge-1.21.11-{plan.full_version}.jar`，构建源码 `main` {main_link}。
+- Minecraft 1.20.1 / Forge / Java 17：`MFQM-forge-1.20.1-{plan.full_version}.jar`，构建源码 `1.20.1-forge` {forge_link}。
+- 按游戏版本和加载器二选一放入 `mods/`，移除旧 MFQM；联机两端使用相同平台和版本。`SHA256SUMS-{plan.full_version}.txt` 校验两份 JAR。
+- GitHub 自动生成的 **Source code** 归档仅对应 `main` 上的 `{plan.tag}`，不含 Forge 源码；Forge 源码请使用上方的固定提交链接。
+"""
+
+
+def git(repo_root: Path, *args: str, data: bytes | None = None,
+        env: dict[str, str] | None = None) -> bytes:
+    result = subprocess.run(["git", "-C", str(repo_root), *args], input=data, capture_output=True, env=env)
+    if result.returncode:
+        raise RuntimeError(f"git {args[0]} 失败：{result.stderr.decode('utf-8', errors='replace').strip()}")
+    return result.stdout
+
+
+def sync_commit(repo_root: Path, source: str, version: str, env: dict[str, str]) -> str:
+    """Create at most one fast-forward commit from the exact source, changing only one blob."""
+    entry = git(repo_root, "ls-tree", source, "--", "gradle.properties").split()
+    if len(entry) != 4 or entry[0] not in (b"100644", b"100755") or entry[1] != b"blob":
+        raise ValueError(f"{source} 缺少普通文件 gradle.properties")
+    raw = git(repo_root, "cat-file", "blob", entry[2].decode("ascii"))
+    updated = versioned_properties(raw, version)
+    if raw == updated:
+        return source
+    with tempfile.TemporaryDirectory(dir=repo_root) as scratch:
+        index_env = env | {"GIT_INDEX_FILE": str(Path(scratch) / "index")}
+        blob = git(repo_root, "hash-object", "-w", "--stdin", data=updated).decode().strip()
+        git(repo_root, "read-tree", source, env=index_env)
+        git(repo_root, "update-index", "--cacheinfo", f"{entry[0].decode()},{blob},gradle.properties", env=index_env)
+        tree = git(repo_root, "write-tree", env=index_env).decode().strip()
+    return git(repo_root, "-c", "commit.gpgsign=false", "commit-tree", tree, "-p", source,
+               data=f"release: 准备 {version}\n".encode(), env=env).decode().strip()
+
+
+def claim_release_refs(repo_root: Path, main_sha: str, forge_sha: str, version: str, *,
+                       sync: bool, timestamp: int, owner: str, checksum: str,
+                       existing_release: bool) -> tuple[str, str]:
+    """Create an exact, retryable tag claim, optionally advancing both trunks without rewriting."""
+    if not all(re.fullmatch(r"[0-9a-f]{40}", sha) for sha in (main_sha, forge_sha)):
+        raise ValueError("构建源码必须使用完整提交 SHA")
+    if not SEMVER_ANY_RE.fullmatch(version) or version.startswith("v"):
+        raise ValueError("无效的发布版本")
+    if not re.fullmatch(r"[0-9]+", owner) or not re.fullmatch(r"[0-9a-f]{64}", checksum):
+        raise ValueError("缺少发布 run ID 或校验清单摘要")
+
+    date = f"@{timestamp} +0000"
+    env = os.environ | {
+        "GIT_AUTHOR_NAME": BOT_NAME, "GIT_AUTHOR_EMAIL": BOT_EMAIL, "GIT_AUTHOR_DATE": date,
+        "GIT_COMMITTER_NAME": BOT_NAME, "GIT_COMMITTER_EMAIL": BOT_EMAIL, "GIT_COMMITTER_DATE": date,
+    }
+    main_target = sync_commit(repo_root, main_sha, version, env) if sync else main_sha
+    forge_target = sync_commit(repo_root, forge_sha, version, env) if sync else forge_sha
+    tag = f"v{version}"
+    tag_ref = f"refs/tags/{tag}"
+    annotation = (
+        f"object {main_target}\ntype commit\ntag {tag}\n"
+        f"tagger {BOT_NAME} <{BOT_EMAIL}> {timestamp} +0000\n\n"
+        f"MFQM {version}\n\nRelease run: {owner}\n"
+        f"main: {main_sha} -> {main_target}\n1.20.1-forge: {forge_sha} -> {forge_target}\n"
+        f"Sync version: {sync}\nSHA256SUMS digest: {checksum}\n"
+    )
+    tag_object = git(repo_root, "mktag", data=annotation.encode()).decode().strip()
+    ls_remote = git(repo_root, "ls-remote", "--refs", "origin", MAIN_REF, FORGE_REF, tag_ref).decode()
+    remote = dict(line.split("\t")[::-1] for line in ls_remote.splitlines())
+    if remote.get(tag_ref) == tag_object:
+        return tag_object, main_target  # This exact run and asset set already claimed the tag.
+    if tag_ref in remote or existing_release:
+        raise ValueError(f"{tag} 已被其他发布占用；不会覆盖 Tag 或 Release")
+    if remote.get(MAIN_REF) != main_sha or remote.get(FORGE_REF) != forge_sha:
+        raise ValueError("至少一条远端主线已偏离计划中的 SHA；请重新触发发布")
+
+    # Exact leases are compare-and-swap guards, not permission to rewrite: every
+    # branch target above is either its expected source or a direct child of it.
+    push_args = ["--no-follow-tags"]
+    leases = [f"--force-with-lease={tag_ref}:"]
+    refspecs = [f"{tag_object}:{tag_ref}"]
+    if sync:
+        push_args.append("--atomic")
+        leases.extend((f"--force-with-lease={MAIN_REF}:{main_sha}", f"--force-with-lease={FORGE_REF}:{forge_sha}"))
+        refspecs.extend((f"{main_target}:{MAIN_REF}", f"{forge_target}:{FORGE_REF}"))
+    git(repo_root, "push", *push_args, *leases, "origin", *refspecs)
+    return tag_object, main_target
 
 
 def compute_checksums(files: list[Path]) -> str:
@@ -419,6 +531,8 @@ def main(argv: list[str] | None = None) -> int:
     p_plan.add_argument("--prerelease", default=None)
     p_plan.add_argument("--title-summary", default=None)
     p_plan.add_argument("--github-output", type=Path, default=None)
+    p_plan.add_argument("--forge-sha", help="Resolve Forge properties from this pinned commit")
+    p_plan.add_argument("--release-dir", type=Path, help="Write dual-platform notes and publication metadata")
 
     p_bump = sub.add_parser("bump-gradle", help="Update mod_version in gradle.properties preserving EOL")
     p_bump.add_argument("--file", type=Path, default=ROOT / "gradle.properties")
@@ -439,9 +553,30 @@ def main(argv: list[str] | None = None) -> int:
     p_sum.add_argument("--output", type=Path, required=True)
     p_sum.add_argument("files", nargs="+", type=Path)
 
+    p_refs = sub.add_parser("claim-refs", help="Claim the version atomically after both build gates")
+    p_refs.add_argument("--main-sha", required=True)
+    p_refs.add_argument("--forge-sha", required=True)
+    p_refs.add_argument("--version", required=True)
+    p_refs.add_argument("--timestamp", type=int, required=True)
+    p_refs.add_argument("--run-id", required=True)
+    p_refs.add_argument("--checksum", required=True)
+    p_refs.add_argument("--sync", action="store_true")
+    p_refs.add_argument("--existing-release", action="store_true")
+
     args = parser.parse_args(argv)
 
     if args.command == "plan":
+        forge_props = None
+        comparison_tags = None
+        if args.forge_sha:
+            if not re.fullmatch(r"[0-9a-f]{40}", args.forge_sha):
+                raise ValueError("Forge 源码必须使用完整提交 SHA")
+            forge_raw = git(args.repo_root, "show", f"{args.forge_sha}:gradle.properties")
+            forge_props = parse_gradle_properties(forge_raw.decode("utf-8-sig"))
+            main_props = read_gradle_properties(args.repo_root / "gradle.properties")
+            if main_props.get("minecraft_version") != "1.21.11" or forge_props.get("minecraft_version") != "1.20.1":
+                raise ValueError("固定源码与发布矩阵的 Minecraft 版本不符")
+            comparison_tags = git(args.repo_root, "tag", "--merged", "HEAD").decode("utf-8").splitlines()
         plan = resolve_release_plan(
             repo_root=args.repo_root,
             bump=env_or(args.bump, "RELEASE_BUMP", "patch"),
@@ -449,12 +584,29 @@ def main(argv: list[str] | None = None) -> int:
             suffix=env_or(args.suffix, "RELEASE_SUFFIX", "inside"),
             prerelease=env_or(args.prerelease, "RELEASE_PRERELEASE", "auto"),
             title_summary=env_or(args.title_summary, "RELEASE_TITLE_SUMMARY", ""),
+            forge_props=forge_props,
+            comparison_tags=comparison_tags,
         )
         data = plan.as_dict()
+        if args.release_dir is not None:
+            if not args.forge_sha:
+                parser.error("--release-dir requires --forge-sha")
+            main_sha = git(args.repo_root, "rev-parse", "HEAD").decode().strip()
+            markdown = dual_release_notes(plan, args.repo_root, os.environ.get("RELEASE_NOTES", ""),
+                                          os.environ["GITHUB_REPOSITORY"], main_sha, args.forge_sha)
+            args.release_dir.mkdir(parents=True, exist_ok=True)
+            for name, value in {
+                "release-notes.md": markdown,
+                "title.txt": plan.release_title,
+                "prerelease.txt": data["is_prerelease"],
+                "timestamp.txt": str(int(time.time())),
+            }.items():
+                (args.release_dir / name).write_text(value, encoding="utf-8", newline="\n")
         if args.github_output is not None:
-            write_github_outputs(args.github_output, data)
+            write_github_outputs(args.github_output, {"full_version": plan.full_version} if args.release_dir else data)
         for key, value in data.items():
-            print(f"{key}={value}")
+            if key != "release_title" or args.release_dir is None:
+                print(f"{key}={value}")
         return 0
 
     if args.command == "bump-gradle":
@@ -488,6 +640,12 @@ def main(argv: list[str] | None = None) -> int:
         content = compute_checksums(args.files)
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(content, encoding="utf-8", newline="\n")
+        return 0
+
+    if args.command == "claim-refs":
+        print(*claim_release_refs(ROOT, args.main_sha, args.forge_sha, args.version, sync=args.sync,
+                                  timestamp=args.timestamp, owner=args.run_id, checksum=args.checksum,
+                                  existing_release=args.existing_release))
         return 0
 
     return 1
