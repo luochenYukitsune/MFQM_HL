@@ -178,9 +178,9 @@ public final class ShaderClientChecks {
                     ?-Math.min(.018,state.surface.calfHeight()*.15)
                     :-Math.min(.018,state.surface.calfHeight()*.15)*(1-CompatMath.clamp(depth/.35,0,1));
             for(var strand:state.filaments) {
-                var root=origin.add(strand.root());var cell=BlockPos.containing(root);double y=root.y-cell.getY(),radius=strand.rootWidth();
+                var root=origin.add(strand.root());var cell=BlockPos.containing(root);double y=root.y-cell.getY();
                 double surface=RenderedAdhesiveSurface.minimumHeight(game.level,cell,helper.material());
-                require(y-radius>0 && y+radius<surface && y<=.061,"root remains fully inside glue near bottom");
+                require(RenderedAdhesiveSurface.containsRootCap(strand,origin,cell,surface) && y<=.061,"whole emitted root cap remains inside glue near bottom");
                 double height=new CoatingVoxels.Vec(strand.end().x,strand.end().y,strand.end().z).subtract(state.surface.center()).dot(state.surface.up());
                 require(height>=floor-1e-6 && height<=cap+1e-6,"body attachment stays within depth- and material-scaled leg bounds");
                 widths.add(strand.width());

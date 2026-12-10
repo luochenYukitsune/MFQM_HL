@@ -150,11 +150,10 @@ public final class AdhesiveVisualClientChecks {
             var renderer=(AdhesiveTetherRenderer)game.getEntityRenderDispatcher().getRenderer(helper);var state=renderer.sampleState(helper,1);
             if(!state.visible)continue;var origin=new Vec3(state.x,state.y,state.z);
             for(var strand:state.filaments) {
-                var root=origin.add(strand.root());var cell=BlockPos.containing(root);double y=root.y-cell.getY(),radius=strand.rootWidth();
+                var root=origin.add(strand.root());var cell=BlockPos.containing(root);double y=root.y-cell.getY();
                 double surface=RenderedAdhesiveSurface.minimumHeight(game.level,cell,helper.material());
-                require(y-radius>0 && y+radius<surface,"whole root remains in glue");
+                require(RenderedAdhesiveSurface.containsRootCap(strand,origin,cell,surface),"every emitted root cap vertex remains inside glue");
                 require(y<=.061,"root lowered close to medium bottom");
-                require(root.x-radius>cell.getX() && root.x+radius<cell.getX()+1 && root.z-radius>cell.getZ() && root.z+radius<cell.getZ()+1,"whole root stays within medium sides");
                 require(strand.width()>=.02,"extended glue remains broad");lowest=Math.min(lowest,y);highest=Math.max(highest,y);strands++;
             }
         }

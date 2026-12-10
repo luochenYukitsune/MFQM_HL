@@ -315,9 +315,9 @@ public final class CoatingClientChecks {
                 require(unstretchedWidth>=.03-1e-9 && unstretchedWidth<=.048+1e-9,
                         "actual randomized glue strip stays within its thicker visible width range");
                 var root=origin.add(filament.root());var cell=net.minecraft.core.BlockPos.containing(root);
-                double minimum=RenderedAdhesiveSurface.minimumHeight(game.level,cell,helper.material()),radius=filament.rootWidth();
-                require(minimum>0 && root.y-radius>cell.getY() && root.y+radius<cell.getY()+minimum,"entire root cap stays under the lowest actual fluid corner");
-                require(root.x-radius>cell.getX() && root.x+radius<cell.getX()+1 && root.z-radius>cell.getZ() && root.z+radius<cell.getZ()+1,"entire root cap stays inside its medium cell sides");
+                double minimum=RenderedAdhesiveSurface.minimumHeight(game.level,cell,helper.material());
+                require(RenderedAdhesiveSurface.containsRootCap(filament,origin,cell,minimum),
+                        "every emitted root cap vertex stays inside the medium cell and below its lowest rendered corner");
                 var profile=com.mfqm.morefunquicksandmod.gameplay.AdhesionController.profile(helper.material());
                 require(profile!=null && filament.end().subtract(filament.root()).horizontalDistance()<=profile.maxDistance()+CompactStrandStyle.HORIZONTAL_MARGIN+1e-6
                         && Math.abs(origin.y+filament.end().y-(cell.getY()+minimum))<=profile.verticalDistance()+CompactStrandStyle.VERTICAL_MARGIN+1e-6,

@@ -56,14 +56,14 @@ def viscosity_vm(vm, creative_ground_traps, fail_fast=True, flight_controls=Fals
                  + "\n-Dmfqm.coatingAnimationsExpected="+str(animations).lower()+"\n-Dmfqm.adhesiveVisualChecks="+str(visual_only).lower()+"\n")
 
 
-def run(timeout, creative_ground_traps, fail_fast, flight_controls=False, bounded_only=False, board_visual=False, actions_only=False, coating_only=False, skin_layers=False, coating_visual=False, first_person=False, dynamic_only=False, dynamic_visual=False, animations=False, visual_only=False):
+def run(timeout, creative_ground_traps, fail_fast, flight_controls=False, bounded_only=False, board_visual=False, actions_only=False, coating_only=False, skin_layers=False, coating_visual=False, first_person=False, dynamic_only=False, dynamic_visual=False, animations=False, visual_only=False, *, runtime_path=ROOT / "build/installed-client-runtime.json"):
     game = workspace_path(ROOT / ("run/1.20.1/coating-client" if coating_only else "run/1.20.1/viscosity-client"))
     with instance_lock(game):
-        return run_locked(game, timeout, creative_ground_traps, fail_fast, flight_controls, bounded_only, board_visual, actions_only, coating_only, skin_layers, coating_visual, first_person, dynamic_only, dynamic_visual, animations, visual_only)
+        return run_locked(game, timeout, creative_ground_traps, fail_fast, flight_controls, bounded_only, board_visual, actions_only, coating_only, skin_layers, coating_visual, first_person, dynamic_only, dynamic_visual, animations, visual_only, runtime_path=runtime_path)
 
 
-def run_locked(game, timeout, creative_ground_traps, fail_fast, flight_controls, bounded_only, board_visual, actions_only, coating_only=False, skin_layers=False, coating_visual=False, first_person=False, dynamic_only=False, dynamic_visual=False, animations=False, visual_only=False):
-    runtime = json.loads((ROOT / "build/installed-client-runtime.json").read_text(encoding="utf-8"))
+def run_locked(game, timeout, creative_ground_traps, fail_fast, flight_controls, bounded_only, board_visual, actions_only, coating_only=False, skin_layers=False, coating_visual=False, first_person=False, dynamic_only=False, dynamic_visual=False, animations=False, visual_only=False, *, runtime_path=ROOT / "build/installed-client-runtime.json"):
+    runtime = json.loads(workspace_path(runtime_path).read_text(encoding="utf-8"))
     classpath, vm, program = validate_runtime(runtime, ROOT)
     jar = workspace_path(Path(runtime["jar"]))
     if not jar.is_file():
@@ -230,6 +230,8 @@ if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--timeout", type=int, default=480)
+    parser.add_argument("--runtime", type=Path, default=ROOT / "build/installed-client-runtime.json",
+                        help="Use a prepared runtime JSON from this worktree")
     parser.add_argument("--creative-ground-traps", action="store_true",
                         help="Require creative ground resistance after explicitly enabling the game configuration")
     parser.add_argument("--full-diagnostics", action="store_true",
@@ -263,4 +265,4 @@ if __name__ == "__main__":
     if arguments.dynamic_only and (arguments.coating_only or arguments.flight_controls or arguments.actions_only or arguments.bounded_only or arguments.board_visual):parser.error("dynamic-only is a separate ground scope")
     if arguments.dynamic_visual and not arguments.dynamic_only:parser.error("dynamic-visual requires dynamic-only")
     if arguments.animations and not (arguments.coating_only and arguments.first_person):parser.error("animations requires coating-only and first-person")
-    raise SystemExit(run(arguments.timeout, arguments.creative_ground_traps, not arguments.full_diagnostics, arguments.flight_controls, arguments.bounded_only, arguments.board_visual, arguments.actions_only, arguments.coating_only, arguments.skin_layers, arguments.coating_visual, arguments.first_person, arguments.dynamic_only, arguments.dynamic_visual, arguments.animations, arguments.visual_only))
+    raise SystemExit(run(arguments.timeout, arguments.creative_ground_traps, not arguments.full_diagnostics, arguments.flight_controls, arguments.bounded_only, arguments.board_visual, arguments.actions_only, arguments.coating_only, arguments.skin_layers, arguments.coating_visual, arguments.first_person, arguments.dynamic_only, arguments.dynamic_visual, arguments.animations, arguments.visual_only, runtime_path=arguments.runtime))
