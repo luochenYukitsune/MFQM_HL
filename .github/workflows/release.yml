@@ -279,6 +279,7 @@ jobs:
       - name: Verify transferred JARs and assemble exactly two checksums
         run: |
           manifest="release-dist/SHA256SUMS-$FULL_VERSION.txt"
+          : > "$manifest"
           verify() (
             cd "incoming/$1"
             name=$2
@@ -349,7 +350,12 @@ jobs:
           # Listing includes drafts; only a successful empty match means there is no release.
           lookup() {
             gh api --paginate --slurp "$endpoint?per_page=100" \
-              | jq -ce --arg tag "$tag" '[.[][] | select(.tag_name == $tag)]'
+              | jq -ce --arg tag "$tag" '
+                if type == "array" and length > 0 and
+                   all(.[]; type == "array" and
+                            all(.[]; type == "object" and (.tag_name | type == "string")))
+                then [.[][] | select(.tag_name == $tag)]
+                else error("Invalid release list response") end'
           }
           releases=$(lookup)
           count=$(jq length <<< "$releases")
@@ -376,19 +382,30 @@ jobs:
           fi
 
           owned_release() {
-            jq -ce --rawfile notes "$notes" --arg title "$title" --argjson pre "$prerelease" \
-              'select(length == 1) | .[0] | select(.name == $title and .prerelease == $pre
-               and ((.body // "" | rtrimstr("\n")) == ($notes | rtrimstr("\n"))))'
+            jq -ce --rawfile notes "$notes" --arg title "$title" --arg tag "$tag" --argjson pre "$prerelease" '
+              select(type == "object" and .tag_name == $tag and .name == $title and .prerelease == $pre
+                     and (.draft | type == "boolean") and (.assets | type == "array")
+                     and (.id | type == "number" and . > 0 and . == floor)
+                     and (.html_url | type == "string" and length > 0)
+                     and ((.body // "" | rtrimstr("\n")) == ($notes | rtrimstr("\n"))))'
           }
           matching_asset() {
             jq -e --arg name "$1" --arg sha "sha256:$2" \
               '[.assets[] | select(.name == $name)] |
                length == 1 and .[0].state == "uploaded" and .[0].digest == $sha' > /dev/null
           }
+          verify_assets() {
+            local release=$1 digest file
+            [[ $(jq '.assets | length' <<< "$release") == 3 ]] || return 1
+            while read -r digest file; do
+              matching_asset "${file##*/}" "$digest" <<< "$release" || return 1
+            done < "$RUNNER_TEMP/release-assets.sha256"
+          }
 
           # A failed upload can leave an incomplete draft. Resume only this run's
           # draft, validating every existing asset before uploading any missing one.
-          release=$(owned_release <<< "$releases")
+          release=$(jq -ce 'select(length == 1) | .[0]' <<< "$releases" | owned_release)
+          id=$(jq -er '.id' <<< "$release")
           missing=()
           while read -r digest file; do
             name="${file##*/}"
@@ -402,21 +419,20 @@ jobs:
           if [[ ${#missing[@]} != 0 ]]; then
             jq -e '.draft == true' <<< "$release" > /dev/null
             gh release upload "$tag" "${missing[@]}" --repo "$GITHUB_REPOSITORY"
-            releases=$(lookup)
-            release=$(owned_release <<< "$releases")
           fi
-          [[ $(jq '.assets | length' <<< "$release") == 3 ]]
-          while read -r digest file; do
-            matching_asset "${file##*/}" "$digest" <<< "$release"
-          done < "$RUNNER_TEMP/release-assets.sha256"
+
+          # Fetch by ID after checking the ref to narrow the gap before publishing.
+          # GitHub has no atomic "publish if these exact assets still exist" API.
           remote_tag=$(git ls-remote --refs origin "refs/tags/$tag")
           [[ "$remote_tag" == "$tag_object"$'\t'"refs/tags/$tag" ]]
+          release=$(gh api "$endpoint/$id" | owned_release)
+          [[ $(jq -er '.id' <<< "$release") == "$id" ]]
+          verify_assets "$release"
 
-          if [[ "$DRAFT" == true ]]; then
-            jq -e '.draft == true' <<< "$release" > /dev/null
-          elif [[ $(jq -r '.draft' <<< "$release") == true ]]; then
-            id=$(jq -er '.id' <<< "$release")
-            gh api --method PATCH "$endpoint/$id" -F draft=false \
-              | jq -er 'select(.draft == false) | .html_url'
+          if [[ "$DRAFT" == false && $(jq -r '.draft' <<< "$release") == true ]]; then
+            release=$(gh api --method PATCH "$endpoint/$id" -F draft=false | owned_release)
+            verify_assets "$release"
           fi
+          jq -e --argjson id "$id" --argjson draft "$DRAFT" \
+            '.id == $id and .draft == $draft' <<< "$release" > /dev/null
           jq -r '.html_url' <<< "$release" >> "$GITHUB_STEP_SUMMARY"
