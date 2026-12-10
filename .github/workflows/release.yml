@@ -48,7 +48,7 @@ on:
         required: false
         default: ''
       sync_gradle_properties:
-        description: '校验通过后自动同步 gradle.properties 中的 mod_version 并提交'
+        description: '双平台校验通过后，将两主线的 mod_version 与 Tag 一并原子推送'
         type: boolean
         required: false
         default: true
@@ -59,30 +59,119 @@ on:
         default: false
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
-  group: release-${{ github.ref }}
+  # Serialize with the existing Forge-branch Release until its standalone entry is retired.
+  group: ${{ inputs.dry_run && format('release-preview-{0}', github.ref) || 'release-refs/heads/1.20.1-forge' }}
   cancel-in-progress: false
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
-  release:
+  plan:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 10
+    outputs:
+      full_version: ${{ steps.plan.outputs.full_version }}
+      main_sha: ${{ steps.plan.outputs.main_sha }}
+      forge_sha: ${{ steps.plan.outputs.forge_sha }}
     steps:
-      - name: Checkout repository with full tag history
+      - name: Require main for publishing and freeze the first plan
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          if [[ "$DRY_RUN" != true && "$GITHUB_REF" != refs/heads/main ]]; then
+            echo "::error::真实发布只能从 main 手动触发；其他 ref 仅可 dry_run。"
+            exit 1
+          fi
+          if [[ "$GITHUB_RUN_ATTEMPT" != 1 ]]; then
+            echo "::error::不要在重跑时重新规划版本。请重跑失败的下游 job，或核对远端状态后重新触发。"
+            exit 1
+          fi
+
+      - name: Fetch workflow source, both trunks and the repository tag history
         uses: actions/checkout@v4
         with:
+          ref: ${{ github.sha }}
           fetch-depth: 0
+          persist-credentials: false
 
-      - name: Set up JDK 21
+      - name: Pin both sources and plan one release version
+        id: plan
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+          DRAFT: ${{ inputs.draft }}
+          RELEASE_BUMP: ${{ inputs.bump }}
+          RELEASE_VERSION: ${{ inputs.version }}
+          RELEASE_SUFFIX: ${{ inputs.suffix }}
+          RELEASE_PRERELEASE: ${{ inputs.prerelease }}
+          RELEASE_TITLE_SUMMARY: ${{ inputs.title_summary }}
+          RELEASE_NOTES: ${{ inputs.notes }}
+        run: |
+          main_sha=$(git rev-parse --verify 'refs/remotes/origin/main^{commit}')
+          forge_sha=$(git rev-parse --verify 'refs/remotes/origin/1.20.1-forge^{commit}')
+          if [[ "$DRY_RUN" != true && "$main_sha" != "$GITHUB_SHA" ]]; then
+            echo "::error::main 已在触发后前进，请从最新的 main 重新触发。"
+            exit 1
+          fi
+          git worktree add --detach "$RUNNER_TEMP/release-main" "$main_sha"
+          python tools/release_helper.py plan --repo-root "$RUNNER_TEMP/release-main" \
+            --forge-sha "$forge_sha" --release-dir release-plan --github-output "$GITHUB_OUTPUT"
+          printf 'main_sha=%s\nforge_sha=%s\n' "$main_sha" "$forge_sha" >> "$GITHUB_OUTPUT"
+          {
+            printf '## 双平台发布计划\n\n'
+            printf -- '- main: `%s`\n- 1.20.1-forge: `%s`\n' "$main_sha" "$forge_sha"
+            printf -- '- Draft: `%s` / Dry-run: `%s`\n\n' "$DRAFT" "$DRY_RUN"
+            cat release-plan/release-notes.md
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the frozen release plan
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-plan
+          path: release-plan/
+          if-no-files-found: error
+          retention-days: 7
+
+  build:
+    needs: plan
+    name: Verify ${{ matrix.platform }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: neoforge
+            minecraft: '1.21.11'
+            java: '21'
+            source: ${{ needs.plan.outputs.main_sha }}
+          - platform: forge
+            minecraft: '1.20.1'
+            java: '17'
+            source: ${{ needs.plan.outputs.forge_sha }}
+    env:
+      JAR_NAME: MFQM-${{ matrix.platform }}-${{ matrix.minecraft }}-${{ needs.plan.outputs.full_version }}.jar
+    steps:
+      - name: Checkout pinned source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.source }}
+          persist-credentials: false
+
+      - name: Set up target JDK
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: ${{ matrix.java }}
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
 
       - name: Set up Python 3.12
         uses: actions/setup-python@v5
@@ -90,156 +179,244 @@ jobs:
           python-version: '3.12'
 
       - name: Install Python verification dependencies
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install pillow numpy
-
-      - name: Plan release version
-        id: plan
-        env:
-          RELEASE_BUMP: ${{ inputs.bump }}
-          RELEASE_VERSION: ${{ inputs.version }}
-          RELEASE_SUFFIX: ${{ inputs.suffix }}
-          RELEASE_PRERELEASE: ${{ inputs.prerelease }}
-          RELEASE_TITLE_SUMMARY: ${{ inputs.title_summary }}
-        run: |
-          python tools/release_helper.py plan --github-output "$GITHUB_OUTPUT"
-
-      - name: Summarize planned release
-        env:
-          BASE_VERSION: ${{ steps.plan.outputs.base_version }}
-          FULL_VERSION: ${{ steps.plan.outputs.full_version }}
-          TAG: ${{ steps.plan.outputs.tag }}
-          PREVIOUS_TAG: ${{ steps.plan.outputs.previous_tag }}
-          IS_PRERELEASE: ${{ steps.plan.outputs.is_prerelease }}
-          RELEASE_TITLE: ${{ steps.plan.outputs.release_title }}
-          DRY_RUN: ${{ inputs.dry_run }}
-          DRAFT: ${{ inputs.draft }}
-        run: |
-          {
-            echo "## 发布计划预览"
-            echo ""
-            echo "- 基线三段式版本：\`$BASE_VERSION\`"
-            echo "- 目标版本：\`$FULL_VERSION\`（Tag：\`$TAG\`）"
-            echo "- 对比上一 Tag：\`${PREVIOUS_TAG:-<无>}\`"
-            echo "- 发布标题：$RELEASE_TITLE"
-            echo "- Pre-release：\`$IS_PRERELEASE\` / Draft：\`$DRAFT\` / Dry-run：\`$DRY_RUN\`"
-          } >> "$GITHUB_STEP_SUMMARY"
+        run: python -m pip install pillow numpy
 
       - name: Build JAR and run full verification gate
         env:
-          FULL_VERSION: ${{ steps.plan.outputs.full_version }}
-          MC_VERSION: ${{ steps.plan.outputs.minecraft_version }}
-        shell: bash
+          FULL_VERSION: ${{ needs.plan.outputs.full_version }}
+          JAR_PREFIX: MFQM-${{ matrix.platform }}-${{ matrix.minecraft }}-
         run: |
           sh ./gradlew build -Pmod_version="$FULL_VERSION" --no-daemon --stacktrace --console=plain
-          JAR="build/libs/MFQM-neoforge-${MC_VERSION}-${FULL_VERSION}.jar"
-          if [ ! -f "$JAR" ]; then
-            echo "Expected release JAR not found: $JAR" >&2
+          shopt -s nullglob
+          jar="build/libs/$JAR_NAME"
+          jars=()
+          for file in build/libs/"$JAR_PREFIX"*.jar; do
+            case "$file" in
+              "$jar") jars+=("$file") ;;
+              *-sources.jar|*-javadoc.jar) ;;
+              *) jars+=("$file") ;;
+            esac
+          done
+          if [[ ${#jars[@]} != 1 || ${jars[0]} != "$jar" || ! -s "$jar" ]]; then
+            printf 'Expected exactly %s, built: %s\n' "$jar" "${jars[*]}" >&2
             exit 1
           fi
-          python tools/verify_jar.py "$JAR"
-          python tools/verify_port.py "$JAR"
+          python tools/verify_jar.py "$jar"
+          python tools/verify_port.py "$jar"
           python tools/connected_boards.py --verify
           python tools/coating_height.py --verify
           python tools/refresh_textures.py --verify
           python tools/refresh_adhesive_textures.py --verify
           python -m unittest discover -s tools -p "test_*.py" -v
 
-      - name: Prepare Chinese-first release notes
-        env:
-          RELEASE_BUMP: ${{ inputs.bump }}
-          RELEASE_VERSION: ${{ inputs.version }}
-          RELEASE_SUFFIX: ${{ inputs.suffix }}
-          RELEASE_PRERELEASE: ${{ inputs.prerelease }}
-          RELEASE_TITLE_SUMMARY: ${{ inputs.title_summary }}
-          RELEASE_NOTES: ${{ inputs.notes }}
-          GITHUB_REPOSITORY: ${{ github.repository }}
+      - name: Run branch CI hygiene and localization checks
         run: |
-          python tools/release_helper.py notes --output release-dist/release-notes.md
-          {
-            echo ""
-            echo "### 中文更新说明预览"
-            echo ""
-            cat release-dist/release-notes.md
-          } >> "$GITHUB_STEP_SUMMARY"
+          python - <<'PY'
+          import json
+          import re
+          from pathlib import Path
 
-      - name: Sync gradle.properties and push release tag
-        if: ${{ !inputs.dry_run }}
-        env:
-          FULL_VERSION: ${{ steps.plan.outputs.full_version }}
-          TAG: ${{ steps.plan.outputs.tag }}
-          RELEASE_TITLE: ${{ steps.plan.outputs.release_title }}
-          SYNC_GRADLE: ${{ inputs.sync_gradle_properties }}
-          REF_TYPE: ${{ github.ref_type }}
-          REF_NAME: ${{ github.ref_name }}
-        shell: bash
+          targets = [
+              *Path("src").rglob("*.java"),
+              *Path("tools").glob("*.py"),
+              *Path("tools").glob("*.ps1"),
+              Path("README.md"),
+              Path("docs/adhesive-gameplay.md"),
+              Path("docs/shader-compatibility.md"),
+              Path("docs/ci-automation.md"),
+              Path("docs/forge-1.20.1-research.md"),
+          ]
+          pattern = re.compile(r"(?:[A-Za-z]:[/\\](?:Users|download|mc)[/\\]|/" + r"Users/)", re.I)
+          for path in targets:
+              if path.is_file() and path != Path("tools/test_smoke_installed_client.py"):
+                  for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+                      if pattern.search(line):
+                          raise SystemExit(f"Hardcoded local path: {path}:{number}")
+          lang = Path("src/main/resources/assets/mfqm/lang")
+          en, zh, _ = [json.loads((lang / f"{code}.json").read_text(encoding="utf-8"))
+                       for code in ("en_us", "zh_cn", "ru_ru")]
+          missing = sorted(set(en) - set(zh))
+          if missing:
+              raise SystemExit(f"Missing zh_cn keys: {missing[:10]}")
+          PY
+
+      - name: Prepare verified JAR and its digest
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          if [ "$SYNC_GRADLE" = "true" ]; then
-            if [ "$REF_TYPE" != "branch" ]; then
-              echo "sync_gradle_properties=true requires running from a branch ref (got $REF_TYPE)" >&2
-              exit 1
-            fi
-            python tools/release_helper.py bump-gradle --file gradle.properties --version "$FULL_VERSION"
-            if ! git diff --quiet gradle.properties; then
-              git add gradle.properties
-              git commit -m "release: 准备 $FULL_VERSION"
-              git push origin "HEAD:${REF_NAME}"
-            fi
-          fi
-          git tag -a "$TAG" -m "$RELEASE_TITLE"
-          git push origin "refs/tags/$TAG"
+          mkdir release-verified
+          cp "build/libs/$JAR_NAME" release-verified/
+          cd release-verified
+          sha256sum -- "$JAR_NAME" > SHA256SUMS.txt
 
-      - name: Assemble release assets & SHA-256 checksums
-        env:
-          FULL_VERSION: ${{ steps.plan.outputs.full_version }}
-          MC_VERSION: ${{ steps.plan.outputs.minecraft_version }}
-        shell: bash
-        run: |
-          mkdir -p release-dist
-          JAR="build/libs/MFQM-neoforge-${MC_VERSION}-${FULL_VERSION}.jar"
-          cp "$JAR" "release-dist/MFQM-neoforge-${MC_VERSION}-${FULL_VERSION}.jar"
-          python tools/release_helper.py checksums \
-            --output "release-dist/SHA256SUMS-${FULL_VERSION}.txt" \
-            "release-dist/MFQM-neoforge-${MC_VERSION}-${FULL_VERSION}.jar"
-
-      - name: Publish GitHub Release
-        if: ${{ !inputs.dry_run }}
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          FULL_VERSION: ${{ steps.plan.outputs.full_version }}
-          MC_VERSION: ${{ steps.plan.outputs.minecraft_version }}
-          TAG: ${{ steps.plan.outputs.tag }}
-          RELEASE_TITLE: ${{ steps.plan.outputs.release_title }}
-          IS_PRERELEASE: ${{ steps.plan.outputs.is_prerelease }}
-          IS_DRAFT: ${{ inputs.draft }}
-        shell: bash
-        run: |
-          args=(
-            release create "$TAG"
-            --repo "${{ github.repository }}"
-            --title "$RELEASE_TITLE"
-            --notes-file "release-dist/release-notes.md"
-          )
-          if [ "$IS_PRERELEASE" = "true" ]; then
-            args+=(--prerelease)
-          fi
-          if [ "$IS_DRAFT" = "true" ]; then
-            args+=(--draft)
-          fi
-          args+=(
-            "release-dist/MFQM-neoforge-${MC_VERSION}-${FULL_VERSION}.jar"
-            "release-dist/SHA256SUMS-${FULL_VERSION}.txt"
-          )
-          gh "${args[@]}"
-
-      - name: Upload dry-run preview artifact
-        if: ${{ inputs.dry_run }}
+      - name: Upload platform artifact
         uses: actions/upload-artifact@v4
         with:
-          name: release-dry-run-${{ steps.plan.outputs.full_version }}
+          name: verified-${{ matrix.platform }}-${{ matrix.source }}-${{ needs.plan.outputs.full_version }}
+          path: release-verified/
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
+  assemble:
+    needs: [plan, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      FULL_VERSION: ${{ needs.plan.outputs.full_version }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-neoforge-${{ needs.plan.outputs.main_sha }}-${{ needs.plan.outputs.full_version }}
+          path: incoming/neoforge
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-forge-${{ needs.plan.outputs.forge_sha }}-${{ needs.plan.outputs.full_version }}
+          path: incoming/forge
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-plan
+          path: release-dist
+
+      - name: Verify transferred JARs and assemble exactly two checksums
+        run: |
+          manifest="release-dist/SHA256SUMS-$FULL_VERSION.txt"
+          verify() (
+            cd "incoming/$1"
+            name=$2
+            test -s "$name"
+            # Compare the exact filename and digest; never use downloaded paths as checksum inputs.
+            sha256sum -- "$name" | cmp SHA256SUMS.txt -
+            cat SHA256SUMS.txt >> "../../$manifest"
+            cp -- "$name" ../../release-dist/
+          )
+          verify neoforge "MFQM-neoforge-1.21.11-$FULL_VERSION.jar"
+          verify forge "MFQM-forge-1.20.1-$FULL_VERSION.jar"
+
+      - name: Upload checked bundle (preview on dry-run)
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.dry_run && 'release-dry-run' || 'release-bundle' }}-${{ needs.plan.outputs.full_version }}
           path: release-dist/
           if-no-files-found: error
-          retention-days: 3
+          retention-days: 7
+          overwrite: true
+
+  publish:
+    if: ${{ !inputs.dry_run && github.ref == 'refs/heads/main' }}
+    needs: [plan, assemble]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout pinned main for release tooling and Git objects
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.plan.outputs.main_sha }}
+          fetch-depth: 0
+
+      - name: Download checked bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: release-bundle-${{ needs.plan.outputs.full_version }}
+          path: release-dist
+
+      - name: Claim version and publish only a complete release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          FULL_VERSION: ${{ needs.plan.outputs.full_version }}
+          MAIN_SHA: ${{ needs.plan.outputs.main_sha }}
+          FORGE_SHA: ${{ needs.plan.outputs.forge_sha }}
+          SYNC_GRADLE: ${{ inputs.sync_gradle_properties }}
+          DRAFT: ${{ inputs.draft }}
+        run: |
+          tag="v$FULL_VERSION"
+          main_jar="MFQM-neoforge-1.21.11-$FULL_VERSION.jar"
+          forge_jar="MFQM-forge-1.20.1-$FULL_VERSION.jar"
+          manifest="SHA256SUMS-$FULL_VERSION.txt"
+          assets=("release-dist/$main_jar" "release-dist/$forge_jar" "release-dist/$manifest")
+          notes=release-dist/release-notes.md
+          test -s "$notes"
+          title=$(<release-dist/title.txt)
+          prerelease=$(<release-dist/prerelease.txt)
+          timestamp=$(<release-dist/timestamp.txt)
+          [[ -n "$title" && "$prerelease" =~ ^(true|false)$ && "$timestamp" =~ ^[0-9]+$ ]]
+          (cd release-dist && sha256sum -- "$main_jar" "$forge_jar" | cmp "$manifest" -)
+          sha256sum -- "${assets[@]}" > "$RUNNER_TEMP/release-assets.sha256"
+          read -r manifest_digest _ < <(sha256sum -- "release-dist/$manifest")
+          printf '\n<!-- mfqm-release-run:%s -->\n' "$GITHUB_RUN_ID" >> "$notes"
+
+          endpoint="repos/$GITHUB_REPOSITORY/releases"
+          # Listing includes drafts; only a successful empty match means there is no release.
+          lookup() {
+            gh api --paginate --slurp "$endpoint?per_page=100" \
+              | jq -ce --arg tag "$tag" '[.[][] | select(.tag_name == $tag)]'
+          }
+          releases=$(lookup)
+          count=$(jq length <<< "$releases")
+          if [[ "$count" -gt 1 ]]; then
+            echo "::error::同一 Tag 匹配多个 Release，拒绝继续。"
+            exit 1
+          fi
+          ref_args=()
+          if [[ "$SYNC_GRADLE" == true ]]; then ref_args+=(--sync); fi
+          if [[ "$count" == 1 ]]; then ref_args+=(--existing-release); fi
+          claim=$(python tools/release_helper.py claim-refs --main-sha "$MAIN_SHA" --forge-sha "$FORGE_SHA" \
+            --version "$FULL_VERSION" --timestamp "$timestamp" --run-id "$GITHUB_RUN_ID" \
+            --checksum "$manifest_digest" "${ref_args[@]}")
+          read -r tag_object main_target <<< "$claim"
+          remote_tag=$(git ls-remote --refs origin "refs/tags/$tag")
+          [[ "$remote_tag" == "$tag_object"$'\t'"refs/tags/$tag" ]]
+
+          if [[ "$count" == 0 ]]; then
+            flags=()
+            if [[ "$prerelease" == true ]]; then flags+=(--prerelease); fi
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --verify-tag \
+              --target "$main_target" --title="$title" --notes-file "$notes" --draft "${flags[@]}"
+            releases=$(lookup)
+          fi
+
+          owned_release() {
+            jq -ce --rawfile notes "$notes" --arg title "$title" --argjson pre "$prerelease" \
+              'select(length == 1) | .[0] | select(.name == $title and .prerelease == $pre
+               and ((.body // "" | rtrimstr("\n")) == ($notes | rtrimstr("\n"))))'
+          }
+          matching_asset() {
+            jq -e --arg name "$1" --arg sha "sha256:$2" \
+              '[.assets[] | select(.name == $name)] |
+               length == 1 and .[0].state == "uploaded" and .[0].digest == $sha' > /dev/null
+          }
+
+          # A failed upload can leave an incomplete draft. Resume only this run's
+          # draft, validating every existing asset before uploading any missing one.
+          release=$(owned_release <<< "$releases")
+          missing=()
+          while read -r digest file; do
+            name="${file##*/}"
+            if jq -e --arg name "$name" 'any(.assets[]; .name == $name)' <<< "$release" > /dev/null; then
+              matching_asset "$name" "$digest" <<< "$release"
+            else
+              missing+=("$file")
+            fi
+          done < "$RUNNER_TEMP/release-assets.sha256"
+          [[ $(jq '.assets | length' <<< "$release") == "$((3 - ${#missing[@]}))" ]]
+          if [[ ${#missing[@]} != 0 ]]; then
+            jq -e '.draft == true' <<< "$release" > /dev/null
+            gh release upload "$tag" "${missing[@]}" --repo "$GITHUB_REPOSITORY"
+            releases=$(lookup)
+            release=$(owned_release <<< "$releases")
+          fi
+          [[ $(jq '.assets | length' <<< "$release") == 3 ]]
+          while read -r digest file; do
+            matching_asset "${file##*/}" "$digest" <<< "$release"
+          done < "$RUNNER_TEMP/release-assets.sha256"
+          remote_tag=$(git ls-remote --refs origin "refs/tags/$tag")
+          [[ "$remote_tag" == "$tag_object"$'\t'"refs/tags/$tag" ]]
+
+          if [[ "$DRAFT" == true ]]; then
+            jq -e '.draft == true' <<< "$release" > /dev/null
+          elif [[ $(jq -r '.draft' <<< "$release") == true ]]; then
+            id=$(jq -er '.id' <<< "$release")
+            gh api --method PATCH "$endpoint/$id" -F draft=false \
+              | jq -er 'select(.draft == false) | .html_url'
+          fi
+          jq -r '.html_url' <<< "$release" >> "$GITHUB_STEP_SUMMARY"
