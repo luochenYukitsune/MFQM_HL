@@ -257,7 +257,11 @@ public final class ModConfig {
         }
     }
 
+    public enum YsmMode { AUTO, FORCE, OFF }
+
     public static final class ClientConfig {
+        public final ForgeConfigSpec.EnumValue<YsmMode> ysmCompatibility;
+        public final ForgeConfigSpec.BooleanValue ysmCoating;
         public final ForgeConfigSpec.BooleanValue forceFirstPerson;
         public final ForgeConfigSpec.BooleanValue coverPlayerWithMud;
         public final ForgeConfigSpec.BooleanValue customAirHud;
@@ -286,6 +290,10 @@ public final class ModConfig {
             builder.pop();
 
             builder.push("rendering");
+            ysmCompatibility = builder.comment("Yes Steve Model compatibility. AUTO detects per player, FORCE suppresses vanilla overlays for all players, OFF disables the bridge")
+                    .defineEnum("ysmCompatibility", YsmMode.AUTO);
+            ysmCoating = builder.comment("Experimental mud and adhesive coatings that follow supported YSM 2.6.5 player meshes")
+                    .define("ysmCoating", true);
             quicksandOpacity = builder.comment("Render quicksand blocks as opaque").define("quicksandOpacity", false);
             bubbleEffects = builder.comment("Render surface bubble particles").define("bubbleEffects", true);
             tarTreadsEffect = builder.comment("Render tar treads visual").define("tarTreadsEffect", true);

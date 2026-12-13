@@ -53,7 +53,7 @@ public final class StruggleClient {
 
     public static boolean applyRightArm(HumanoidModel<?> model, LivingEntity entity) {
         var pose = POSES.remove(model);
-        if (pose == null || pose.entity().get() != entity) return false;
+        if (pose == null || pose.entity().get() != entity || YsmCompatibility.replaces(entity, false)) return false;
         applyModelPose(model, pose.frame());
         return true;
     }
@@ -72,6 +72,7 @@ public final class StruggleClient {
     public static void hand(RenderHandEvent event) {
         var player = Minecraft.getInstance().player;
         if (player == null || !ModConfig.CLIENT.struggleAnimation.get() || player.isUsingItem() || player.isInvisible()) return;
+        if (YsmCompatibility.replaces(player, true)) return;
         // Vanilla's two-handed map already submits both arms during the main-hand event.
         if (event.getHand() == InteractionHand.OFF_HAND && event.getItemStack().isEmpty()
                 && player.getMainHandItem().getItem() instanceof MapItem) return;

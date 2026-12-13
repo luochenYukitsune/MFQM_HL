@@ -55,6 +55,7 @@ public final class CoatingClientChecks {
         }catch(ReflectiveOperationException e){throw new IllegalStateException(e);}
         ModConfig.CLIENT.coatingOpacity.set(1.);ModConfig.CLIENT.coatingThickness.set(1.);
         ModConfig.CLIENT.forceFirstPerson.set(false);ModConfig.CLIENT.coverPlayerWithMud.set(true);ModConfig.CLIENT.glueCoating3d.set(true);
+        verifyFootprints(game);
         verifyMasks();running=true;ready=false;hopChecked=false;ticks=0;phase=0;
         MFQM.LOGGER.info("MFQM_COATING_CHECKS_START skinLayers={} actualModVersion={} groundCamera=true",SkinLayerClearance.present(),
                 ModList.get().getModContainerById("skinlayers3d").map(c->c.getModInfo().getVersion().toString()).orElse("absent"));
@@ -169,7 +170,7 @@ public final class CoatingClientChecks {
                     game.player.setXRot(73);var s=QuicksandPhysics.state(game.player);s.coatingType="glue";s.coatingLevel=3;s.coatingTicks=1200;
                     if(ticks<40)return;
                     require(game.player.isCrouching() && !game.player.getMainHandItem().isEmpty(),"actual crouching and held-item first-person view");
-                    require(MuddyPlayerLayer.firstPersonBodies()>firstPersonBodies+20,"coating follows native crouching/held-item body");
+                    require(MuddyPlayerLayer.firstPersonBodies()>firstPersonBodies+20,"coating follows native crouching/held-item body, submissions="+(MuddyPlayerLayer.firstPersonBodies()-firstPersonBodies));
                     MFQM.LOGGER.info("MFQM_FIRSTPERSON_MODEL_COMPLETE nativeBody=true hiddenHead=true vanillaHands=true crouchingHeldItem=true headLevel3Dry=true flight=false");
                     startTetherFixture(game);
                 }
@@ -346,6 +347,36 @@ public final class CoatingClientChecks {
         MFQM.LOGGER.info("MFQM_WET_ADHESIVE_COMPLETE film2=true closedShell=true independentStrands=true noBranches=true hexagonalTubes=true nativeFootBounds=true depthHeight=true rootsInside=true translucent=true");
         return true;
     }
+    // A live particle can still be invisible if its quad faces into the floor.
+    private static void verifyFootprints(Minecraft game) {
+        var camera = game.gameRenderer.getMainCamera();
+        var eye = camera.getPosition();
+        var buffer = new com.mojang.blaze3d.vertex.BufferBuilder(128);
+        for (boolean left : new boolean[]{false, true}) {
+            var options = new com.mfqm.morefunquicksandmod.registry.ModParticles.StickyFootprintOptions(
+                    0xff90b0, left ? 137 : 0, left);
+            var particle = game.particleEngine.createParticle(options, eye.x, eye.y - 1, eye.z, 0, 0, 0);
+            require(particle instanceof StickyFootprintParticle, "sticky footprint provider");
+            var format = com.mojang.blaze3d.vertex.DefaultVertexFormat.PARTICLE;
+            buffer.begin(com.mojang.blaze3d.vertex.VertexFormat.Mode.QUADS, format);
+            particle.render(buffer, camera, 0);
+            particle.remove();
+            var batch = buffer.end();
+            try {
+                var data = batch.vertexBuffer().order(java.nio.ByteOrder.nativeOrder());
+                int stride = format.getVertexSize();
+                require(data.remaining() == 4 * stride, "one footprint quad");
+                float ax = data.getFloat(stride) - data.getFloat(0);
+                float az = data.getFloat(stride + 8) - data.getFloat(8);
+                float bx = data.getFloat(2 * stride) - data.getFloat(0);
+                float bz = data.getFloat(2 * stride + 8) - data.getFloat(8);
+                require(az * bx - ax * bz > 0, "footprint must face up for back-face culling");
+            } finally {
+                batch.release();
+            }
+        }
+    }
+
     private static void verifyMasks() {
         int cases=0;
         for(String material:new String[]{"glue","mud","sinking_slime","tar","honey"})for(boolean slim:new boolean[]{false,true}) {

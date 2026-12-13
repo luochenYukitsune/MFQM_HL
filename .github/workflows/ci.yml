@@ -41,7 +41,7 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install pillow numpy
 
-      - name: Build JAR and run 17 Java assertion suites
+      - name: Build JAR and run Java assertion suites
         run: sh ./gradlew build --no-daemon --stacktrace --console=plain
 
       - name: Verify built JAR and ported resources

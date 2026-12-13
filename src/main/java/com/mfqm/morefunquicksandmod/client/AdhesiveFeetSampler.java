@@ -71,6 +71,9 @@ public final class AdhesiveFeetSampler {
         animatedAnimals.put("sheep",new SheepSampler(context));
     }
     public Foot sample(Entity target,int side,float partialTick) {
+        if (target instanceof AbstractClientPlayer player && YsmCompatibility.replaces(player, false)) {
+            return YsmCompatibility.foot(player, side, partialTick);
+        }
         var cameraFoot=FirstPersonCompatibility.localFeet(target,side,partialTick);if(cameraFoot!=null)return cameraFoot;
         var old=frames.get(target.getId());long tick=target.level().getGameTime();
         if(old!=null && old.target().get()==target && old.tick()==tick && old.partialTick()==partialTick)return side==0?old.right():old.left();
@@ -88,21 +91,25 @@ public final class AdhesiveFeetSampler {
             String kind=BuiltInRegistries.ENTITY_TYPE.getKey(target.getType()).getPath();
             var animated=animatedAnimals.get(kind);
             if(animated!=null)return animated.sample(living,side,partialTick);
-            // Generic humanoid fallback; the supported animals above use their actual poses.
-            double yaw=Math.toRadians(Mth.rotLerp(partialTick,living.yBodyRotO,living.yBodyRot));
-            double modelScale=target.getBbWidth()/.6;
-            double lateral=(side==0?-1.9:1.9)*.9375/16*modelScale;
-            double fore=0;
-            Vec3 foot=new Vec3(lateral*Math.cos(yaw)-fore*Math.sin(yaw),.045,lateral*Math.sin(yaw)+fore*Math.cos(yaw));
-            return new Foot(foot,foot.add(0,Math.min(.3,target.getBbHeight()*.25),0),new WetAdhesiveStyle.Frame(vector(foot),new CoatingVoxels.Vec(0,1,0),
-                    new CoatingVoxels.Vec(Math.cos(yaw),0,Math.sin(yaw)),new CoatingVoxels.Vec(-Math.sin(yaw),0,Math.cos(yaw)),.125*modelScale,.125*modelScale,Math.min(.3,target.getBbHeight()*.25)));
+            return approximate(living, side, partialTick);
         }
         return new Foot(new Vec3(0,.04,0),new Vec3(0,.2,0));
+    }
+    static Foot approximate(LivingEntity living, int side, float partialTick) {
+        double yaw = Math.toRadians(Mth.rotLerp(partialTick, living.yBodyRotO, living.yBodyRot));
+        double scale = living.getBbWidth() / .6;
+        double lateral = (side == 0 ? -1.9 : 1.9) * .9375 / 16 * scale;
+        double calf = Math.min(.3, living.getBbHeight() * .25);
+        Vec3 foot = new Vec3(lateral * Math.cos(yaw), .045, lateral * Math.sin(yaw));
+        return new Foot(foot, foot.add(0, calf, 0), new WetAdhesiveStyle.Frame(vector(foot),
+                new CoatingVoxels.Vec(0, 1, 0), new CoatingVoxels.Vec(Math.cos(yaw), 0, Math.sin(yaw)),
+                new CoatingVoxels.Vec(-Math.sin(yaw), 0, Math.cos(yaw)), .125 * scale, .125 * scale, calf));
     }
     public Foot avatar(AbstractClientPlayer player,int side,float partialTick) {
         return avatar(player,side,partialTick,"slim".equals(player.getModelName()));
     }
     public Foot avatar(AbstractClientPlayer player,int side,float partialTick,boolean isSlim) {
+        if (YsmCompatibility.replaces(player, false)) return YsmCompatibility.foot(player, side, partialTick);
         return (isSlim?slim:wide).sample(player,side,partialTick);
     }
     public Foot animal(String kind,LivingEntity entity,int side,float partialTick) {

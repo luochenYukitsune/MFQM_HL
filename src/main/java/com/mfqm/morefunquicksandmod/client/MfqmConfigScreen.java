@@ -3,6 +3,7 @@ package com.mfqm.morefunquicksandmod.client;
 import com.electronwill.nightconfig.core.UnmodifiableConfig;
 import com.electronwill.nightconfig.core.file.CommentedFileConfig;
 import com.mfqm.morefunquicksandmod.MFQM;
+import com.mfqm.morefunquicksandmod.ModConfig.YsmMode;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
@@ -312,7 +313,12 @@ public final class MfqmConfigScreen extends Screen {
             if (value instanceof ForgeConfigSpec.BooleanValue flag) flag.set((Boolean) replacement);
             else if (value instanceof ForgeConfigSpec.IntValue integer) integer.set((Integer) replacement);
             else if (value instanceof ForgeConfigSpec.DoubleValue decimal) decimal.set((Double) replacement);
+            else if (value instanceof ForgeConfigSpec.EnumValue<?> choice) writeChoice(choice, replacement);
             else throw new IllegalStateException("Unsupported config value: " + path());
+        }
+
+        private static <E extends Enum<E>> void writeChoice(ForgeConfigSpec.EnumValue<E> choice, Object replacement) {
+            choice.set(choice.get().getDeclaringClass().cast(replacement));
         }
     }
 
@@ -565,7 +571,15 @@ public final class MfqmConfigScreen extends Screen {
             this.setting = setting;
             label = setting.label();
             help = setting.help();
-            if (draft.original instanceof Boolean) {
+            if (draft.original instanceof YsmMode) {
+                control = Button.builder(modeLabel(draft), button -> {
+                    var modes = YsmMode.values();
+                    draft.candidate = modes[(((YsmMode) draft.candidate).ordinal() + 1) % modes.length];
+                    button.setMessage(modeLabel(draft));
+                }).createNarration(ignored -> AbstractWidget.wrapDefaultNarrationMessage(
+                        label.copy().append(": ").append(modeLabel(draft))))
+                        .size(82, 20).build();
+            } else if (draft.original instanceof Boolean) {
                 control = Button.builder(onOff((Boolean) draft.candidate), button -> {
                     draft.candidate = !((Boolean) draft.candidate);
                     button.setMessage(onOff((Boolean) draft.candidate));
@@ -586,6 +600,10 @@ public final class MfqmConfigScreen extends Screen {
                 control = field;
             }
             control.setTooltip(Tooltip.create(help));
+        }
+
+        private static Component modeLabel(Draft draft) {
+            return Component.translatable(LANG + "ysmCompatibility." + ((YsmMode) draft.candidate).name());
         }
 
         private static Component onOff(boolean enabled) {

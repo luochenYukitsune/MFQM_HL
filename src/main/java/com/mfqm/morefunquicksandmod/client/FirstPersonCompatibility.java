@@ -33,7 +33,7 @@ public final class FirstPersonCompatibility {
         // before Forge posts RenderPlayerEvent.Post. Only accept the paired FPM render.
         if (capturing != player || ShaderCompatibility.shadowPass()) return;
         capturing = null;
-        if (sampler == null || !firstPersonCamera(player)) return;
+        if (sampler == null || !firstPersonCamera(player) || YsmCompatibility.replaces(player, false)) return;
         Vec3 origin = renderPosition(player, partialTick);
         // FirstPersonModel shifts the camera entity's position while rendering the first-person body
         // and restores it immediately after LevelRenderer.renderEntity returns.
