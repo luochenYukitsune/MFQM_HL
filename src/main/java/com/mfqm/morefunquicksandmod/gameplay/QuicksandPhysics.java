@@ -30,6 +30,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.animal.FlyingAnimal;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.BlockItem;
@@ -613,6 +614,9 @@ public final class QuicksandPhysics {
         } else {
             remainder=Vec3.ZERO;living.move(MoverType.SELF,requested);
         }
+        // We cancel LivingEntity.travel, including its final gait update. Use the displacement
+        // after collision and tether limits so a captured mid-stride speed can settle to idle.
+        living.calculateEntityAnimation(living instanceof FlyingAnimal);
         // Glue costs are displacements, not persistent velocities to replay while resting.
         if(contact!=null && contact.material==SinkingMaterial.GLUE && !rescued && !external) {
             var after=living.getDeltaMovement();living.setDeltaMovement(after.x,0,after.z);

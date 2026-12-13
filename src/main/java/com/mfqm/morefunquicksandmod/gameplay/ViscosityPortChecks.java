@@ -64,8 +64,18 @@ public final class ViscosityPortChecks {
 
             data.setGameTime(clock+401);pig.setDeltaMovement(Vec3.ZERO);
             QuicksandPhysics.beforeEntityTick(new LivingEvent.LivingTickEvent(pig));
+            // Enter the medium mid-stride. Cancelling vanilla travel must still advance the gait once.
+            pig.setOldPosAndRot();
+            pig.walkAnimation.setSpeed(.9F);
+            float phase=pig.walkAnimation.position();
             double before=pig.getZ();pig.travel(new Vec3(0,0,1));
             require(pig.getZ()>before && pig.getZ()-before<.02,"native solid sinking travel limits actual input displacement");
+            float stride=(float)Math.hypot(pig.getX()-pig.xo,pig.getZ()-pig.zo)*4;
+            float gait=.9F+(stride-.9F)*.4F;
+            require(Math.abs(pig.walkAnimation.speed()-gait)<1e-6F && Math.abs(pig.walkAnimation.position()-(phase+gait))<1e-6F,
+                    "restrained walk animation advances once from actual displacement, expected="+gait
+                            +", speed="+pig.walkAnimation.speed()+", phase delta="+(pig.walkAnimation.position()-phase));
+            passed.add("restrained travel updates the incoming stride from actual horizontal movement");
             require(state.nativeTravelTick==level.getGameTime(),"native travel records its server tick");
             Vec3 nativeVelocity=pig.getDeltaMovement();QuicksandPhysics.tick(pig,level);
             require(pig.getDeltaMovement().equals(nativeVelocity),"Post cannot damp native travel again");
