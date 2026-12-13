@@ -42,6 +42,8 @@ import net.minecraftforge.client.event.RenderGuiEvent;
 import net.minecraftforge.client.event.RenderHandEvent;
 import net.minecraftforge.client.event.RenderLevelStageEvent;
 import net.minecraftforge.client.event.RenderPlayerEvent;
+import net.minecraftforge.client.event.RenderLivingEvent;
+import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.client.event.ViewportEvent;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.player.ItemTooltipEvent;
@@ -141,6 +143,7 @@ public final class MfqmClient {
                 @Override
                 protected void apply(Void unused, ResourceManager resources, ProfilerFiller profiler) {
                     GlueCoatingRenderer.clear();
+                    YsmCompatibility.clear();
                 }
             });
         }
@@ -158,8 +161,19 @@ public final class MfqmClient {
         private ModEvents() {}
     }
 
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public static void ysmPre(RenderLivingEvent.Pre<?, ?> event) {
+        YsmCompatibility.livingPre(event);
+    }
+
     @SubscribeEvent
+    public static void ysmPost(RenderLivingEvent.Post<?, ?> event) {
+        YsmCompatibility.livingPost(event);
+    }
+
+    @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void playerRenderPre(RenderPlayerEvent.Pre event) {
+        if (YsmCompatibility.replaces(event.getEntity(), false)) return;
         StruggleClient.capture(event.getEntity(), event.getRenderer().getModel(), event.getPartialTick());
         if (event.getEntity() instanceof AbstractClientPlayer player) {
             FirstPersonCompatibility.beginCapture(player);
@@ -173,7 +187,7 @@ public final class MfqmClient {
         }
     }
 
-    @SubscribeEvent
+    @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void struggleHand(RenderHandEvent event) {
         StruggleClient.hand(event);
     }
@@ -185,11 +199,17 @@ public final class MfqmClient {
 
     @SubscribeEvent
     public static void worldRenderStage(RenderLevelStageEvent event) {
-        if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_SKY) {
+        // Some shader pipelines skip the sky stage. Both entry points precede entity drawing.
+        if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_SKY
+                || event.getStage() == RenderLevelStageEvent.Stage.AFTER_CUTOUT_BLOCKS) {
             AdhesiveTetherRenderer.beginEntityPass(event);
-        } else if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_ENTITIES) {
-            AdhesiveTetherRenderer.renderDeferred(event);
-            FootprintStrandRenderer.render(event);
+        } else if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_ENTITIES && !ShaderCompatibility.shadowPass()) {
+            try {
+                AdhesiveTetherRenderer.renderDeferred(event);
+                FootprintStrandRenderer.render(event);
+            } finally {
+                YsmCompatibility.end();
+            }
         }
     }
 
@@ -200,6 +220,7 @@ public final class MfqmClient {
             AdhesiveTetherRenderer.beginFrame();
             FirstPersonTetherProof.beginFrame();
             FlatCoatingTextures.beginFrame();
+            YsmCompatibility.beginFrame();
         }
     }
 
@@ -225,9 +246,9 @@ public final class MfqmClient {
         }
     }
 
-    @SubscribeEvent
+    @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void arm(RenderArmEvent event) {
-        if (!ModConfig.CLIENT.coverPlayerWithMud.get()) return;
+        if (!ModConfig.CLIENT.coverPlayerWithMud.get() || YsmCompatibility.replaces(event.getPlayer(), true)) return;
         var coat = MuddyPlayerLayer.Coating.snapshot(QuicksandPhysics.state(event.getPlayer()));
         if (coat.level() <= 0 || coat.ticks() <= 50) return;
         boolean slim = "slim".equals(event.getPlayer().getModelName());

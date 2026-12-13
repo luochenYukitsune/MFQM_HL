@@ -4,6 +4,7 @@ import com.electronwill.nightconfig.core.UnmodifiableConfig;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.mfqm.morefunquicksandmod.MFQM;
+import com.mfqm.morefunquicksandmod.ModConfig;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
@@ -88,6 +89,17 @@ final class ChineseLanguageChecks {
                     require(row.control instanceof Button && row.control.active,"boolean config widget: "+path);
                     ((Button) row.control).onPress();
                     require(Objects.equals(setting.value().get(),saved),"boolean edit stays staged: "+path);
+                } else if (saved instanceof ModConfig.YsmMode mode) {
+                    require(row.control instanceof Button && row.control.active, "YSM mode selector");
+                    var button = (Button) row.control;
+                    var modes = ModConfig.YsmMode.values();
+                    for (int i = 1; i <= modes.length; i++) {
+                        button.onPress();
+                        String key = setting.key()+"."+modes[(mode.ordinal()+i)%modes.length].name();
+                        checkConfigTranslation(key, languages);
+                        require(button.getMessage().equals(Component.translatable(key))
+                                && setting.value().get() == saved, "YSM mode cycles locally: "+key);
+                    }
                 } else {
                     var range=setting.rules().getRange();
                     require(row.control instanceof EditBox && range!=null,"numeric config widget and bounds: "+path);

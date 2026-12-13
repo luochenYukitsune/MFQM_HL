@@ -93,7 +93,7 @@ python tools/refresh_textures.py --verify
 python tools/refresh_adhesive_textures.py --verify
 python -m unittest discover -s tools -p "test_*.py" -v
 ```
-- `build` 会自动执行 `src/test/` 下全部 13 个独立 Java 检查程序，合计 **74,834 项**断言/样本/运动组检查（覆盖运动、阻力、黏连规则、短跳范围、像素胶膜、贴肤接触、黏丝截面与气泡、光影契约及微基准等）。
+- `build` 会自动执行 `src/test/` 下的独立 Java 检查，覆盖运动、阻力、黏连、短跳、像素胶膜、贴肤接触、黏丝、气泡、光影与 YSM 几何。默认构建无需安装 YSM。另可按 [YSM 兼容文档](docs/ysm-compatibility.md#验证) 核对 2.6.5 内置模型的骨链。
 
 **2. 隔离实机冒烟测试（本地按需串行运行，隔离于 `run/1.21.11/`）**
 ```powershell
@@ -125,6 +125,7 @@ python tools/smoke_shader_client.py --instance <path-to-instance> --all
 | [release-notes-0.7.6.zh-CN.md](release-notes-0.7.6.zh-CN.md) | 0.7.6-inside 预发布说明（渲染优化与方形图标） |
 | [docs/adhesive-gameplay.md](docs/adhesive-gameplay.md) | 胶水、粘鼠板、挣扎与救援玩法手册 |
 | [docs/shader-compatibility.md](docs/shader-compatibility.md) | Iris / Sodium / ITT / ITPR 光影兼容范围与限制 |
+| [docs/ysm-compatibility.md](docs/ysm-compatibility.md) | 1.20.1 Forge 的 YSM 2.6.5 表面覆膜、足点、受困步态与光影兼容 |
 | [docs/texture-refresh/README.md](docs/texture-refresh/README.md) | 100 张重制贴图的烘焙流程与校验规范 |
 | [docs/ci-automation.md](docs/ci-automation.md) | GitHub Actions CI、手动服务端冒烟与手动发 Release 工作流说明 |
 

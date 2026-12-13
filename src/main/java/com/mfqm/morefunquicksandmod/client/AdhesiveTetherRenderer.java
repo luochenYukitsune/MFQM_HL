@@ -128,7 +128,7 @@ public final class AdhesiveTetherRenderer extends EntityRenderer<AdhesiveTetherE
             endpointFoot=entity.breakAnkle(state.foot);state.foot=endpointFoot.scale(remaining);
             state.shin=entity.breakShin(state.shin).scale(remaining);
         }
-        state.cuff=entity.cuff() && !entity.breaking();
+        state.cuff=entity.cuff() && !entity.breaking() && !YsmCompatibility.replaces(target, false);
         double distanceToCameraSq=this.entityRenderDispatcher.distanceToSqr(entity);
         int baseSegments=distanceToCameraSq>256 || totalStrands>640 || density>=48?2
                 :distanceToCameraSq>64 || totalStrands>160 || density>=16?3:6;
@@ -211,19 +211,21 @@ public final class AdhesiveTetherRenderer extends EntityRenderer<AdhesiveTetherE
     }
 
     static void beginFrame() {
+        YsmCompatibility.end();
         deferredTarget = null;
         entityPassPose = null;
         DEFERRED.clear();
     }
 
     static void beginEntityPass(RenderLevelStageEvent event) {
-        if (ShaderCompatibility.shadowPass()) return;
+        if (ShaderCompatibility.shadowPass() || entityPassPose == event.getPoseStack()) return;
         beginFrame();
         var camera = event.getCamera();
         if (!camera.isDetached() && FirstPersonCompatibility.enabledForCamera(camera.getEntity())) {
             deferredTarget = camera.getEntity();
-            entityPassPose = event.getPoseStack();
         }
+        entityPassPose = event.getPoseStack();
+        YsmCompatibility.begin(entityPassPose);
     }
 
     static void renderDeferred(RenderLevelStageEvent event) {
@@ -252,9 +254,11 @@ public final class AdhesiveTetherRenderer extends EntityRenderer<AdhesiveTetherE
     @Override public void render(AdhesiveTetherEntity entity,float entityYaw,float tick,PoseStack pose,MultiBufferSource buffer,int packedLight) {
         // Only defer calls already accepted by LevelRenderer's entity/chunk visibility checks.
         // Keep outline draws on their original path, but retain shader mods' entity buffer wrappers.
-        if (deferredTarget != null && pose == entityPassPose && !entity.breaking() && entity.target() == deferredTarget
-                && !FirstPersonCompatibility.hasCameraFeet() && !ShaderCompatibility.shadowPass()
-                && !(buffer instanceof OutlineBufferSource)) {
+        var target = entity.target();
+        if (pose == entityPassPose && !entity.breaking() && !ShaderCompatibility.shadowPass()
+                && !(buffer instanceof OutlineBufferSource) && target != null
+                && (YsmCompatibility.replaces(target, false) ? !YsmCompatibility.captured(target)
+                        : target == deferredTarget && !FirstPersonCompatibility.hasCameraFeet())) {
             DEFERRED.add(new Deferred(this, entity, entityYaw, tick, buffer, packedLight));
             return;
         }

@@ -161,6 +161,21 @@ tasks.register('verifyFootprintStrandStyle', JavaExec) {
 }
 tasks.named('check') { dependsOn tasks.named('verifyFootprintStrandStyle') }
 
+// Use the game's own JOML and JSON parser without adding YSM to any classpath.
+def ysmTestLibraries = sourceSets.main.compileClasspath.filter {
+    it.name.startsWith('joml-') || it.name.startsWith('gson-')
+}
+tasks.named('compileTestJava', JavaCompile) { classpath += ysmTestLibraries }
+tasks.register('verifyYsmGeometry', JavaExec) {
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + ysmTestLibraries
+    mainClass = 'com.mfqm.morefunquicksandmod.client.YsmGeometryTest'
+    if (providers.gradleProperty('ysmJar').isPresent()) {
+        args file(providers.gradleProperty('ysmJar').get()).absolutePath
+    }
+}
+tasks.named('check') { dependsOn tasks.named('verifyYsmGeometry') }
+
 // Export the dependency runtime without launching it; the installed test loads only mods/*.jar.
 tasks.register('prepareInstalledClient') {
     dependsOn providers.provider { def run = tasks.named('runClient').get(); run.taskDependencies.getDependencies(run) }

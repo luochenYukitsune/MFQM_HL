@@ -229,9 +229,7 @@ final class FootprintStrandRenderer {
                 // Fall back to deterministic sole offset if model sampler is unavailable mid-frame.
             }
         }
-        double yawRad = Math.toRadians(Mth.rotLerp(partialTick, player.yBodyRotO, player.yBodyRot));
-        double lateral = leftFoot ? 0.14 : -0.14;
-        return basePos.add(-Math.cos(yawRad) * lateral, 0.03, -Math.sin(yawRad) * lateral);
+        return basePos.add(AdhesiveFeetSampler.approximate(player, side, partialTick).ankle());
     }
 
     private static int sampleLight(ClientLevel level, Vec3 root, Player player) {

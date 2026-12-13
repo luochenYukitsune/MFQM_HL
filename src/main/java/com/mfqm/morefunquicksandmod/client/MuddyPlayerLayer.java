@@ -45,6 +45,7 @@ public final class MuddyPlayerLayer extends RenderLayer<AbstractClientPlayer,Pla
     @Override public void render(PoseStack pose,MultiBufferSource buffer,int light,AbstractClientPlayer player,float limbSwing,float limbSwingAmount,float partialTick,float ageInTicks,float netHeadYaw,float headPitch){
         Coating coat=Coating.snapshot(QuicksandPhysics.state(player));
         if(coat.level()<=0 || coat.ticks()<=50 || player.isInvisible() || player.isSpectator() || !ModConfig.CLIENT.coverPlayerWithMud.get())return;
+        if (YsmCompatibility.replaces(player, false)) return;
         var parent=getParentModel();
         boolean detailed=Minecraft.getInstance().getEntityRenderDispatcher().distanceToSqr(player)<256;
         FirstPersonTetherProof.body(pose,parent,player);
