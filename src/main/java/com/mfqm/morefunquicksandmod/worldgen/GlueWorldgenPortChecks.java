@@ -168,8 +168,9 @@ public final class GlueWorldgenPortChecks {
 
     private static WorldGenLevel fixture(ServerLevel level, Holder<Biome> biome, BlockPos rejected) {
         return (WorldGenLevel) Proxy.newProxyInstance(WorldGenLevel.class.getClassLoader(), new Class<?>[] {WorldGenLevel.class}, (proxy, method, args) -> {
-            if (method.getName().equals("getBiome")) return biome;
-            if (method.getName().equals("ensureCanWrite") && rejected != null && rejected.equals(args[0])) return false;
+            String name = method.getName();
+            if (name.equals("getBiome") || name.equals("m_204166_")) return biome;
+            if ((name.equals("ensureCanWrite") || name.equals("m_180807_")) && rejected != null && rejected.equals(args[0])) return false;
             try { return method.invoke(level, args); }
             catch (InvocationTargetException failure) { throw failure.getCause(); }
         });
