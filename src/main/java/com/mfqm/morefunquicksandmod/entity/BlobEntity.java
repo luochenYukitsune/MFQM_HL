@@ -239,14 +239,15 @@ public final class BlobEntity extends Monster {
         if (!stolenItems.isEmpty()) setPersistenceRequired();
     }
     public static boolean canSpawn(EntityType<BlobEntity> type, ServerLevelAccessor level, EntitySpawnReason reason, BlockPos pos, RandomSource random) {
-        if (level.getDifficulty() == Difficulty.PEACEFUL || !ModConfig.SERVER.enableCustomSlimes.get()) return false;
+        boolean configured = ModConfig.SERVER_SPEC.isLoaded();
+        if (level.getDifficulty() == Difficulty.PEACEFUL || (configured && !ModConfig.SERVER.enableCustomSlimes.get())) return false;
         String id = BuiltInRegistries.ENTITY_TYPE.getKey(type).getPath();
-        boolean enabled = switch (id) { case "muddy_blob" -> ModConfig.SERVER.spawnMuddyBlob.get(); case "sand_blob" -> ModConfig.SERVER.spawnSandBlob.get(); case "tar_slime" -> ModConfig.SERVER.spawnTarSlime.get(); default -> ModConfig.SERVER.spawnVoreSlime.get(); };
+        boolean enabled = !configured || switch (id) { case "muddy_blob" -> ModConfig.SERVER.spawnMuddyBlob.get(); case "sand_blob" -> ModConfig.SERVER.spawnSandBlob.get(); case "tar_slime" -> ModConfig.SERVER.spawnTarSlime.get(); default -> ModConfig.SERVER.spawnVoreSlime.get(); };
         if (!enabled) return false;
         if (id.equals("vore_slime")) return pos.getY() < level.getSeaLevel() - 12 && Monster.checkMonsterSpawnRules(type, level, reason, pos, random);
         if (id.equals("tar_slime")) {
             for (BlockPos near : BlockPos.betweenClosed(pos.offset(-3,-2,-3), pos.offset(3,1,3)))
-                if (BuiltInRegistries.BLOCK.getKey(level.getBlockState(near).getBlock()).getPath().equals("tar")) return true;
+                if (level.hasChunkAt(near) && BuiltInRegistries.BLOCK.getKey(level.getBlockState(near).getBlock()).getPath().equals("tar")) return true;
             return false;
         }
         return Monster.checkAnyLightMonsterSpawnRules(type, level, reason, pos, random);

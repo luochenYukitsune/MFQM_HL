@@ -42,9 +42,9 @@ public final class LegacyChunkConversions {
         VanillaStructureStickyBoards.placeDungeons(level, chunk);
     }
     private static void convertLegacyBlocks(ServerLevel level, ChunkPos chunk) {
-        boolean temple = level.dimension().equals(Level.OVERWORLD) && ModConfig.SERVER.genTempleQuicksand.get();
-        boolean bop = ModConfig.COMMON.biomesOPlenty.get() && net.neoforged.fml.ModList.get().isLoaded("biomesoplenty");
-        boolean betweenlands = ModConfig.COMMON.betweenlands.get() && net.neoforged.fml.ModList.get().isLoaded("thebetweenlands");
+        boolean temple = level.dimension().equals(Level.OVERWORLD) && (!ModConfig.SERVER_SPEC.isLoaded() || ModConfig.SERVER.genTempleQuicksand.get());
+        boolean bop = (!ModConfig.COMMON_SPEC.isLoaded() || ModConfig.COMMON.biomesOPlenty.get()) && net.neoforged.fml.ModList.get().isLoaded("biomesoplenty");
+        boolean betweenlands = (!ModConfig.COMMON_SPEC.isLoaded() || ModConfig.COMMON.betweenlands.get()) && net.neoforged.fml.ModList.get().isLoaded("thebetweenlands");
         if (!temple && !bop && !betweenlands) return;
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
         var loaded = level.getChunkSource().getChunkNow(chunk.x, chunk.z);
