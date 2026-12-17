@@ -41,8 +41,9 @@ public final class AdhesionController {
         state.struggleRequestTick=player.level().getGameTime();
     }
     public static boolean exempt(LivingEntity entity) {
+        boolean creativeGround = !ModConfig.SERVER_SPEC.isLoaded() || ModConfig.SERVER.creativeGroundPhysics.get();
         return entity instanceof Player player && (player.isSpectator() || player.getAbilities().flying
-                || player.isCreative() && !ModConfig.SERVER.creativeGroundPhysics.get());
+                || player.isCreative() && !creativeGround);
     }
     public static boolean boardTarget(LivingEntity entity) {
         if(exempt(entity) || entity.getType().is(EXCLUDED))return false;

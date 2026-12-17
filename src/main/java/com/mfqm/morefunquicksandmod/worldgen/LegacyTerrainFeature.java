@@ -37,7 +37,9 @@ public final class LegacyTerrainFeature extends Feature<NoneFeatureConfiguration
         RandomSource random = context.random();
         BlockPos pos = context.origin();
         Holder<Biome> biomeHolder = level.getBiome(pos);
-        ResourceLocation biome = biomeHolder.unwrapKey().orElseThrow().location();
+        var biomeKey = biomeHolder.unwrapKey();
+        if (biomeKey.isEmpty()) return false;
+        ResourceLocation biome = biomeKey.get().location();
         if (!compatEnabled(biome.getNamespace())) return false;
         String path = biome.getPath();
         boolean nether = level.getLevel().dimension().equals(net.minecraft.world.level.Level.NETHER);
@@ -256,7 +258,9 @@ public final class LegacyTerrainFeature extends Feature<NoneFeatureConfiguration
             data.putShort("MaxNearbyEntities", (short) 16);
             data.putShort("RequiredPlayerRange", (short) 48);
             data.putShort("SpawnRange", (short) 24);
-            spawner.getSpawner().load(level.getLevel(), pos.above(2), data);
+            // Worldgen spawners sit in ProtoChunks with a null level; passing level.getLevel()
+            // triggers ServerLevel.getBlockState() on the generating chunk and deadlocks.
+            spawner.getSpawner().load(spawner.getLevel(), pos.above(2), data);
         }
         BlockPos chestPos = pos.offset(1, 2, 0);
         put(level, chestPos, Blocks.CHEST.defaultBlockState());

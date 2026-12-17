@@ -21,9 +21,10 @@ public final class LegacyStructures {
         if (base.getY() < level.getMinBuildHeight() || base.getY() + 9 > level.getMaxBuildHeight()) return false;
         for (int[] entry : MucusBlossomLayout.BLOCKS) {
             BlockPos pos = base.offset(entry[0], entry[1], entry[2]);
+            if (!level.hasChunkAt(pos) || (level instanceof net.minecraft.world.level.WorldGenLevel gen && !gen.ensureCanWrite(pos))) return false;
             BlockState existing = level.getBlockState(pos);
             boolean ownPlant = existing.is(ModBlocks.byId("blossom")) || existing.is(ModBlocks.byId("blossom_slab")) || existing.is(ModBlocks.byId("lure"));
-            if (!level.hasChunkAt(pos) || (existing.hasBlockEntity() && !ownPlant) || existing.is(Blocks.BEDROCK)) return false;
+            if ((existing.hasBlockEntity() && !ownPlant) || existing.is(Blocks.BEDROCK)) return false;
             if (entry[1] > 2 && !existing.canBeReplaced() && !existing.is(Blocks.CACTUS) && !ownPlant) return false;
         }
         String[] names = {"blossom", "lure", "blossom_slab", "mucus"};
