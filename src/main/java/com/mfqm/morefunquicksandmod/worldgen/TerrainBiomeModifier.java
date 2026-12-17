@@ -20,7 +20,9 @@ public record TerrainBiomeModifier(Holder<PlacedFeature> surface, Holder<PlacedF
     public TerrainBiomeModifier(Holder<PlacedFeature> surface, Holder<PlacedFeature> nether) { this(surface, nether, Optional.empty()); }
     @Override public void modify(Holder<Biome> biome, Phase phase, ModifiableBiomeInfo.BiomeInfo.Builder builder) {
         if (phase != Phase.ADD || biome.is(BiomeTags.IS_END)) return;
-        String namespace = biome.unwrapKey().orElseThrow().identifier().getNamespace();
+        var biomeKey = biome.unwrapKey();
+        if (biomeKey.isEmpty()) return;
+        String namespace = biomeKey.get().identifier().getNamespace();
         if (!LegacyTerrainFeature.compatEnabled(namespace)) return;
         builder.getGenerationSettings().addFeature(GenerationStep.Decoration.LOCAL_MODIFICATIONS, biome.is(BiomeTags.IS_NETHER) ? nether : surface);
         if (!biome.is(BiomeTags.IS_NETHER) && biome.is(GluePoolFeature.ELIGIBLE_BIOMES))
