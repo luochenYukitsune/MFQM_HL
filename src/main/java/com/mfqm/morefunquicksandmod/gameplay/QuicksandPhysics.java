@@ -479,13 +479,71 @@ public final class QuicksandPhysics {
         if (!SyncedAdhesiveConfig.residualStickyDrag(client)) {
             return input;
         }
-        double drag = ResidualDragRules.dragFactor(soleMaterial(state), state.soleResidueTicks,
-                SyncedAdhesiveConfig.residualDragMultiplier(client));
+        String soleMat = soleMaterial(state);
+        double drag = ResidualDragRules.dragFactor(soleMat, state.soleResidueTicks,
+                SyncedAdhesiveConfig.residualDragMultiplier(client),
+                SyncedAdhesiveConfig.residualMaterialMultiplier(soleMat, client));
         if (drag <= 0.0) {
             return input;
         }
         double scale = 1.0 - drag;
         return new Vec3(input.x * scale, input.y, input.z * scale);
+    }
+
+    /** Reduces jump height and sprint-jump horizontal burst while sticky residue remains on footwear. */
+    public static void applyResidualJumpDamping(LivingEntity living) {
+        if (!living.isAlive() || living.isPassenger() || !canSimulateMovement(living)
+                || AdhesionController.exempt(living)) {
+            return;
+        }
+        if (living.isInWaterOrRain() || living.isInLava()
+                || living.onClimbable() || living.isFallFlying() || living.isSwimming()) {
+            return;
+        }
+        var contact = findContact(living, living.level());
+        var state = state(living);
+        var board = contact == null ? AdhesionController.boardUnder(living, living.level()) : null;
+        if (!activeBinding(living, state, contact, board).isEmpty() || contact != null && !materialImmune(living, contact.material)) {
+            return;
+        }
+        if (state.soleResidueTicks <= 0) {
+            return;
+        }
+        Vec3 delta = living.getDeltaMovement();
+        if (delta.y <= 0.0) {
+            return;
+        }
+        boolean client = living.level().isClientSide();
+        String soleMat = soleMaterial(state);
+        double materialMul = SyncedAdhesiveConfig.residualMaterialMultiplier(soleMat, client);
+        double jumpScale = SyncedAdhesiveConfig.residualJumpReduction(client)
+                ? ResidualDragRules.jumpVelocityScale(soleMat, state.soleResidueTicks,
+                        SyncedAdhesiveConfig.residualJumpMultiplier(client), materialMul)
+                : 1.0;
+        double drag = SyncedAdhesiveConfig.residualStickyDrag(client)
+                ? ResidualDragRules.dragFactor(soleMat, state.soleResidueTicks,
+                        SyncedAdhesiveConfig.residualDragMultiplier(client), materialMul)
+                : 0.0;
+        double horizScale = ResidualDragRules.jumpHorizontalScale(drag);
+        if (jumpScale < 1.0 || horizScale < 1.0) {
+            living.setDeltaMovement(delta.x * horizScale, delta.y * jumpScale, delta.z * horizScale);
+        }
+    }
+
+    /** Clears sticky sole residue when scraped clean with the glue scraper tool. */
+    public static boolean scrapeSoleResidue(ServerPlayer player) {
+        var state = state(player);
+        if (state.soleResidueTicks <= 0) return false;
+        state.soleResidueTicks = 0;
+        state.soleResidueType = "";
+        state.residualStepDistance = 0;
+        if (state.coatingLevel == 1 && ResidualDragRules.isStickyCoating(state.coatingType)) {
+            state.coatingLevel = 0;
+            state.coatingType = "";
+            state.coatingTicks = 0;
+        }
+        SinkingStateCapability.sync(player);
+        return true;
     }
 
     private static String activeBinding(LivingEntity living, SinkingState state, Contact contact, BlockPos board) {

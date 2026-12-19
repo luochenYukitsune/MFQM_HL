@@ -164,6 +164,13 @@ public final class CoatingPortChecks {
                     && QuicksandPhysics.soleMaterial(state).equals("glue")
                     && QuicksandPhysics.applyResidualDragInput(probe, new net.minecraft.world.phys.Vec3(0, 0, 1)).z < 1.0,
                     "persistent sticky sole identity survives mud body coating decay");
+
+            probe.setDeltaMovement(0.2, 0.42, 0.0);
+            QuicksandPhysics.applyResidualJumpDamping(probe);
+            require(probe.getDeltaMovement().y < 0.35 && probe.getDeltaMovement().x < 0.2,
+                    "glue sole residue reduces vertical jump velocity and horizontal takeoff burst");
+            require(QuicksandPhysics.scrapeSoleResidue(probe) && state.soleResidueTicks == 0,
+                    "scraping sole residue clears sticky residue cleanly");
         } finally {
             ModConfig.SERVER.persistentSoleResidue.set(originalPersistent);
             ModConfig.SERVER.residualStickyDrag.set(originalResidualDrag);

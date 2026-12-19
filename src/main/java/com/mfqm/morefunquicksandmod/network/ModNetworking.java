@@ -25,7 +25,7 @@ import net.minecraftforge.server.ServerLifecycleHooks;
 
 /** Clients report button intent. Geometry, air, damage and rescue forces remain server-owned. */
 public final class ModNetworking {
-    public static final String PROTOCOL_VERSION = "8";
+    public static final String PROTOCOL_VERSION = "9";
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             MFQM.id("main"),
             () -> PROTOCOL_VERSION,
@@ -72,7 +72,14 @@ public final class ModNetworking {
             double honeyViscosity,
             double slimeViscosity,
             boolean residualStickyDrag,
-            double residualDragMultiplier
+            double residualDragMultiplier,
+            boolean residualJumpReduction,
+            double residualJumpMultiplier,
+            double glueResidualDragMultiplier,
+            double boardResidualDragMultiplier,
+            double tarResidualDragMultiplier,
+            double honeyResidualDragMultiplier,
+            double slimeResidualDragMultiplier
     ) {
         public static void encode(SyncConfigPayload msg, FriendlyByteBuf buffer) {
             buffer.writeDouble(msg.glueViscosity);
@@ -82,6 +89,13 @@ public final class ModNetworking {
             buffer.writeDouble(msg.slimeViscosity);
             buffer.writeBoolean(msg.residualStickyDrag);
             buffer.writeDouble(msg.residualDragMultiplier);
+            buffer.writeBoolean(msg.residualJumpReduction);
+            buffer.writeDouble(msg.residualJumpMultiplier);
+            buffer.writeDouble(msg.glueResidualDragMultiplier);
+            buffer.writeDouble(msg.boardResidualDragMultiplier);
+            buffer.writeDouble(msg.tarResidualDragMultiplier);
+            buffer.writeDouble(msg.honeyResidualDragMultiplier);
+            buffer.writeDouble(msg.slimeResidualDragMultiplier);
         }
 
         public static SyncConfigPayload decode(FriendlyByteBuf buffer) {
@@ -92,6 +106,13 @@ public final class ModNetworking {
                     buffer.readDouble(),
                     buffer.readDouble(),
                     buffer.readBoolean(),
+                    buffer.readDouble(),
+                    buffer.readBoolean(),
+                    buffer.readDouble(),
+                    buffer.readDouble(),
+                    buffer.readDouble(),
+                    buffer.readDouble(),
+                    buffer.readDouble(),
                     buffer.readDouble()
             );
         }

@@ -63,4 +63,9 @@ abstract class GlueJumpMixin implements QuicksandPhysics.JumpState {
             ((GlueJumpMixin)(Object)entity).jumpFromGround();
         }
     }
+
+    @Inject(method="jumpFromGround()V",at=@At("TAIL"))
+    private void mfqm$dampenResidualJump(CallbackInfo callback) {
+        QuicksandPhysics.applyResidualJumpDamping((LivingEntity)(Object)this);
+    }
 }

@@ -1,22 +1,40 @@
 package com.mfqm.morefunquicksandmod.gameplay;
 
-import com.mfqm.morefunquicksandmod.CompatMath;
-
 /** Pure rules for sticky residue remaining on footwear after leaving adhesive media. */
 public final class ResidualDragRules {
     public static final int MAX_SOLE_RESIDUE_TICKS = 1200;
     public static final double STEP_DISTANCE = 0.7;
     public static final int STEP_DEPLETION_TICKS = 85;
+    public static final double MAX_DRAG_FACTOR = 0.78;
+    public static final double MAX_JUMP_REDUCTION = 0.75;
 
     private ResidualDragRules() {}
 
     public static double baseDrag(String coatingType) {
         if (coatingType == null) return 0.0;
         return switch (coatingType) {
-            case "glue", "sticky_board" -> 0.28;
-            case "tar" -> 0.22;
+            case "sticky_board" -> 0.42;
+            case "glue" -> 0.38;
+            case "tar" -> 0.24;
             case "honey" -> 0.16;
             case "sinking_slime", "mucus" -> 0.14;
+            default -> 0.0;
+        };
+    }
+
+    /**
+     * Base fraction removed from ground jump vertical velocity (v0 ~ 0.42).
+     * Glue/sticky_board (~0.26-0.30) keeps normal jumps below a 1-block ledge,
+     * while honey/slime apply lighter resistance.
+     */
+    public static double baseJumpReduction(String coatingType) {
+        if (coatingType == null) return 0.0;
+        return switch (coatingType) {
+            case "sticky_board" -> 0.30;
+            case "glue" -> 0.26;
+            case "tar" -> 0.18;
+            case "honey" -> 0.11;
+            case "sinking_slime", "mucus" -> 0.09;
             default -> 0.0;
         };
     }
@@ -26,13 +44,44 @@ public final class ResidualDragRules {
     }
 
     public static double dragFactor(String coatingType, int soleResidueTicks, double multiplier) {
-        if (!isStickyCoating(coatingType) || soleResidueTicks <= 0 || Double.isNaN(multiplier) || multiplier <= 0.0) {
+        return dragFactor(coatingType, soleResidueTicks, multiplier, 1.0);
+    }
+
+    public static double dragFactor(
+            String coatingType, int soleResidueTicks, double globalMultiplier, double materialMultiplier) {
+        if (!isStickyCoating(coatingType) || soleResidueTicks <= 0
+                || Double.isNaN(globalMultiplier) || globalMultiplier <= 0.0
+                || Double.isNaN(materialMultiplier) || materialMultiplier <= 0.0) {
             return 0.0;
         }
         double base = baseDrag(coatingType);
-        double scaledMultiplier = CompatMath.clamp(multiplier, 0.0, 2.0);
-        double residueRatio = CompatMath.clamp(soleResidueTicks / (double) MAX_SOLE_RESIDUE_TICKS, 0.35, 1.0);
-        return CompatMath.clamp(base * scaledMultiplier * residueRatio, 0.0, 0.65);
+        double scaledGlobal = clamp(globalMultiplier, 0.0, 2.0);
+        double scaledMaterial = clamp(materialMultiplier, 0.0, 3.0);
+        double residueRatio = clamp(soleResidueTicks / (double) MAX_SOLE_RESIDUE_TICKS, 0.35, 1.0);
+        return clamp(base * scaledGlobal * scaledMaterial * residueRatio, 0.0, MAX_DRAG_FACTOR);
+    }
+
+    /** Multiplier in [0.25, 1.0] applied to upward velocity on ground jump while sole residue remains. */
+    public static double jumpVelocityScale(
+            String coatingType, int soleResidueTicks, double jumpMultiplier, double materialMultiplier) {
+        if (!isStickyCoating(coatingType) || soleResidueTicks <= 0
+                || Double.isNaN(jumpMultiplier) || jumpMultiplier <= 0.0
+                || Double.isNaN(materialMultiplier) || materialMultiplier <= 0.0) {
+            return 1.0;
+        }
+        double base = baseJumpReduction(coatingType);
+        if (base <= 0.0) return 1.0;
+        double scaledGlobal = clamp(jumpMultiplier, 0.0, 2.0);
+        double scaledMaterial = clamp(materialMultiplier, 0.0, 3.0);
+        double residueRatio = clamp(soleResidueTicks / (double) MAX_SOLE_RESIDUE_TICKS, 0.35, 1.0);
+        double reduction = clamp(base * scaledGlobal * scaledMaterial * residueRatio, 0.0, MAX_JUMP_REDUCTION);
+        return 1.0 - reduction;
+    }
+
+    /** Horizontal impulse scale applied on ground takeoff to stop sprint-jumping from bypassing ground drag. */
+    public static double jumpHorizontalScale(double dragFactor) {
+        if (Double.isNaN(dragFactor) || dragFactor <= 0.0) return 1.0;
+        return 1.0 - clamp(dragFactor, 0.0, MAX_DRAG_FACTOR) * 0.65;
     }
 
     public static int nextSoleResidue(int currentTicks, int steps, boolean inWaterOrRain) {
@@ -48,5 +97,9 @@ public final class ResidualDragRules {
 
     public static boolean keepSoleCoating(String coatingType, int coatingLevel, int soleResidueTicks, boolean persistent) {
         return persistent && coatingLevel == 1 && soleResidueTicks > 0 && isStickyCoating(coatingType);
+    }
+
+    private static double clamp(double value, double min, double max) {
+        return Math.max(min, Math.min(max, value));
     }
 }

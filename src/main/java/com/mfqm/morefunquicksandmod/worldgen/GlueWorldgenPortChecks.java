@@ -405,8 +405,8 @@ public final class GlueWorldgenPortChecks {
             net.minecraft.world.level.levelgen.structure.StructureStart start = null;
             ChunkPos chosenChunk = originChunk;
             // SinglePieceStructure validates noise height >= sea level before placement, so probe candidate chunks on random seeds.
-            for (int step = 0; step < 64; step++) {
-                ChunkPos candidate = new ChunkPos(originChunk.x + step * 4, originChunk.z);
+            for (int step = 0; step < 256; step++) {
+                ChunkPos candidate = new ChunkPos(originChunk.x + (step % 16) * 8, originChunk.z + (step / 16) * 8);
                 var generated = structureHolder.value().generate(
                         level.registryAccess(),
                         generator,

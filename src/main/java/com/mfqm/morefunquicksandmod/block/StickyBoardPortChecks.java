@@ -105,6 +105,49 @@ public final class StickyBoardPortChecks {
             require(result.is(ModItems.byId("sticky_board")) && result.getCount() == 3, "Three paper and tagged planks produce three empty boards");
             require(StickyBoardItem.charge(result) == 0, "Recipe boards start empty");
             passed.add("board: actual tagged mixed-wood recipe produces three empty bases");
+
+            var scraperInput = new TransientCraftingContainer(new AbstractContainerMenu(null, 0) {
+                @Override public ItemStack quickMoveStack(Player p, int index) { return ItemStack.EMPTY; }
+                @Override public boolean stillValid(Player p) { return false; }
+            }, 3, 3, NonNullList.of(ItemStack.EMPTY,
+                    ItemStack.EMPTY, new ItemStack(Items.IRON_INGOT), ItemStack.EMPTY,
+                    new ItemStack(Items.IRON_INGOT), new ItemStack(Items.STICK), new ItemStack(Items.IRON_INGOT),
+                    ItemStack.EMPTY, new ItemStack(Items.STICK), ItemStack.EMPTY));
+            var scraperRecipe = level.getRecipeManager().getRecipeFor(net.minecraft.world.item.crafting.RecipeType.CRAFTING, scraperInput, level)
+                    .orElseThrow(() -> new IllegalStateException("Glue scraper recipe must resolve"));
+            var scraperStack = scraperRecipe.assemble(scraperInput, level.registryAccess());
+            require(scraperStack.is(ModItems.byId("glue_scraper")) && scraperStack.getCount() == 1, "Glue scraper recipe produces one scraper");
+
+            level.setBlock(base.below(), Blocks.STONE.defaultBlockState(), 3);
+            level.setBlock(base, StickyBoardBlock.coatedState(7), 3);
+            player.getAbilities().instabuild = false;
+            player.setPos(base.getX() + 2.5, base.getY(), base.getZ() + 0.5);
+            player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+            require(!com.mfqm.morefunquicksandmod.item.ItemGameplayHooks.canBreakStickyBoardOrFloor(player, level, base, level.getBlockState(base)),
+                    "Untrapped survival player cannot break coated board bare-handed");
+            player.setItemInHand(InteractionHand.MAIN_HAND, scraperStack.copy());
+            require(com.mfqm.morefunquicksandmod.item.ItemGameplayHooks.canBreakStickyBoardOrFloor(player, level, base, level.getBlockState(base)),
+                    "Untrapped survival player can break coated board with glue scraper");
+
+            player.setPos(base.getX() + 0.5, base.getY() + 0.0625, base.getZ() + 0.5);
+            require(!com.mfqm.morefunquicksandmod.item.ItemGameplayHooks.canBreakStickyBoardOrFloor(player, level, base, level.getBlockState(base)),
+                    "Trapped survival player cannot mine trapping board even with scraper");
+            require(!com.mfqm.morefunquicksandmod.item.ItemGameplayHooks.canBreakStickyBoardOrFloor(player, level, base.below(), level.getBlockState(base.below())),
+                    "Trapped survival player cannot mine supporting floor directly beneath trapping board");
+            require(player.getMainHandItem().useOn(new UseOnContext(player, InteractionHand.MAIN_HAND, hit)).consumesAction(),
+                    "Trapped scraper right-click chips coating");
+            require(level.getBlockState(base).getValue(StickyBoardBlock.CHARGE) == 5,
+                    "Trapped scraper right-click reduces charge by 2");
+            player.getCooldowns().removeCooldown(ModItems.byId("glue_scraper"));
+            player.setPos(base.getX() + 2.5, base.getY(), base.getZ() + 0.5);
+            require(player.getMainHandItem().useOn(new UseOnContext(player, InteractionHand.MAIN_HAND, hit)).consumesAction(),
+                    "Untrapped scraper right-click cleans remaining coating");
+            require(level.getBlockState(base).getValue(StickyBoardBlock.CHARGE) == 0,
+                    "Untrapped scraper right-click clears board coating to empty");
+            player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+            require(com.mfqm.morefunquicksandmod.item.ItemGameplayHooks.canBreakStickyBoardOrFloor(player, level, base, level.getBlockState(base)),
+                    "Depleted empty board can be broken without scraper");
+            passed.add("board: glue scraper crafting, coated-board tool gate, trapped board/floor break protection and scraping");
         } finally {
             for (var entity : level.getEntities(player, new net.minecraft.world.phys.AABB(Vec3.atLowerCornerOf(base.offset(-2, -2, -2)), Vec3.atLowerCornerOf(base.offset(5, 4, 4)))))
                 if (entity instanceof net.minecraft.world.entity.item.ItemEntity item && item.getItem().is(ModItems.byId("sticky_board"))) entity.discard();

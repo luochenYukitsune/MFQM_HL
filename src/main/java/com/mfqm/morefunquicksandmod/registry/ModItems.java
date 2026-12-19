@@ -77,6 +77,7 @@ public final class ModItems {
         bucket("honey_bucket", "honey", 0, 0);
         bucket("slurry_bucket", "slurry", 0, 0);
         bucket("glue_bucket", "glue", 0, 0);
+        register("glue_scraper", GlueScraperItem::new);
         register("fertilizer", FertilizerItem::new);
         register("long_stick", p -> new ConnectorItem("long_stick", p.stacksTo(1)));
         register("rescuing", p -> new ConnectorItem("rescue", p.stacksTo(1)));

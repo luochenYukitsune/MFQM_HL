@@ -161,6 +161,13 @@ tasks.register('verifyLegacyTerrainRules', JavaExec) {
 }
 tasks.named('check') { dependsOn tasks.named('verifyLegacyTerrainRules') }
 
+tasks.register('verifyStickyBoardBreakRules', JavaExec) {
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.mfqm.morefunquicksandmod.block.StickyBoardBreakRulesTest'
+}
+tasks.named('check') { dependsOn tasks.named('verifyStickyBoardBreakRules') }
+
 tasks.register('verifyFootprintStrandStyle', JavaExec) {
     dependsOn tasks.named('testClasses')
     classpath = sourceSets.test.runtimeClasspath

@@ -34,7 +34,7 @@ public final class ModBlocks {
             registerLegacyOrFluid(id);
         }
         ENTRIES.put("sticky_board", BLOCKS.register("sticky_board", () -> new StickyBoardBlock(
-                BlockBehaviour.Properties.of().strength(.4f).noOcclusion().sound(SoundType.WOOD))));
+                BlockBehaviour.Properties.of().strength(1.8f, 3.0f).noOcclusion().sound(SoundType.WOOD))));
     }
 
     private static void registerLegacyOrFluid(String id) {
