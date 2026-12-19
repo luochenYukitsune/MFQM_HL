@@ -84,6 +84,50 @@ public final class AdhesionController {
         return null;
     }
 
+    /** Returns the primary coated sticky board currently trapping this entity, or null if untrapped/released. */
+    public static BlockPos trappingBoard(LivingEntity entity, net.minecraft.world.level.Level level) {
+        if (entity == null || level == null || !entity.isAlive() || exempt(entity)) return null;
+        var state = QuicksandPhysics.state(entity);
+        BlockPos under = boardUnder(entity, level);
+        if (under != null && !isReleasedBoard(state, level, under)) {
+            return under;
+        }
+        if (state.adhesiveConnections > 0
+                && state.adhesiveMaterial.equals("sticky_board")
+                && state.episodeBoard != null
+                && !state.boardReleased
+                && level.hasChunkAt(state.episodeBoard)
+                && charge(level.getBlockState(state.episodeBoard)) > 0) {
+            return state.episodeBoard;
+        }
+        return null;
+    }
+
+    /** True when the given position is any coated sticky board currently restraining this entity. */
+    public static boolean isTrappedOnBoard(LivingEntity entity, net.minecraft.world.level.Level level, BlockPos pos) {
+        if (pos == null || entity == null || level == null || !entity.isAlive() || exempt(entity)) return false;
+        if (!level.hasChunkAt(pos)) return false;
+        BlockState block = level.getBlockState(pos);
+        if (!net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(block.getBlock()).equals(MFQM.id("sticky_board"))
+                || charge(block) <= 0) {
+            return false;
+        }
+        var state = QuicksandPhysics.state(entity);
+        if (isReleasedBoard(state, level, pos)) return false;
+        if (pos.equals(trappingBoard(entity, level))) return true;
+        if (!boardTarget(entity)) return false;
+        if (Math.abs(entity.getY() - (pos.getY() + .0625)) >= .18) return false;
+        var box = entity.getBoundingBox().deflate(.02);
+        return box.maxX > pos.getX() && box.minX < pos.getX() + 1
+                && box.maxZ > pos.getZ() && box.minZ < pos.getZ() + 1;
+    }
+
+    private static boolean isReleasedBoard(SinkingState state, net.minecraft.world.level.Level level, BlockPos pos) {
+        if (!state.boardReleased || !pos.equals(state.episodeBoard)) return false;
+        int actualCharge = charge(level.getBlockState(pos));
+        return actualCharge <= state.previousBoardCharge;
+    }
+
     /** Before ordinary medium motion: one input evaluation, including movement intent while immobilized. */
     public static void prepare(LivingEntity entity,ServerLevel level,QuicksandPhysics.Contact contact,boolean immune) {
         var state=QuicksandPhysics.state(entity);long tick=level.getGameTime();

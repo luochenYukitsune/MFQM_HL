@@ -2,13 +2,14 @@ package com.mfqm.morefunquicksandmod.gameplay;
 
 import java.util.List;
 
-/** Standalone Java 21 behavioral tests for {@link ResidualDragRules}; no Minecraft bootstrap required. */
+/** Standalone behavioral tests for {@link ResidualDragRules}; no Minecraft bootstrap required. */
 public final class ResidualDragRulesTest {
     private static int checks;
 
     public static void main(String[] args) {
         constantsAndStickyDetection();
         dragFactorScalingAndBounds();
+        jumpReductionScalingAndBounds();
         soleResidueDepletion();
         System.out.println("ResidualDragRules: " + checks + " behavioral checks passed");
     }
@@ -18,18 +19,26 @@ public final class ResidualDragRulesTest {
         close(ResidualDragRules.STEP_DISTANCE, 0.7, "step distance");
         check(ResidualDragRules.STEP_DEPLETION_TICKS == 85, "step depletion ticks (~14 steps)");
 
-        close(ResidualDragRules.baseDrag("glue"), 0.28, "glue base drag");
-        close(ResidualDragRules.baseDrag("sticky_board"), 0.28, "sticky_board base drag");
-        close(ResidualDragRules.baseDrag("tar"), 0.22, "tar base drag");
+        close(ResidualDragRules.baseDrag("sticky_board"), 0.42, "sticky_board base drag");
+        close(ResidualDragRules.baseDrag("glue"), 0.38, "glue base drag");
+        close(ResidualDragRules.baseDrag("tar"), 0.24, "tar base drag");
         close(ResidualDragRules.baseDrag("honey"), 0.16, "honey base drag");
         close(ResidualDragRules.baseDrag("sinking_slime"), 0.14, "sinking_slime base drag");
         close(ResidualDragRules.baseDrag("mucus"), 0.14, "mucus base drag");
 
+        check(ResidualDragRules.baseDrag("sticky_board") > ResidualDragRules.baseDrag("glue")
+                && ResidualDragRules.baseDrag("glue") > ResidualDragRules.baseDrag("tar")
+                && ResidualDragRules.baseDrag("tar") > ResidualDragRules.baseDrag("honey")
+                && ResidualDragRules.baseDrag("honey") > ResidualDragRules.baseDrag("sinking_slime"),
+                "base drag ordering penalizes boards and glue most strongly");
+
         for (String sticky : List.of("glue", "sticky_board", "tar", "honey", "sinking_slime", "mucus")) {
             check(ResidualDragRules.isStickyCoating(sticky), "sticky coating recognized: " + sticky);
+            check(ResidualDragRules.baseJumpReduction(sticky) > 0.0, "sticky coating reduces jumps: " + sticky);
         }
         for (String nonSticky : List.of("mud", "quicksand", "mire", "bog", "acid", "", "unknown")) {
             close(ResidualDragRules.baseDrag(nonSticky), 0.0, "non-sticky base drag is zero: " + nonSticky);
+            close(ResidualDragRules.baseJumpReduction(nonSticky), 0.0, "non-sticky jump reduction is zero: " + nonSticky);
             check(!ResidualDragRules.isStickyCoating(nonSticky), "non-sticky coating rejected: " + nonSticky);
         }
         close(ResidualDragRules.baseDrag(null), 0.0, "null base drag is zero");
@@ -44,26 +53,56 @@ public final class ResidualDragRulesTest {
         close(ResidualDragRules.dragFactor("glue", 1200, 0.0), 0.0, "zero multiplier produces zero drag");
         close(ResidualDragRules.dragFactor("glue", 1200, -1.5), 0.0, "negative multiplier produces zero drag");
         close(ResidualDragRules.dragFactor("glue", 1200, Double.NaN), 0.0, "NaN multiplier produces zero drag");
-        close(ResidualDragRules.dragFactor("glue", 1200, Double.NEGATIVE_INFINITY), 0.0, "-Inf multiplier produces zero drag");
+        close(ResidualDragRules.dragFactor("glue", 1200, 1.0, 0.0), 0.0, "zero material multiplier produces zero drag");
+        close(ResidualDragRules.dragFactor("glue", 1200, 1.0, Double.NaN), 0.0, "NaN material multiplier produces zero drag");
 
-        close(ResidualDragRules.dragFactor("glue", 1200, 1.0), 0.28, "full glue drag at default multiplier");
-        close(ResidualDragRules.dragFactor("tar", 1200, 1.0), 0.22, "full tar drag at default multiplier");
+        close(ResidualDragRules.dragFactor("sticky_board", 1200, 1.0), 0.42, "full board drag at default multiplier");
+        close(ResidualDragRules.dragFactor("glue", 1200, 1.0), 0.38, "full glue drag at default multiplier");
+        close(ResidualDragRules.dragFactor("tar", 1200, 1.0), 0.24, "full tar drag at default multiplier");
         close(ResidualDragRules.dragFactor("honey", 1200, 1.0), 0.16, "full honey drag at default multiplier");
         close(ResidualDragRules.dragFactor("sinking_slime", 1200, 1.0), 0.14, "full slime drag at default multiplier");
 
-        // Mid-decay: 600 / 1200 = 0.5
-        close(ResidualDragRules.dragFactor("glue", 600, 1.0), 0.14, "half residue ticks halve drag");
-        // Floor ratio: 0.35 even when ticks are very small
-        close(ResidualDragRules.dragFactor("glue", 1, 1.0), 0.28 * 0.35, "minimal positive ticks clamp ratio to 0.35");
-        close(ResidualDragRules.dragFactor("glue", 420, 1.0), 0.28 * 0.35, "420/1200 equals 0.35 floor");
-        // Over-max ticks clamp ratio to 1.0
-        close(ResidualDragRules.dragFactor("glue", 5000, 1.0), 0.28, "excess ticks clamp ratio to 1.0");
+        // Per-material scaling multiplies independently with global multiplier
+        close(ResidualDragRules.dragFactor("honey", 1200, 1.0, 2.0), 0.32, "material multiplier doubles honey drag");
+        close(ResidualDragRules.dragFactor("glue", 600, 1.0), 0.19, "half residue ticks halve drag");
+        close(ResidualDragRules.dragFactor("glue", 1, 1.0), 0.38 * 0.35, "minimal positive ticks clamp ratio to 0.35");
+        close(ResidualDragRules.dragFactor("glue", 420, 1.0), 0.38 * 0.35, "420/1200 equals 0.35 floor");
+        close(ResidualDragRules.dragFactor("glue", 5000, 1.0), 0.38, "excess ticks clamp ratio to 1.0");
 
-        // Multiplier clamping [0, 2] and hard cap 0.65
-        close(ResidualDragRules.dragFactor("glue", 1200, 2.0), 0.56, "double multiplier gives 0.56 for glue");
-        close(ResidualDragRules.dragFactor("glue", 1200, 5.0), 0.56, "multiplier above 2.0 clamps to 2.0");
-        close(ResidualDragRules.dragFactor("glue", 1200, Double.POSITIVE_INFINITY), 0.56, "+Inf multiplier clamps to 2.0");
-        check(ResidualDragRules.dragFactor("glue", 1200, 10.0) <= 0.65, "drag factor never exceeds 0.65");
+        // Multiplier clamping and hard cap
+        close(ResidualDragRules.dragFactor("glue", 1200, 2.0, 1.0), 0.76, "double multiplier gives 0.76 for glue");
+        close(ResidualDragRules.dragFactor("glue", 1200, 5.0, 1.0), 0.76, "global multiplier above 2.0 clamps to 2.0");
+        close(ResidualDragRules.dragFactor("sticky_board", 1200, 2.0, 3.0), ResidualDragRules.MAX_DRAG_FACTOR,
+                "combined extreme multipliers clamp cleanly to MAX_DRAG_FACTOR");
+    }
+
+    private static void jumpReductionScalingAndBounds() {
+        close(ResidualDragRules.jumpVelocityScale("mud", 1200, 1.0, 1.0), 1.0, "non-sticky does not reduce jump");
+        close(ResidualDragRules.jumpVelocityScale("glue", 0, 1.0, 1.0), 1.0, "zero residue does not reduce jump");
+        close(ResidualDragRules.jumpVelocityScale("glue", 1200, 0.0, 1.0), 1.0, "zero jump multiplier disables jump damping");
+        close(ResidualDragRules.jumpVelocityScale("glue", 1200, 1.0, 0.0), 1.0, "zero material multiplier disables jump damping");
+
+        double boardScale = ResidualDragRules.jumpVelocityScale("sticky_board", 1200, 1.0, 1.0);
+        double glueScale = ResidualDragRules.jumpVelocityScale("glue", 1200, 1.0, 1.0);
+        double tarScale = ResidualDragRules.jumpVelocityScale("tar", 1200, 1.0, 1.0);
+        double honeyScale = ResidualDragRules.jumpVelocityScale("honey", 1200, 1.0, 1.0);
+        double slimeScale = ResidualDragRules.jumpVelocityScale("sinking_slime", 1200, 1.0, 1.0);
+        close(boardScale, 0.70, "sticky_board jump scale keeps jump well below 1-block ledge");
+        close(glueScale, 0.74, "glue jump scale keeps jump below 1-block ledge");
+        close(tarScale, 0.82, "tar jump scale");
+        close(honeyScale, 0.89, "honey jump scale");
+        close(slimeScale, 0.91, "slime jump scale");
+        check(boardScale < glueScale && glueScale < tarScale && tarScale < honeyScale && honeyScale < slimeScale,
+                "jump scale ordering matches material stickiness");
+
+        // Cap at 1 - MAX_JUMP_REDUCTION = 0.25
+        close(ResidualDragRules.jumpVelocityScale("sticky_board", 1200, 2.0, 3.0), 0.25,
+                "extreme multipliers retain minimum 0.25 jump scale");
+
+        // Horizontal jump takeoff damping
+        close(ResidualDragRules.jumpHorizontalScale(0.0), 1.0, "zero drag leaves horizontal jump untouched");
+        double boardHoriz = ResidualDragRules.jumpHorizontalScale(0.42);
+        check(boardHoriz > 0.70 && boardHoriz < 0.75, "board drag dampens horizontal sprint-jump takeoff: " + boardHoriz);
     }
 
     private static void soleResidueDepletion() {

@@ -118,6 +118,9 @@ public final class ModConfig {
         public final ForgeConfigSpec.DoubleValue glueHookResistanceMultiplier, boardHookResistanceMultiplier, tarHookResistanceMultiplier, honeyHookResistanceMultiplier, slimeHookResistanceMultiplier;
         public final ForgeConfigSpec.BooleanValue residualStickyDrag;
         public final ForgeConfigSpec.DoubleValue residualDragMultiplier;
+        public final ForgeConfigSpec.BooleanValue residualJumpReduction;
+        public final ForgeConfigSpec.DoubleValue residualJumpMultiplier;
+        public final ForgeConfigSpec.DoubleValue glueResidualDragMultiplier, boardResidualDragMultiplier, tarResidualDragMultiplier, honeyResidualDragMultiplier, slimeResidualDragMultiplier;
         public final ForgeConfigSpec.BooleanValue persistentSoleResidue;
         public final ForgeConfigSpec.BooleanValue genGluePools, genStickyBoards;
         public final ForgeConfigSpec.BooleanValue genJungleTempleStickyBoards, genDesertPyramidStickyBoards, genStrongholdStickyBoards, genMineshaftDungeonStickyBoards;
@@ -176,6 +179,20 @@ public final class ModConfig {
             residualStickyDrag = builder.comment("Apply residual sticky drag on footwear after leaving sticky media")
                     .define("residualStickyDrag", true);
             residualDragMultiplier = builder.defineInRange("residualDragMultiplier", 1.0, 0.0, 2.0);
+            residualJumpReduction = builder.comment("Reduce ground jump height while sticky residue remains on footwear")
+                    .define("residualJumpReduction", true);
+            residualJumpMultiplier = builder.comment("Global multiplier for residual sole jump height reduction (0.0-2.0, default 1.0)")
+                    .defineInRange("residualJumpMultiplier", 1.0, 0.0, 2.0);
+            glueResidualDragMultiplier = builder.comment("Per-material multiplier for glue sole residue drag and jump penalty (0.0-3.0, default 1.0)")
+                    .defineInRange("glueResidualDragMultiplier", 1.0, 0.0, 3.0);
+            boardResidualDragMultiplier = builder.comment("Per-material multiplier for sticky-board sole residue drag and jump penalty (0.0-3.0, default 1.0)")
+                    .defineInRange("boardResidualDragMultiplier", 1.0, 0.0, 3.0);
+            tarResidualDragMultiplier = builder.comment("Per-material multiplier for tar sole residue drag and jump penalty (0.0-3.0, default 1.0)")
+                    .defineInRange("tarResidualDragMultiplier", 1.0, 0.0, 3.0);
+            honeyResidualDragMultiplier = builder.comment("Per-material multiplier for honey sole residue drag and jump penalty (0.0-3.0, default 1.0)")
+                    .defineInRange("honeyResidualDragMultiplier", 1.0, 0.0, 3.0);
+            slimeResidualDragMultiplier = builder.comment("Per-material multiplier for sinking slime and mucus sole residue drag and jump penalty (0.0-3.0, default 1.0)")
+                    .defineInRange("slimeResidualDragMultiplier", 1.0, 0.0, 3.0);
             persistentSoleResidue = builder.comment("Keep sticky sole residue, drag, footprints, and sole-level coating until washed off in water or rain instead of wearing off while walking")
                     .define("persistentSoleResidue", true);
             genJungleTempleStickyBoards = builder.define("genJungleTempleStickyBoards", true);
