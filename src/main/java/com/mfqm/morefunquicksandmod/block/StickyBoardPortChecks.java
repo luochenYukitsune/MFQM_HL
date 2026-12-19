@@ -188,7 +188,12 @@ public final class StickyBoardPortChecks {
             player.getAbilities().instabuild = false;
             require(!level.getBlockState(base.east()).getValue(StickyBoardBlock.WEST),
                     "Adjacent visible board does not merge borders with concealed board");
-            require(StickyBoardBlock.reveal(level, base), "Revealing concealed board succeeds");
+            player.setPos(base.getX() + 0.5, base.getY() + 0.35, base.getZ() + 0.5);
+            hiddenState.entityInside(level, base, player);
+            require(StickyBoardBlock.isConcealed(level.getBlockState(base)),
+                    "Jumping over concealed board in midair does not prematurely reveal it");
+            player.setPos(base.getX() + 0.5, base.getY() + 0.0625, base.getZ() + 0.5);
+            hiddenState.entityInside(level, base, player);
             var revealedState = level.getBlockState(base);
             require(!StickyBoardBlock.isConcealed(revealedState)
                     && revealedState.getRenderShape() == net.minecraft.world.level.block.RenderShape.MODEL
