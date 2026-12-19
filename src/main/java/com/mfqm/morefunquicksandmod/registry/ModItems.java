@@ -76,6 +76,7 @@ public final class ModItems {
         bucket("honey_bucket", "honey", 0, 0);
         bucket("slurry_bucket", "slurry", 0, 0);
         bucket("glue_bucket", "glue", 0, 0);
+        register("glue_scraper", GlueScraperItem::new);
         register("fertilizer", FertilizerItem::new);
         register("long_stick", p -> new ConnectorItem("long_stick", p.stacksTo(1).attributes(ItemAttributeModifiers.builder().add(
                 Attributes.ATTACK_DAMAGE, new AttributeModifier(Item.BASE_ATTACK_DAMAGE_ID, 3, AttributeModifier.Operation.ADD_VALUE), EquipmentSlotGroup.MAINHAND).build())));

@@ -403,8 +403,8 @@ public final class GlueWorldgenPortChecks {
             var generator = level.getChunkSource().getGenerator();
             net.minecraft.world.level.levelgen.structure.StructureStart start = null;
             ChunkPos chosenChunk = originChunk;
-            for (int step = 0; step < 64; step++) {
-                ChunkPos candidate = new ChunkPos(originChunk.x + step * 4, originChunk.z);
+            for (int step = 0; step < 256; step++) {
+                ChunkPos candidate = new ChunkPos(originChunk.x + (step % 16) * 8, originChunk.z + (step / 16) * 8);
                 var generated = structureHolder.value().generate(
                         structureHolder,
                         level.dimension(),

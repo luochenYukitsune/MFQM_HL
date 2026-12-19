@@ -46,7 +46,14 @@ public final class ModNetworking {
             double honeyViscosity,
             double slimeViscosity,
             boolean residualStickyDrag,
-            double residualDragMultiplier
+            double residualDragMultiplier,
+            boolean residualJumpReduction,
+            double residualJumpMultiplier,
+            double glueResidualDragMultiplier,
+            double boardResidualDragMultiplier,
+            double tarResidualDragMultiplier,
+            double honeyResidualDragMultiplier,
+            double slimeResidualDragMultiplier
     ) implements CustomPacketPayload {
         public static final Type<SyncConfigPayload> TYPE = new Type<>(Identifier.fromNamespaceAndPath(MFQM.MOD_ID, "sync_adhesive_config"));
         public static final StreamCodec<RegistryFriendlyByteBuf, SyncConfigPayload> CODEC = new StreamCodec<>() {
@@ -58,6 +65,13 @@ public final class ModNetworking {
                         buffer.readDouble(),
                         buffer.readDouble(),
                         buffer.readBoolean(),
+                        buffer.readDouble(),
+                        buffer.readBoolean(),
+                        buffer.readDouble(),
+                        buffer.readDouble(),
+                        buffer.readDouble(),
+                        buffer.readDouble(),
+                        buffer.readDouble(),
                         buffer.readDouble()
                 );
             }
@@ -69,6 +83,13 @@ public final class ModNetworking {
                 buffer.writeDouble(value.slimeViscosity);
                 buffer.writeBoolean(value.residualStickyDrag);
                 buffer.writeDouble(value.residualDragMultiplier);
+                buffer.writeBoolean(value.residualJumpReduction);
+                buffer.writeDouble(value.residualJumpMultiplier);
+                buffer.writeDouble(value.glueResidualDragMultiplier);
+                buffer.writeDouble(value.boardResidualDragMultiplier);
+                buffer.writeDouble(value.tarResidualDragMultiplier);
+                buffer.writeDouble(value.honeyResidualDragMultiplier);
+                buffer.writeDouble(value.slimeResidualDragMultiplier);
             }
         };
         @Override public Type<SyncConfigPayload> type() { return TYPE; }
@@ -79,8 +100,8 @@ public final class ModNetworking {
         NeoForge.EVENT_BUS.addListener(ModNetworking::playerLoggedIn);
     }
     private static void payloads(RegisterPayloadHandlersEvent event) {
-        // Protocol 8 adds config synchronization and dyed glue/board states.
-        var registrar = event.registrar("8");
+        // Protocol 9 adds per-material residual drag/jump reduction config sync.
+        var registrar = event.registrar("9");
         registrar.playToClient(SyncConfigPayload.TYPE, SyncConfigPayload.CODEC, (data, context) -> SyncedAdhesiveConfig.apply(data));
         registrar.playToServer(InputPayload.TYPE, InputPayload.CODEC, (data, context) -> {
             if (context.player() instanceof ServerPlayer player && player.isAlive()) QuicksandPhysics.setInput(player, data.jump(), data.sneak(), data.moving());
