@@ -13,7 +13,8 @@
               "block": "mfqm:sticky_board",
               "properties": [
                 "charge",
-                "color"
+                "color",
+                "concealed"
               ]
             }
           ]

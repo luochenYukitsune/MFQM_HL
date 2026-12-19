@@ -143,7 +143,7 @@ public final class VanillaStructureStickyBoards {
             List<Pos> selected = VanillaStructureBoardRules.selectBoards(
                     candidates, existing, quota, minDistSqr, seed);
             for (Pos pos : selected) {
-                if (placeBoard(level, new BlockPos(pos.x(), pos.y(), pos.z()))) {
+                if (placeBoard(level, new BlockPos(pos.x(), pos.y(), pos.z()), seed, configured)) {
                     placedInChunk.add(pos);
                 }
             }
@@ -236,7 +236,7 @@ public final class VanillaStructureStickyBoards {
                 primaryCandidates, fallbackCandidates, existing, chunkQuota, minDistSqr, 1,
                 seed ^ ChunkPos.asLong(chunkPos.x, chunkPos.z));
         for (Pos pos : selected) {
-            placeBoard(level, new BlockPos(pos.x(), pos.y(), pos.z()));
+            placeBoard(level, new BlockPos(pos.x(), pos.y(), pos.z()), seed, ModConfig.SERVER_SPEC.isLoaded());
         }
     }
 
@@ -356,7 +356,7 @@ public final class VanillaStructureStickyBoards {
             List<Pos> selected = VanillaStructureBoardRules.selectBoardsWithClusters(
                     candidates, List.of(), existing, pieceQuota, minDistSqr, pieceQuota >= 2 ? 1 : 0, seed ^ slice.index());
             for (Pos pos : selected) {
-                if (placeBoard(level, new BlockPos(pos.x(), pos.y(), pos.z()))) {
+                if (placeBoard(level, new BlockPos(pos.x(), pos.y(), pos.z()), seed, ModConfig.SERVER_SPEC.isLoaded())) {
                     placedHere.add(pos);
                 }
             }
@@ -599,22 +599,28 @@ public final class VanillaStructureStickyBoards {
         return level.getBlockState(pos);
     }
 
-    private static boolean placeBoard(WorldGenLevel level, BlockPos pos) {
+    private static boolean placeBoard(WorldGenLevel level, BlockPos pos, long seed, boolean configured) {
         if (!level.ensureCanWrite(pos)) return false;
         BlockState atPos = blockStateIfReadable(level, pos);
         BlockState above = blockStateIfReadable(level, pos.above());
         if (atPos == null || !atPos.isAir() || above == null || !above.isAir()) return false;
-        BlockState board = connectedBoardState(level, pos, StickyBoardBlock.coatedState(7));
+        int concealedChance = configured ? ModConfig.SERVER.concealedStickyBoardChance.get() : 30;
+        boolean concealed = VanillaStructureBoardRules.shouldConcealBoard(
+                seed, new Pos(pos.getX(), pos.getY(), pos.getZ()), concealedChance);
+        BlockState raw = concealed ? StickyBoardBlock.concealedState(7) : StickyBoardBlock.coatedState(7);
+        BlockState board = connectedBoardState(level, pos, raw);
         if (!board.canSurvive(level, pos)) return false;
         if (!level.setBlock(pos, board, Block.UPDATE_CLIENTS)) return false;
-        for (Direction dir : Direction.Plane.HORIZONTAL) {
-            BlockPos neighborPos = pos.relative(dir);
-            if (!level.ensureCanWrite(neighborPos)) continue;
-            BlockState neighbor = blockStateIfReadable(level, neighborPos);
-            if (neighbor != null && neighbor.getBlock() instanceof StickyBoardBlock) {
-                BlockState updated = connectedBoardState(level, neighborPos, neighbor);
-                if (!updated.equals(neighbor)) {
-                    level.setBlock(neighborPos, updated, Block.UPDATE_CLIENTS);
+        if (!concealed) {
+            for (Direction dir : Direction.Plane.HORIZONTAL) {
+                BlockPos neighborPos = pos.relative(dir);
+                if (!level.ensureCanWrite(neighborPos)) continue;
+                BlockState neighbor = blockStateIfReadable(level, neighborPos);
+                if (neighbor != null && neighbor.getBlock() instanceof StickyBoardBlock && !StickyBoardBlock.isConcealed(neighbor)) {
+                    BlockState updated = connectedBoardState(level, neighborPos, neighbor);
+                    if (!updated.equals(neighbor)) {
+                        level.setBlock(neighborPos, updated, Block.UPDATE_CLIENTS);
+                    }
                 }
             }
         }
@@ -622,11 +628,18 @@ public final class VanillaStructureStickyBoards {
     }
 
     private static BlockState connectedBoardState(WorldGenLevel level, BlockPos pos, BlockState base) {
+        if (StickyBoardBlock.isConcealed(base)) {
+            return base.setValue(StickyBoardBlock.NORTH, false)
+                    .setValue(StickyBoardBlock.EAST, false)
+                    .setValue(StickyBoardBlock.SOUTH, false)
+                    .setValue(StickyBoardBlock.WEST, false);
+        }
         BlockState state = base;
         for (Direction dir : Direction.Plane.HORIZONTAL) {
             BlockState neighbor = blockStateIfReadable(level, pos.relative(dir));
             if (neighbor != null) {
-                state = state.setValue(connectionProperty(dir), neighbor.getBlock() instanceof StickyBoardBlock);
+                state = state.setValue(connectionProperty(dir),
+                        neighbor.getBlock() instanceof StickyBoardBlock && !StickyBoardBlock.isConcealed(neighbor));
             }
         }
         return state;

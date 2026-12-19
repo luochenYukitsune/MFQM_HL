@@ -20,6 +20,7 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.BlockItemStateProperties;
 import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.CollisionContext;
@@ -141,6 +142,49 @@ public final class StickyBoardPortChecks {
             require(com.mfqm.morefunquicksandmod.item.ItemGameplayHooks.canBreakStickyBoardOrFloor(player, level, base, level.getBlockState(base)),
                     "Depleted empty board can be broken without scraper");
             passed.add("board: glue scraper crafting, coated-board tool gate, trapped board/floor break protection and scraping");
+
+            // Concealed sticky board crafting, invisible render/outline, neighbor isolation, and step-on reveal.
+            var dyedCoated = StickyBoardBlock.coatedStack(5, net.minecraft.world.item.DyeColor.RED);
+            var concealInput = net.minecraft.world.item.crafting.CraftingInput.of(2, 1, List.of(dyedCoated, new ItemStack(Items.GLASS_PANE)));
+            var concealRecipe = level.recipeAccess().getRecipeFor(net.minecraft.world.item.crafting.RecipeType.CRAFTING, concealInput, level)
+                    .orElseThrow(() -> new IllegalStateException("Concealed sticky board recipe must match coated board + glass pane"));
+            var concealedStack = concealRecipe.value().assemble(concealInput, level.registryAccess());
+            require(concealedStack.is(ModItems.byId("sticky_board"))
+                    && com.mfqm.morefunquicksandmod.item.StickyBoardItem.concealed(concealedStack)
+                    && com.mfqm.morefunquicksandmod.item.StickyBoardItem.charge(concealedStack) == 5
+                    && com.mfqm.morefunquicksandmod.item.StickyBoardItem.color(concealedStack) == net.minecraft.world.item.DyeColor.RED,
+                    "Concealed sticky board recipe preserves charge and dye color");
+            var emptyConcealInput = net.minecraft.world.item.crafting.CraftingInput.of(2, 1, List.of(StickyBoardBlock.coatedStack(0), new ItemStack(Items.GLASS_PANE)));
+            require(level.recipeAccess().getRecipeFor(net.minecraft.world.item.crafting.RecipeType.CRAFTING, emptyConcealInput, level).isEmpty(),
+                    "Empty sticky board cannot be crafted into concealed board");
+
+            level.setBlock(base.below(), Blocks.STONE.defaultBlockState(), 3);
+            level.setBlock(base.east().below(), Blocks.STONE.defaultBlockState(), 3);
+            level.setBlock(base.east(), StickyBoardBlock.coatedState(7), 3);
+            level.setBlock(base, StickyBoardBlock.concealedState(5, net.minecraft.world.item.DyeColor.RED), 3);
+            BlockState hiddenState = level.getBlockState(base);
+            require(StickyBoardBlock.isConcealed(hiddenState)
+                    && hiddenState.getRenderShape() == net.minecraft.world.level.block.RenderShape.INVISIBLE,
+                    "Concealed board renders invisibly");
+            player.getAbilities().instabuild = false;
+            require(hiddenState.getShape(level, base, CollisionContext.of(player)).isEmpty(),
+                    "Survival player sees no outline box on concealed board");
+            require(hiddenState.getCollisionShape(level, base, CollisionContext.of(player)).max(Direction.Axis.Y) == 1.0 / 16,
+                    "Concealed board retains exact 1/16 collision shape");
+            player.getAbilities().instabuild = true;
+            require(!hiddenState.getShape(level, base, CollisionContext.of(player)).isEmpty(),
+                    "Creative player retains selectable outline on concealed board");
+            player.getAbilities().instabuild = false;
+            require(!level.getBlockState(base.east()).getValue(StickyBoardBlock.WEST),
+                    "Adjacent visible board does not merge borders with concealed board");
+            require(StickyBoardBlock.reveal(level, base), "Revealing concealed board succeeds");
+            BlockState revealedState = level.getBlockState(base);
+            require(!StickyBoardBlock.isConcealed(revealedState)
+                    && revealedState.getRenderShape() == net.minecraft.world.level.block.RenderShape.MODEL
+                    && revealedState.getValue(StickyBoardBlock.EAST)
+                    && level.getBlockState(base.east()).getValue(StickyBoardBlock.WEST),
+                    "Revealed board renders visibly and seamlessly connects to adjacent visible board");
+            passed.add("board: concealed sticky board crafting, invisible outline/render, creative visibility, border isolation and step reveal");
         } finally {
             for (var entity : level.getEntities(player, new net.minecraft.world.phys.AABB(Vec3.atLowerCornerOf(base.offset(-2, -2, -2)), Vec3.atLowerCornerOf(base.offset(5, 4, 4)))))
                 if (entity instanceof net.minecraft.world.entity.item.ItemEntity item && item.getItem().is(ModItems.byId("sticky_board"))) entity.discard();
