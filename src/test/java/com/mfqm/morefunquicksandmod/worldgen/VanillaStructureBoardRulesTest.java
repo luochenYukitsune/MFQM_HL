@@ -86,6 +86,19 @@ public final class VanillaStructureBoardRulesTest {
         check(forced == 5, "100% chance with min=max=5 must return 5, got " + forced);
         int swapped = VanillaStructureBoardRules.quota(StructureKind.STRONGHOLD, cfgSeed, 100, 10, 4);
         check(swapped == 10, "inverted max < min safely clamps max to min: " + swapped);
+
+        // Concealed sticky board deterministic probability distribution
+        int concealedCount = 0;
+        for (int i = 0; i < 1000; i++) {
+            Pos pos = new Pos(i * 3, 64, -i * 5);
+            check(!VanillaStructureBoardRules.shouldConcealBoard(cfgSeed, pos, 0), "0% concealed chance never conceals");
+            check(VanillaStructureBoardRules.shouldConcealBoard(cfgSeed, pos, 100), "100% concealed chance always conceals");
+            boolean c = VanillaStructureBoardRules.shouldConcealBoard(cfgSeed, pos, 30);
+            check(c == VanillaStructureBoardRules.shouldConcealBoard(cfgSeed, pos, 30), "concealed roll must be deterministic");
+            if (c) concealedCount++;
+        }
+        check(concealedCount > 240 && concealedCount < 360,
+                "30% concealed chance should land near 300/1000, got " + concealedCount);
     }
 
     private static void supportAndClearanceRules() {

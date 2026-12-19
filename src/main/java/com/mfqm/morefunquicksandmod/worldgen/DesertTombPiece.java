@@ -65,11 +65,16 @@ public final class DesertTombPiece extends TemplateStructurePiece {
             selected.add(pos);
             if (selected.size() >= count) break;
         }
-        var board = StickyBoardBlock.coatedState(7);
-        for (BlockPos pos : selected)
+        int concealedChance = ModConfig.SERVER_SPEC.isLoaded() ? ModConfig.SERVER.concealedStickyBoardChance.get() : 30;
+        for (BlockPos pos : selected) {
+            boolean concealed = VanillaStructureBoardRules.shouldConcealBoard(
+                    seed, new VanillaStructureBoardRules.Pos(pos.getX(), pos.getY(), pos.getZ()), concealedChance);
+            var board = concealed ? StickyBoardBlock.concealedState(7) : StickyBoardBlock.coatedState(7);
             if (bounds.isInside(pos) && level.ensureCanWrite(pos) && level.getBlockState(pos).isAir()
-                    && level.getBlockState(pos.above()).isAir() && board.canSurvive(level, pos))
+                    && level.getBlockState(pos.above()).isAir() && board.canSurvive(level, pos)) {
                 level.setBlock(pos, board, 2);
+            }
+        }
     }
     @Override protected void handleDataMarker(String name, BlockPos pos, ServerLevelAccessor level, RandomSource random, BoundingBox box) {}
 }

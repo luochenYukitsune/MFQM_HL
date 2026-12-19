@@ -47,9 +47,9 @@ def check(files):
         errors.append("no placed world features")
     recipes = [p for p in files if p.startswith("data/mfqm/recipe/") and p.endswith(".json")]
     legacy_recipes = [p for p in recipes if Path(p).name.startswith("legacy_")]
-    expected_new = {"data/mfqm/recipe/glue_bucket.json", "data/mfqm/recipe/sticky_board.json", "data/mfqm/recipe/dyed_glue_bucket.json", "data/mfqm/recipe/glue_scraper.json"}
+    expected_new = {"data/mfqm/recipe/glue_bucket.json", "data/mfqm/recipe/sticky_board.json", "data/mfqm/recipe/dyed_glue_bucket.json", "data/mfqm/recipe/glue_scraper.json", "data/mfqm/recipe/concealed_sticky_board.json"}
     if len(legacy_recipes) != 205 or set(recipes) - set(legacy_recipes) != expected_new:
-        errors.append(f"expected 205 legacy recipes plus glue_bucket/sticky_board/dyed_glue_bucket/glue_scraper, found {len(legacy_recipes)} legacy / {len(recipes)} total")
+        errors.append(f"expected 205 legacy recipes plus glue_bucket/sticky_board/dyed_glue_bucket/glue_scraper/concealed_sticky_board, found {len(legacy_recipes)} legacy / {len(recipes)} total")
     templates = [p for p in files if p.startswith("data/mfqm/mfqm_compat_recipe/") and p.endswith(".json")]
     if len(templates) != 9:
         errors.append(f"expected nine optional compatibility templates, found {len(templates)}")

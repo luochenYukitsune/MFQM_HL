@@ -52,6 +52,13 @@ public final class MfqmClient {
         net.neoforged.fml.ModList.get().getModContainerById(MFQM.MOD_ID).ifPresent(container ->
             container.registerExtensionPoint(net.neoforged.neoforge.client.gui.IConfigScreenFactory.class,
                 (mod,parent) -> new net.neoforged.neoforge.client.gui.ConfigurationScreen(mod,parent)));
+        com.mfqm.morefunquicksandmod.block.StickyBoardBlock.clientConcealedHint = (level, pos) -> {
+            var player = Minecraft.getInstance().player;
+            if (player != null && (player.isCreative() || player.isSpectator())) {
+                level.addParticle(net.minecraft.core.particles.ParticleTypes.END_ROD,
+                        pos.getX() + 0.5, pos.getY() + 0.14, pos.getZ() + 0.5, 0.0, 0.005, 0.0);
+            }
+        };
     }
     @SubscribeEvent public static void keys(RegisterKeyMappingsEvent event){event.registerCategory(CONTROLS);event.register(REEL);event.register(STRUGGLE);event.register(RELEASE);}
     @SubscribeEvent public static void models(EntityRenderersEvent.RegisterLayerDefinitions event){
