@@ -113,21 +113,22 @@ public final class LegacyTerrainFeature extends Feature<NoneFeatureConfiguration
                 int minimum = level.getMinY() + 8;
                 int maximum = Math.max(minimum, pos.getY() - 4);
                 BlockPos cave = new BlockPos(pos.getX(), Math.clamp(base - 24, minimum, maximum), pos.getZ());
-                if (level.getBlockState(cave).isAir() && !level.getBlockState(cave.below()).isAir()) return pond(level, cave, new Site("sinking_slime", 3, 3, 0), random, false);
+                if (level.getBlockState(cave).isAir() && !level.getBlockState(cave.below()).isAir()) return pond(level, cave, new Site("sinking_slime", 3, 3, 0), random, false) != null;
             }
         }
         if (sites.isEmpty() || !LegacyTerrainRules.rollChance(LegacyTerrainRules.pitChance(quicksandMul), random.nextDouble())) return false;
         Site site = sites.get(random.nextInt(sites.size()));
-        boolean placed = pond(level, pos, site, random, !nether);
+        BlockPos placedSurface = pond(level, pos, site, random, !nether);
+        boolean placed = placedSurface != null;
         if (placed && (site.block.equals("morass") || site.block.equals("moor")) && flag(ModConfig.SERVER.genMarshReforming)) {
             for (int n = 0; n < 3; n++) {
-                BlockPos nearby = pos.offset(random.nextInt(11) - 5, 0, random.nextInt(11) - 5);
+                BlockPos nearby = placedSurface.offset(random.nextInt(11) - 5, 0, random.nextInt(11) - 5);
                 int y = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.WORLD_SURFACE_WG, nearby.getX(), nearby.getZ());
                 pond(level, new BlockPos(nearby.getX(), y, nearby.getZ()), new Site(n == 0 ? "bog" : "morass", 2, 2, 0), random, true);
             }
         }
         if (placed && site.block.equals("soft_quicksand")) {
-            BlockPos rock = pos.offset(site.radius + 1, 0, 0);
+            BlockPos rock = placedSurface.offset(site.radius + 1, 0, 0);
             for (int y = 0; y < 3; y++) put(level, rock.above(y), Blocks.MOSSY_COBBLESTONE.defaultBlockState());
         }
         return placed;
@@ -191,12 +192,12 @@ public final class LegacyTerrainFeature extends Feature<NoneFeatureConfiguration
         return null;
     }
 
-    private static boolean pond(WorldGenLevel level, BlockPos surface, Site site, RandomSource random, boolean requireFlatSurface) {
+    private static BlockPos pond(WorldGenLevel level, BlockPos surface, Site site, RandomSource random, boolean requireFlatSurface) {
         boolean nether = level.getLevel().dimension().equals(net.minecraft.world.level.Level.NETHER);
         if (!nether) {
             Holder<Biome> biomeHolder = level.getBiome(surface);
             String biomePath = biomeHolder.unwrapKey().map(k -> k.identifier().getPath()).orElse("");
-            if (isAquaticBiome(biomeHolder, biomePath)) return false;
+            if (isAquaticBiome(biomeHolder, biomePath)) return null;
         }
         List<int[]> interiorOffsets = LegacyTerrainRules.interiorOffsets(site.radius);
         List<int[]> rimOffsets = LegacyTerrainRules.rimOffsets(site.radius);
@@ -204,38 +205,38 @@ public final class LegacyTerrainFeature extends Feature<NoneFeatureConfiguration
             List<Integer> interiorYs = new ArrayList<>(interiorOffsets.size());
             for (int[] off : interiorOffsets) {
                 Integer y = resolveGroundSurfaceY(level, surface.getX() + off[0], surface.getZ() + off[1], surface.getY());
-                if (y == null) return false;
+                if (y == null) return null;
                 interiorYs.add(y);
             }
             List<Integer> rimYs = new ArrayList<>(rimOffsets.size());
             for (int[] off : rimOffsets) {
                 Integer y = resolveGroundSurfaceY(level, surface.getX() + off[0], surface.getZ() + off[1], surface.getY());
-                if (y == null) return false;
+                if (y == null) return null;
                 rimYs.add(y);
             }
             LegacyTerrainRules.RimAssessment relief = LegacyTerrainRules.assessSurfaceRelief(surface.getY(), interiorYs, rimYs);
-            if (!relief.valid()) return false;
+            if (!relief.valid()) return null;
             surface = new BlockPos(surface.getX(), relief.pitSurfaceY(), surface.getZ());
         }
-        if (surface.getY() - site.depth - 1 <= level.getMinY()) return false;
+        if (surface.getY() - site.depth - 1 <= level.getMinY()) return null;
         BlockState centerBelow = level.getBlockState(surface.below());
         if (centerBelow.isAir() || centerBelow.is(Blocks.BEDROCK)
                 || !centerBelow.getFluidState().isEmpty()
                 || !level.getBlockState(surface).getFluidState().isEmpty()) {
-            return false;
+            return null;
         }
         for (int[] off : interiorOffsets) {
             int x = off[0], z = off[1];
             for (int y = -site.depth; y <= 1; y++) {
                 BlockPos pos = surface.offset(x, y, z);
-                if (!level.ensureCanWrite(pos)) return false;
+                if (!level.ensureCanWrite(pos)) return null;
                 BlockState existing = level.getBlockState(pos);
-                if (existing.hasBlockEntity() || existing.is(Blocks.BEDROCK) || !existing.getFluidState().isEmpty()) return false;
+                if (existing.hasBlockEntity() || existing.is(Blocks.BEDROCK) || !existing.getFluidState().isEmpty()) return null;
             }
             if (!nether) {
                 BlockPos floorPos = surface.offset(x, -site.depth - 1, z);
                 BlockState floor = level.getBlockState(floorPos);
-                if (floor.isAir() || floor.canBeReplaced() || !floor.getFluidState().isEmpty()) return false;
+                if (floor.isAir() || floor.canBeReplaced() || !floor.getFluidState().isEmpty()) return null;
             }
         }
         for (int[] off : rimOffsets) {
@@ -243,13 +244,13 @@ public final class LegacyTerrainFeature extends Feature<NoneFeatureConfiguration
             int worldX = surface.getX() + x;
             int worldZ = surface.getZ() + z;
             if (!level.hasChunk(SectionPos.blockToSectionCoord(worldX), SectionPos.blockToSectionCoord(worldZ))) {
-                if (!nether) return false;
+                if (!nether) return null;
                 continue;
             }
             for (int y = -site.depth; y <= 0; y++) {
                 BlockState rimState = level.getBlockState(surface.offset(x, y, z));
-                if (!rimState.getFluidState().isEmpty()) return false;
-                if (!nether && y < 0 && (rimState.isAir() || rimState.canBeReplaced())) return false;
+                if (!rimState.getFluidState().isEmpty()) return null;
+                if (!nether && y < 0 && (rimState.isAir() || rimState.canBeReplaced())) return null;
             }
         }
         for (int[] off : interiorOffsets) {
@@ -276,7 +277,7 @@ public final class LegacyTerrainFeature extends Feature<NoneFeatureConfiguration
             }
         }
         if (site.block.equals("meat_wall") && site.variant == 10) placeWasteOutlet(level, surface.below(4));
-        return true;
+        return surface;
     }
     /** Six supported cells above a clear outlet make the original waste mechanism reachable. */
     public static void placeWasteOutlet(WorldGenLevel level, BlockPos base) {
@@ -292,13 +293,17 @@ public final class LegacyTerrainFeature extends Feature<NoneFeatureConfiguration
         if (!level.getBlockState(pos.below()).isSolidRender()) return false;
         int height = 5 + random.nextInt(4);
         for (int y = 0; y <= height; y++) if (!level.getBlockState(pos.above(y)).canBeReplaced()) return false;
-        if (!pond(level, pos, new Site("wax", 2, 2, 0), random, true)) return false;
-        for (int y = 0; y < height; y++) put(level, pos.above(y), LegacyStructures.state("wax_wood", 0));
+        BlockPos base = pond(level, pos, new Site("wax", 2, 2, 0), random, true);
+        if (base == null) return false;
+        for (int y = 0; y < height; y++) put(level, base.above(y), LegacyStructures.state("wax_wood", 0));
         for (int y = height - 2; y <= height; y++) for (int x = -2; x <= 2; x++) for (int z = -2; z <= 2; z++) {
-            BlockPos leaf = pos.offset(x, y, z);
+            BlockPos leaf = base.offset(x, y, z);
             if (level.getBlockState(leaf).canBeReplaced() && x * x + z * z < 7) put(level, leaf, Blocks.JUNGLE_LEAVES.defaultBlockState());
         }
-        for (Direction direction : Direction.Plane.HORIZONTAL) put(level, pos.relative(direction, 3), LegacyStructures.state("leaves_pile", 0));
+        for (Direction direction : Direction.Plane.HORIZONTAL) {
+            BlockPos pilePos = base.relative(direction, 3);
+            if (level.getBlockState(pilePos).canBeReplaced()) put(level, pilePos, LegacyStructures.state("leaves_pile", 0));
+        }
         return true;
     }
     private static boolean hive(WorldGenLevel level, BlockPos pos, RandomSource random) {
@@ -345,11 +350,12 @@ public final class LegacyTerrainFeature extends Feature<NoneFeatureConfiguration
         return true;
     }
     private static boolean webNest(WorldGenLevel level, BlockPos pos, RandomSource random) {
-        boolean placed = pond(level, pos, new Site("dense_web", 3, 3, 0), random, true);
-        if (placed && flag(ModConfig.SERVER.genWebSpawner)) {
-            put(level, pos.below(2), Blocks.SPAWNER.defaultBlockState());
-            if (level.getBlockEntity(pos.below(2)) instanceof SpawnerBlockEntity spawner) spawner.setEntityId(random.nextBoolean() ? EntityType.SPIDER : EntityType.CAVE_SPIDER, random);
+        BlockPos base = pond(level, pos, new Site("dense_web", 3, 3, 0), random, true);
+        if (base == null) return false;
+        if (flag(ModConfig.SERVER.genWebSpawner)) {
+            put(level, base.below(2), Blocks.SPAWNER.defaultBlockState());
+            if (level.getBlockEntity(base.below(2)) instanceof SpawnerBlockEntity spawner) spawner.setEntityId(random.nextBoolean() ? EntityType.SPIDER : EntityType.CAVE_SPIDER, random);
         }
-        return placed;
+        return true;
     }
 }
