@@ -290,11 +290,47 @@ public final class GlueWorldgenPortChecks {
             terrain(level, origin, false);
             WorldGenLevel dryPlains = fixture(level, plains, null);
             boolean placedOnLand = false;
-            for (int seed = 0; seed < 64 && !placedOnLand; seed++) {
+            for (int seed = 0; seed < 128 && !placedOnLand; seed++) {
                 placedOnLand = terrainFeature.place(dryPlains, level.getChunkSource().getGenerator(), RandomSource.create(seed), origin);
             }
             require(placedOnLand, "Solid dry land in plains must remain eligible for legacy terrain pits");
-            results.add("legacy terrain excludes river/ocean biomes and open-water surfaces while retaining dry-land pits");
+
+            // Steep dune slope fixture: must be rejected without carving cliffs or protruding blocks.
+            terrain(level, origin, false);
+            for (int x = -6; x <= 6; x++) {
+                for (int z = -6; z <= 6; z++) {
+                    if (x < 0) {
+                        level.setBlock(origin.offset(x, 0, z), Blocks.SAND.defaultBlockState(), 2);
+                        level.setBlock(origin.offset(x, 1, z), Blocks.SAND.defaultBlockState(), 2);
+                    } else if (x > 1) {
+                        level.setBlock(origin.offset(x, -1, z), Blocks.AIR.defaultBlockState(), 2);
+                    }
+                }
+            }
+            var desert = biomes.getHolderOrThrow(Biomes.DESERT);
+            WorldGenLevel steepDesert = fixture(level, desert, null);
+            for (int seed = 0; seed < 64; seed++) {
+                require(!terrainFeature.place(steepDesert, level.getChunkSource().getGenerator(), RandomSource.create(seed), origin),
+                        "Steep desert slope must reject pit placement without carving cliffs or hanging cylinders");
+            }
+            require(level.getBlockState(origin.below()).is(Blocks.DIRT),
+                    "Rejected steep slope must leave ground untouched");
+
+            // Flat dry desert must only generate sand-appropriate quicksand, never brown/sinking clay or tar.
+            terrain(level, origin, false);
+            WorldGenLevel flatDesert = fixture(level, desert, null);
+            boolean placedInDesert = false;
+            for (int seed = 0; seed < 128; seed++) {
+                terrain(level, origin, false);
+                if (terrainFeature.place(flatDesert, level.getChunkSource().getGenerator(), RandomSource.create(seed), origin)) {
+                    placedInDesert = true;
+                    BlockState placedBlock = level.getBlockState(origin.below());
+                    require(placedBlock.is(ModBlocks.byId("quicksand")) || placedBlock.is(ModBlocks.byId("dry_quicksand")),
+                            "Flat dry desert pit must only be quicksand or dry_quicksand, got " + placedBlock);
+                }
+            }
+            require(placedInDesert, "Flat dry desert must still allow desert quicksand generation");
+            results.add("legacy terrain excludes river/ocean, steep slopes and desert clay while retaining flat dry-land pits");
         } finally {
             for (var entry : saved.entrySet()) {
                 level.setBlock(entry.getKey(), entry.getValue(), 2);
@@ -341,8 +377,8 @@ public final class GlueWorldgenPortChecks {
             ModConfig.SERVER.genStrongholdStickyBoards.set(true);
             var stronghold = structures.getHolderOrThrow(BuiltinStructures.STRONGHOLD);
             var strongholdPlaced = generateAndPlaceStructure(level, stronghold, new ChunkPos(56, 56), false);
-            require(strongholdPlaced.boards().size() >= 2 && strongholdPlaced.boards().size() <= 8,
-                    "Stronghold must place 2..8 coated sticky boards via StructureStart.placeInChunk, got " + strongholdPlaced.boards().size());
+            require(strongholdPlaced.boards().size() >= 2 && strongholdPlaced.boards().size() <= 16,
+                    "Stronghold must place 2..16 coated sticky boards via StructureStart.placeInChunk, got " + strongholdPlaced.boards().size());
             ModConfig.SERVER.genStrongholdStickyBoards.set(false);
             var strongholdDisabled = generateAndPlaceStructure(level, stronghold, new ChunkPos(72, 56), false);
             require(strongholdDisabled.boards().isEmpty(), "Disabling stronghold toggle must place 0 boards");

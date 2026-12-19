@@ -22,9 +22,9 @@ public final class VanillaStructureBoardRules {
     public enum StructureKind {
         JUNGLE_TEMPLE(0x4A554E474C45544DL, 2, 4, 100, 9),
         DESERT_PYRAMID(0x4445534552545059L, 2, 4, 100, 9),
-        STRONGHOLD(0x5354524F4E47484CL, 4, 8, 100, 16),
-        MINESHAFT(0x4D494E4553484146L, 1, 2, 35, 16),
-        DUNGEON(0x44554E47454F4E53L, 1, 1, 35, 9);
+        STRONGHOLD(0x5354524F4E47484CL, 8, 16, 100, 16),
+        MINESHAFT(0x4D494E4553484146L, 3, 7, 80, 16),
+        DUNGEON(0x44554E47454F4E53L, 1, 2, 40, 9);
 
         final long salt;
         final int minQuota;
@@ -100,13 +100,22 @@ public final class VanillaStructureBoardRules {
 
     public static int quota(StructureKind kind, long seed) {
         if (kind == null) return 0;
+        return quota(kind, seed, kind.chancePercent, kind.minQuota, kind.maxQuota);
+    }
+
+    public static int quota(StructureKind kind, long seed, int chancePercent, int minQuota, int maxQuota) {
+        if (kind == null) return 0;
+        int clampedChance = Math.max(0, Math.min(100, chancePercent));
+        int min = Math.max(0, minQuota);
+        int max = Math.max(min, maxQuota);
+        if (clampedChance <= 0 || max <= 0) return 0;
         long mixed = mixSeed(seed, kind.salt);
-        if (kind.chancePercent < 100 && Math.floorMod(mixed, 100) >= kind.chancePercent) {
+        if (clampedChance < 100 && Math.floorMod(mixed, 100) >= clampedChance) {
             return 0;
         }
-        if (kind.minQuota == kind.maxQuota) return kind.minQuota;
-        int span = kind.maxQuota - kind.minQuota + 1;
-        return kind.minQuota + Math.floorMod(mixSeed(mixed, 0x51554F54414B4559L), span);
+        if (min == max) return min;
+        int span = max - min + 1;
+        return min + Math.floorMod(mixSeed(mixed, 0x51554F54414B4559L), span);
     }
 
     public static int minBoardDistanceSqr(StructureKind kind) {
@@ -137,8 +146,15 @@ public final class VanillaStructureBoardRules {
     }
 
     public static boolean isHazardBlockId(String id) {
+        return isHazardBlockId(id, false);
+    }
+
+    public static boolean isHazardBlockId(String id, boolean allowAdjacentRails) {
         if (id == null || id.isBlank()) return false;
         String path = normalizeBlockPath(id);
+        if (allowAdjacentRails && (path.equals("rail") || path.endsWith("_rail"))) {
+            return false;
+        }
         return switch (path) {
             case "redstone_wire", "tripwire", "tripwire_hook",
                     "dispenser", "dropper", "repeater", "comparator", "lever",
@@ -170,6 +186,10 @@ public final class VanillaStructureBoardRules {
     }
 
     public static boolean isSafeSpot(Pos pos, Function<Pos, BlockSample> world) {
+        return isSafeSpot(pos, false, world);
+    }
+
+    public static boolean isSafeSpot(Pos pos, boolean allowAdjacentRails, Function<Pos, BlockSample> world) {
         if (pos == null || world == null) return false;
         BlockSample at = world.apply(pos);
         if (at == null || !at.air() || at.fluid()) return false;
@@ -185,7 +205,7 @@ public final class VanillaStructureBoardRules {
                 for (int dz = -HAZARD_RADIUS; dz <= HAZARD_RADIUS; dz++) {
                     if (dx * dx + dy * dy + dz * dz > HAZARD_RADIUS_SQR) continue;
                     BlockSample neighbor = world.apply(new Pos(pos.x() + dx, pos.y() + dy, pos.z() + dz));
-                    if (neighbor == null || isHazardBlockId(neighbor.blockId())) return false;
+                    if (neighbor == null || isHazardBlockId(neighbor.blockId(), allowAdjacentRails)) return false;
                 }
             }
         }

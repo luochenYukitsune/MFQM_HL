@@ -74,7 +74,7 @@ public final class VanillaStructureStickyBoards {
 
         BlockPos startPos = start.getChunkPos().getWorldPosition();
         long seed = VanillaStructureBoardRules.mixSeed(serverLevel.getSeed(), startPos.asLong());
-        int quota = VanillaStructureBoardRules.quota(kind, seed);
+        int quota = configuredQuota(kind, seed, configured);
         if (quota <= 0) return;
 
         int minDistSqr = VanillaStructureBoardRules.minBoardDistanceSqr(kind);
@@ -111,7 +111,7 @@ public final class VanillaStructureStickyBoards {
             if (!isVanillaDungeon(level, spawnerPos)) continue;
 
             long seed = VanillaStructureBoardRules.mixSeed(level.getSeed(), spawnerPos.asLong());
-            int quota = VanillaStructureBoardRules.quota(StructureKind.DUNGEON, seed);
+            int quota = configuredQuota(StructureKind.DUNGEON, seed, configured);
             if (quota <= 0) continue;
 
             List<Pos> candidates = new ArrayList<>();
@@ -308,8 +308,13 @@ public final class VanillaStructureStickyBoards {
         }
         if (eligible.isEmpty()) return;
 
-        int maxPairs = kind == StructureKind.STRONGHOLD ? 2 : 0;
+        int maxPairs = kind == StructureKind.STRONGHOLD
+                ? Math.min(4, Math.max(1, quota / 3))
+                : kind == StructureKind.MINESHAFT
+                ? Math.min(2, quota / 3)
+                : 0;
         Map<Integer, Integer> pieceQuotas = VanillaStructureBoardRules.allocatePieceQuotas(eligible, quota, minDistSqr, maxPairs, seed);
+        boolean allowAdjacentRails = kind == StructureKind.MINESHAFT;
         List<Pos> placedHere = new ArrayList<>();
         for (PieceSlice slice : eligible) {
             int pieceQuota = pieceQuotas.getOrDefault(slice.index(), 0);
@@ -338,7 +343,7 @@ public final class VanillaStructureStickyBoards {
                 for (int z = minZ; z <= maxZ; z++) {
                     for (int y = minY; y <= maxY; y++) {
                         cursor.set(x, y, z);
-                        if (isSafeSpot(level, cursor)) {
+                        if (isSafeSpot(level, cursor, allowAdjacentRails)) {
                             candidates.add(new Pos(x, y, z));
                         }
                     }
@@ -437,7 +442,39 @@ public final class VanillaStructureStickyBoards {
         return false;
     }
 
+    private static int configuredQuota(StructureKind kind, long seed, boolean configured) {
+        if (!configured) {
+            return VanillaStructureBoardRules.quota(kind, seed);
+        }
+        return switch (kind) {
+            case JUNGLE_TEMPLE -> VanillaStructureBoardRules.quota(kind, seed,
+                    ModConfig.SERVER.jungleTempleStickyBoardChance.get(),
+                    ModConfig.SERVER.jungleTempleStickyBoardMin.get(),
+                    ModConfig.SERVER.jungleTempleStickyBoardMax.get());
+            case DESERT_PYRAMID -> VanillaStructureBoardRules.quota(kind, seed,
+                    ModConfig.SERVER.desertPyramidStickyBoardChance.get(),
+                    ModConfig.SERVER.desertPyramidStickyBoardMin.get(),
+                    ModConfig.SERVER.desertPyramidStickyBoardMax.get());
+            case STRONGHOLD -> VanillaStructureBoardRules.quota(kind, seed,
+                    ModConfig.SERVER.strongholdStickyBoardChance.get(),
+                    ModConfig.SERVER.strongholdStickyBoardMin.get(),
+                    ModConfig.SERVER.strongholdStickyBoardMax.get());
+            case MINESHAFT -> VanillaStructureBoardRules.quota(kind, seed,
+                    ModConfig.SERVER.mineshaftStickyBoardChance.get(),
+                    ModConfig.SERVER.mineshaftStickyBoardMin.get(),
+                    ModConfig.SERVER.mineshaftStickyBoardMax.get());
+            case DUNGEON -> VanillaStructureBoardRules.quota(kind, seed,
+                    ModConfig.SERVER.dungeonStickyBoardChance.get(),
+                    ModConfig.SERVER.dungeonStickyBoardMin.get(),
+                    ModConfig.SERVER.dungeonStickyBoardMax.get());
+        };
+    }
+
     private static boolean isSafeSpot(WorldGenLevel level, BlockPos pos) {
+        return isSafeSpot(level, pos, false);
+    }
+
+    private static boolean isSafeSpot(WorldGenLevel level, BlockPos pos, boolean allowAdjacentRails) {
         if (!level.ensureCanWrite(pos)) return false;
         BlockState target = blockStateIfReadable(level, pos);
         if (target == null || !target.isAir() || !target.getFluidState().isEmpty()) return false;
@@ -462,7 +499,7 @@ public final class VanillaStructureStickyBoards {
                     if (dx * dx + dy * dy + dz * dz > VanillaStructureBoardRules.HAZARD_RADIUS_SQR) continue;
                     cursor.set(pos.getX() + dx, pos.getY() + dy, pos.getZ() + dz);
                     BlockState neighbor = blockStateIfReadable(level, cursor);
-                    if (neighbor == null || isHazardState(neighbor)) return false;
+                    if (neighbor == null || isHazardState(neighbor, allowAdjacentRails)) return false;
                 }
             }
         }
@@ -487,8 +524,11 @@ public final class VanillaStructureStickyBoards {
         return VanillaStructureBoardRules.isForbiddenSupportId(id.getPath());
     }
 
-    private static boolean isHazardState(BlockState state) {
+    private static boolean isHazardState(BlockState state, boolean allowAdjacentRails) {
         Block block = state.getBlock();
+        if (allowAdjacentRails && (block instanceof BaseRailBlock || state.is(BlockTags.RAILS))) {
+            return false;
+        }
         if (state.is(Blocks.REDSTONE_WIRE)
                 || state.is(Blocks.TRIPWIRE) || state.is(Blocks.TRIPWIRE_HOOK)
                 || state.is(Blocks.DISPENSER) || state.is(Blocks.DROPPER)
@@ -508,7 +548,7 @@ public final class VanillaStructureStickyBoards {
             return true;
         }
         ResourceLocation id = BuiltInRegistries.BLOCK.getKey(block);
-        return VanillaStructureBoardRules.isHazardBlockId(id.getPath());
+        return VanillaStructureBoardRules.isHazardBlockId(id.getPath(), allowAdjacentRails);
     }
 
     private static List<Pos> collectExistingBoards(

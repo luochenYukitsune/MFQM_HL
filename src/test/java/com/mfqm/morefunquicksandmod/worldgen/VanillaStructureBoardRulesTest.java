@@ -51,12 +51,12 @@ public final class VanillaStructureBoardRulesTest {
             desertSeen.add(d);
 
             int s = VanillaStructureBoardRules.quota(StructureKind.STRONGHOLD, seed);
-            check(s >= 4 && s <= 8, "stronghold quota must be 4..8: " + s);
+            check(s >= 8 && s <= 16, "stronghold quota must be 8..16: " + s);
             strongholdSeen.add(s);
         }
         check(jungleSeen.equals(Set.of(2, 3, 4)), "jungle temple covers full 2..4 range: " + jungleSeen);
         check(desertSeen.equals(Set.of(2, 3, 4)), "desert pyramid covers full 2..4 range: " + desertSeen);
-        check(strongholdSeen.equals(Set.of(4, 5, 6, 7, 8)), "stronghold covers full 4..8 range: " + strongholdSeen);
+        check(strongholdSeen.equals(Set.of(8, 9, 10, 11, 12, 13, 14, 15, 16)), "stronghold covers full 8..16 range: " + strongholdSeen);
 
         int mineshaftPlaced = 0;
         int dungeonPlaced = 0;
@@ -64,19 +64,28 @@ public final class VanillaStructureBoardRulesTest {
         for (int i = 0; i < samples; i++) {
             long seed = VanillaStructureBoardRules.mixSeed(987654321L, i * 104729L);
             int m = VanillaStructureBoardRules.quota(StructureKind.MINESHAFT, seed);
-            check(m >= 0 && m <= 2, "mineshaft quota must be 0..2: " + m);
+            check(m == 0 || (m >= 3 && m <= 7), "mineshaft quota must be 0 or 3..7: " + m);
             if (m > 0) mineshaftPlaced++;
 
             int dg = VanillaStructureBoardRules.quota(StructureKind.DUNGEON, seed);
-            check(dg == 0 || dg == 1, "dungeon quota must be 0..1: " + dg);
-            dungeonPlaced += dg;
+            check(dg >= 0 && dg <= 2, "dungeon quota must be 0..2: " + dg);
+            if (dg > 0) dungeonPlaced++;
         }
         double mineshaftRate = (double) mineshaftPlaced / samples;
         double dungeonRate = (double) dungeonPlaced / samples;
-        check(mineshaftRate > 0.30 && mineshaftRate < 0.40,
-                "mineshaft placement probability should stay near 35%, got " + mineshaftRate);
-        check(dungeonRate > 0.30 && dungeonRate < 0.40,
-                "dungeon placement probability should stay near 35%, got " + dungeonRate);
+        check(mineshaftRate > 0.75 && mineshaftRate < 0.85,
+                "mineshaft placement probability should stay near 80%, got " + mineshaftRate);
+        check(dungeonRate > 0.35 && dungeonRate < 0.45,
+                "dungeon placement probability should stay near 40%, got " + dungeonRate);
+
+        // Configurable overrides
+        long cfgSeed = VanillaStructureBoardRules.mixSeed(555L, 999L);
+        check(VanillaStructureBoardRules.quota(StructureKind.MINESHAFT, cfgSeed, 0, 3, 7) == 0,
+                "0% chance must always return 0");
+        int forced = VanillaStructureBoardRules.quota(StructureKind.MINESHAFT, cfgSeed, 100, 5, 5);
+        check(forced == 5, "100% chance with min=max=5 must return 5, got " + forced);
+        int swapped = VanillaStructureBoardRules.quota(StructureKind.STRONGHOLD, cfgSeed, 100, 10, 4);
+        check(swapped == 10, "inverted max < min safely clamps max to min: " + swapped);
     }
 
     private static void supportAndClearanceRules() {
@@ -189,6 +198,22 @@ public final class VanillaStructureBoardRulesTest {
             check(VanillaStructureBoardRules.isSafeSpot(target, sampleLookup(room)),
                     "hazard outside radius 2 (distSqr=" + target.distSqr(outside) + ") must not block");
         }
+
+        // Mineshaft mode allows adjacent rails beside a clear walkable floor tile, while still forbidding
+        // rail support underneath and keeping full hazard radius for chests/spawners/TNT.
+        Map<Pos, BlockSample> corridor = flatRoom(target);
+        corridor.put(new Pos(1, 64, 0), new BlockSample(false, false, false, false, "minecraft:rail"));
+        check(!VanillaStructureBoardRules.isSafeSpot(target, false, sampleLookup(corridor)),
+                "default mode still keeps radius-2 exclusion around rails");
+        check(VanillaStructureBoardRules.isSafeSpot(target, true, sampleLookup(corridor)),
+                "mineshaft mode permits boards adjacent to corridor rails");
+        corridor.put(new Pos(0, 63, 0), new BlockSample(false, true, false, false, "minecraft:rail"));
+        check(!VanillaStructureBoardRules.isSafeSpot(target, true, sampleLookup(corridor)),
+                "mineshaft mode still forbids placing a board on top of a rail");
+        Map<Pos, BlockSample> mineshaftSpawner = flatRoom(target);
+        mineshaftSpawner.put(new Pos(1, 64, 0), new BlockSample(false, true, false, true, "minecraft:spawner"));
+        check(!VanillaStructureBoardRules.isSafeSpot(target, true, sampleLookup(mineshaftSpawner)),
+                "mineshaft mode still excludes spawners within radius 2");
     }
 
     private static void desertPyramidPitExclusions() {
