@@ -18,9 +18,16 @@ public final class SyncedAdhesiveConfig {
             double honeyViscosity,
             double slimeViscosity,
             boolean residualStickyDrag,
-            double residualDragMultiplier
+            double residualDragMultiplier,
+            boolean residualJumpReduction,
+            double residualJumpMultiplier,
+            double glueResidualDragMultiplier,
+            double boardResidualDragMultiplier,
+            double tarResidualDragMultiplier,
+            double honeyResidualDragMultiplier,
+            double slimeResidualDragMultiplier
     ) {
-        static final Snapshot DEFAULT = new Snapshot(1.0, 1.0, 1.0, 1.0, 1.0, true, 1.0);
+        static final Snapshot DEFAULT = new Snapshot(1.0, 1.0, 1.0, 1.0, 1.0, true, 1.0, true, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0);
     }
 
     private static volatile Snapshot syncedSnapshot;
@@ -29,7 +36,7 @@ public final class SyncedAdhesiveConfig {
 
     public static ModNetworking.SyncConfigPayload fromServerConfig() {
         if (!ModConfig.SERVER_SPEC.isLoaded()) {
-            return new ModNetworking.SyncConfigPayload(1.0, 1.0, 1.0, 1.0, 1.0, true, 1.0);
+            return new ModNetworking.SyncConfigPayload(1.0, 1.0, 1.0, 1.0, 1.0, true, 1.0, true, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0);
         }
         return new ModNetworking.SyncConfigPayload(
                 ModConfig.SERVER.glueViscosityMultiplier.get(),
@@ -38,7 +45,14 @@ public final class SyncedAdhesiveConfig {
                 ModConfig.SERVER.honeyViscosityMultiplier.get(),
                 ModConfig.SERVER.slimeViscosityMultiplier.get(),
                 ModConfig.SERVER.residualStickyDrag.get(),
-                ModConfig.SERVER.residualDragMultiplier.get()
+                ModConfig.SERVER.residualDragMultiplier.get(),
+                ModConfig.SERVER.residualJumpReduction.get(),
+                ModConfig.SERVER.residualJumpMultiplier.get(),
+                ModConfig.SERVER.glueResidualDragMultiplier.get(),
+                ModConfig.SERVER.boardResidualDragMultiplier.get(),
+                ModConfig.SERVER.tarResidualDragMultiplier.get(),
+                ModConfig.SERVER.honeyResidualDragMultiplier.get(),
+                ModConfig.SERVER.slimeResidualDragMultiplier.get()
         );
     }
 
@@ -54,7 +68,14 @@ public final class SyncedAdhesiveConfig {
                 clampViscosity(payload.honeyViscosity()),
                 clampViscosity(payload.slimeViscosity()),
                 payload.residualStickyDrag(),
-                clampDragMultiplier(payload.residualDragMultiplier())
+                clampDragMultiplier(payload.residualDragMultiplier()),
+                payload.residualJumpReduction(),
+                clampDragMultiplier(payload.residualJumpMultiplier()),
+                clampMaterialResidualMultiplier(payload.glueResidualDragMultiplier()),
+                clampMaterialResidualMultiplier(payload.boardResidualDragMultiplier()),
+                clampMaterialResidualMultiplier(payload.tarResidualDragMultiplier()),
+                clampMaterialResidualMultiplier(payload.honeyResidualDragMultiplier()),
+                clampMaterialResidualMultiplier(payload.slimeResidualDragMultiplier())
         );
     }
 
@@ -115,6 +136,44 @@ public final class SyncedAdhesiveConfig {
         return ModConfig.SERVER_SPEC.isLoaded() ? clampDragMultiplier(ModConfig.SERVER.residualDragMultiplier.get()) : 1.0;
     }
 
+    public static boolean residualJumpReduction(boolean clientSide) {
+        Snapshot active = clientSide ? syncedSnapshot : null;
+        if (active != null) return active.residualJumpReduction();
+        return !ModConfig.SERVER_SPEC.isLoaded() || ModConfig.SERVER.residualJumpReduction.get();
+    }
+
+    public static double residualJumpMultiplier(boolean clientSide) {
+        Snapshot active = clientSide ? syncedSnapshot : null;
+        if (active != null) return active.residualJumpMultiplier();
+        return ModConfig.SERVER_SPEC.isLoaded() ? clampDragMultiplier(ModConfig.SERVER.residualJumpMultiplier.get()) : 1.0;
+    }
+
+    public static double residualMaterialMultiplier(String material, boolean clientSide) {
+        if (material == null || material.isEmpty()) return 1.0;
+        Snapshot active = clientSide ? syncedSnapshot : null;
+        if (active != null) {
+            if (material.equals("glue") || GlueColors.isGlueId(material)) return active.glueResidualDragMultiplier();
+            return switch (material) {
+                case "sticky_board" -> active.boardResidualDragMultiplier();
+                case "tar" -> active.tarResidualDragMultiplier();
+                case "honey" -> active.honeyResidualDragMultiplier();
+                case "sinking_slime", "mucus" -> active.slimeResidualDragMultiplier();
+                default -> 1.0;
+            };
+        }
+        if (!ModConfig.SERVER_SPEC.isLoaded()) return 1.0;
+        if (material.equals("glue") || GlueColors.isGlueId(material)) {
+            return clampMaterialResidualMultiplier(ModConfig.SERVER.glueResidualDragMultiplier.get());
+        }
+        return switch (material) {
+            case "sticky_board" -> clampMaterialResidualMultiplier(ModConfig.SERVER.boardResidualDragMultiplier.get());
+            case "tar" -> clampMaterialResidualMultiplier(ModConfig.SERVER.tarResidualDragMultiplier.get());
+            case "honey" -> clampMaterialResidualMultiplier(ModConfig.SERVER.honeyResidualDragMultiplier.get());
+            case "sinking_slime", "mucus" -> clampMaterialResidualMultiplier(ModConfig.SERVER.slimeResidualDragMultiplier.get());
+            default -> 1.0;
+        };
+    }
+
     private static double selectViscosity(String material, Snapshot snapshot) {
         if (material.equals("glue") || GlueColors.isGlueId(material)) return snapshot.glueViscosity();
         return switch (material) {
@@ -136,6 +195,10 @@ public final class SyncedAdhesiveConfig {
 
     private static double clampDragMultiplier(double value) {
         return Double.isFinite(value) ? Math.clamp(value, 0.0, 2.0) : 1.0;
+    }
+
+    private static double clampMaterialResidualMultiplier(double value) {
+        return Double.isFinite(value) ? Math.clamp(value, 0.0, 3.0) : 1.0;
     }
 
     @EventBusSubscriber(modid = MFQM.MOD_ID, value = Dist.CLIENT)

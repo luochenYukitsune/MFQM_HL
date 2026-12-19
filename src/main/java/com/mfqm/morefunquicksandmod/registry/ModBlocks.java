@@ -32,7 +32,7 @@ public final class ModBlocks {
         }
         ENTRIES.put("sticky_board", BLOCKS.registerBlock("sticky_board",
                 com.mfqm.morefunquicksandmod.block.StickyBoardBlock::new,
-                () -> BlockBehaviour.Properties.of().strength(.4f).noOcclusion().sound(SoundType.WOOD)));
+                () -> BlockBehaviour.Properties.of().strength(1.8f, 3.0f).noOcclusion().sound(SoundType.WOOD)));
     }
 
     private static void registerLegacyOrFluid(String id) {

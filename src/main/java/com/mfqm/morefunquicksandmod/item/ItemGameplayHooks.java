@@ -1,5 +1,8 @@
 package com.mfqm.morefunquicksandmod.item;
 
+import com.mfqm.morefunquicksandmod.block.StickyBoardBlock;
+import com.mfqm.morefunquicksandmod.block.StickyBoardBreakRules;
+import com.mfqm.morefunquicksandmod.gameplay.AdhesionController;
 import com.mfqm.morefunquicksandmod.gameplay.GlueColors;
 import com.mfqm.morefunquicksandmod.registry.ModItems;
 import java.util.Map;
@@ -23,7 +26,9 @@ import net.minecraft.world.level.gameevent.GameEvent;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.neoforged.bus.api.IEventBus;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
+import net.neoforged.neoforge.event.level.BlockEvent;
 
 public final class ItemGameplayHooks {
     private static final Map<String, String> BUCKETS = Map.ofEntries(
@@ -35,6 +40,36 @@ public final class ItemGameplayHooks {
     public static void register(IEventBus bus) {
         bus.addListener(ItemGameplayHooks::onBlock);
         bus.addListener(ItemGameplayHooks::onItem);
+        bus.addListener(ItemGameplayHooks::onBreakSpeed);
+        bus.addListener(ItemGameplayHooks::onBlockBreak);
+    }
+
+    private static void onBreakSpeed(PlayerEvent.BreakSpeed event) {
+        Player player = event.getEntity();
+        if (player == null) return;
+        BlockPos pos = event.getPosition().orElse(null);
+        if (pos == null) return;
+        if (!canBreakStickyBoardOrFloor(player, player.level(), pos, event.getState())) {
+            event.setNewSpeed(0.0F);
+        }
+    }
+
+    private static void onBlockBreak(BlockEvent.BreakEvent event) {
+        Player player = event.getPlayer();
+        if (player == null) return;
+        if (event.getLevel() instanceof Level level
+                && !canBreakStickyBoardOrFloor(player, level, event.getPos(), event.getState())) {
+            event.setCanceled(true);
+        }
+    }
+
+    public static boolean canBreakStickyBoardOrFloor(Player player, Level level, BlockPos pos, BlockState state) {
+        boolean isBoard = state.getBlock() instanceof StickyBoardBlock;
+        boolean coated = isBoard && StickyBoardBlock.isCoated(state);
+        boolean trappedBoard = isBoard && AdhesionController.isTrappedOnBoard(player, level, pos);
+        boolean trappedFloor = AdhesionController.isTrappedOnBoard(player, level, pos.above());
+        boolean holdingScraper = player.getMainHandItem().getItem() instanceof GlueScraperItem;
+        return StickyBoardBreakRules.canBreak(player.isCreative(), isBoard, coated, trappedBoard, trappedFloor, holdingScraper);
     }
     private static void onBlock(PlayerInteractEvent.RightClickBlock event) {
         if (collect(event.getLevel(), event.getEntity(), event.getHand(), event.getHitVec())) {

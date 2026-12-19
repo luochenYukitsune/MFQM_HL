@@ -45,4 +45,9 @@ abstract class GlueJumpMixin {
     private boolean mfqm$allowGroundJump(LivingEntity entity) {
         return !QuicksandPhysics.isJumpHeld(entity);
     }
+
+    @Inject(method="jumpFromGround()V",at=@At("TAIL"),remap=false)
+    private void mfqm$dampenResidualJump(CallbackInfo callback) {
+        QuicksandPhysics.applyResidualJumpDamping((LivingEntity)(Object)this);
+    }
 }
