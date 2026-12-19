@@ -94,9 +94,9 @@ def check(files, is_jar=False):
             errors.append(f"missing Forge biome modifier: {modifier}")
     recipes = [p for p in files if p.startswith("data/mfqm/recipes/") and p.endswith(".json")]
     legacy_recipes = [p for p in recipes if Path(p).name.startswith("legacy_")]
-    expected_new = {"data/mfqm/recipes/glue_bucket.json", "data/mfqm/recipes/sticky_board.json", "data/mfqm/recipes/dyed_glue_bucket.json", "data/mfqm/recipes/glue_scraper.json"}
+    expected_new = {"data/mfqm/recipes/glue_bucket.json", "data/mfqm/recipes/sticky_board.json", "data/mfqm/recipes/dyed_glue_bucket.json", "data/mfqm/recipes/glue_scraper.json", "data/mfqm/recipes/concealed_sticky_board.json"}
     if len(legacy_recipes) != 205 or set(recipes) - set(legacy_recipes) != expected_new:
-        errors.append(f"expected 205 legacy recipes plus glue_bucket/sticky_board/dyed_glue_bucket/glue_scraper, found {len(legacy_recipes)} legacy / {len(recipes)} total")
+        errors.append(f"expected 205 legacy recipes plus glue_bucket/sticky_board/dyed_glue_bucket/glue_scraper/concealed_sticky_board, found {len(legacy_recipes)} legacy / {len(recipes)} total")
     templates = [p for p in files if p.startswith("data/mfqm/mfqm_compat_recipe/") and p.endswith(".json")]
     if len(templates) != 9:
         errors.append(f"expected nine optional compatibility templates, found {len(templates)}")

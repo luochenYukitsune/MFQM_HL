@@ -71,17 +71,24 @@ public final class ClientPortChecks {
             }
             CreativeModeTabs.tryRebuildTabContents(game.level.enabledFeatures(), true, game.level.registryAccess());
             int visible = ModCreativeTabs.MFQM_TAB.get().getDisplayItems().size();
-            long expected = ModItems.entries().keySet().stream().filter(ModItems::isCreativeVisible).count() + 31; // 1 white + 15 dyed coated boards + 15 dyed glue buckets.
+            long expected = ModItems.entries().keySet().stream().filter(ModItems::isCreativeVisible).count() + 32; // 1 white + 1 concealed + 15 dyed coated boards + 15 dyed glue buckets.
             require(visible == expected && visible > 140, "creative category count " + visible + " expected " + expected);
             var displayed=new java.util.ArrayList<>(ModCreativeTabs.MFQM_TAB.get().getDisplayItems());
-            int coated=-1,empty=-1;
+            int coated=-1,concealed=-1,empty=-1;
             for(int i=0;i<displayed.size();i++)if(displayed.get(i).is(ModItems.byId("sticky_board"))) {
-                int amount=com.mfqm.morefunquicksandmod.item.StickyBoardItem.charge(displayed.get(i));
-                if(amount==7)coated=i;else if(amount==0)empty=i;
+                var stack=displayed.get(i);
+                int amount=com.mfqm.morefunquicksandmod.item.StickyBoardItem.charge(stack);
+                if(amount==7) {
+                    if(com.mfqm.morefunquicksandmod.item.StickyBoardItem.concealed(stack)) concealed=i;
+                    else coated=i;
+                } else if(amount==0) empty=i;
             }
-            require(coated>=0 && empty==coated+1,"creative tab lists full-coated board immediately beside empty board");
-            require(!displayed.get(coated).getHoverName().getString().equals(displayed.get(empty).getHoverName().getString()),"board variant names visibly differ");
-            MFQM.LOGGER.info("MFQM_CREATIVE_BOARD_VARIANTS_COMPLETE coated={} empty={} adjacent=true",displayed.get(coated).getHoverName().getString(),displayed.get(empty).getHoverName().getString());
+            require(coated>=0 && concealed==coated+1 && empty==concealed+1,"creative tab lists coated, concealed and empty boards contiguously");
+            String coatedName=displayed.get(coated).getHoverName().getString();
+            String concealedName=displayed.get(concealed).getHoverName().getString();
+            String emptyName=displayed.get(empty).getHoverName().getString();
+            require(!coatedName.equals(emptyName) && !concealedName.equals(coatedName) && !concealedName.equals(emptyName),"board variant names visibly differ");
+            MFQM.LOGGER.info("MFQM_CREATIVE_BOARD_VARIANTS_COMPLETE coated={} concealed={} empty={} adjacent=true",coatedName,concealedName,emptyName);
             for (var entry : ModItems.entries().entrySet()) {
                 ResourceLocation id = MFQM.id(entry.getKey());
                 require(game.getResourceManager().getResource(id.withPath("models/item/" + id.getPath() + ".json")).isPresent(), "item model " + id);

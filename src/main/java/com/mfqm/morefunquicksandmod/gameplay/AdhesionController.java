@@ -151,6 +151,9 @@ public final class AdhesionController {
             if(state.anchors.isEmpty()){state.adhesiveOrigin=null;state.adhesiveMaterial="";state.adhesiveJump=new AdhesiveMotion.Jump();}
         }
         var board=contact==null?boardUnder(entity,level):null;
+        if (board != null && com.mfqm.morefunquicksandmod.block.StickyBoardBlock.isConcealed(level.getBlockState(board))) {
+            com.mfqm.morefunquicksandmod.block.StickyBoardBlock.reveal(level, board);
+        }
         String material=contact!=null?contact.material().id:board!=null?"sticky_board":"";
         if(!material.isEmpty()) {
             boolean newBoard=board!=null && (!board.equals(state.episodeBoard) || charge(level.getBlockState(board))>state.previousBoardCharge

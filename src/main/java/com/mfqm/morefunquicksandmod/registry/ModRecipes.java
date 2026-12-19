@@ -1,6 +1,7 @@
 package com.mfqm.morefunquicksandmod.registry;
 
 import com.mfqm.morefunquicksandmod.MFQM;
+import com.mfqm.morefunquicksandmod.item.ConcealedStickyBoardRecipe;
 import com.mfqm.morefunquicksandmod.item.DyedGlueBucketRecipe;
 import com.mfqm.morefunquicksandmod.item.GlueBucketRecipe;
 import net.minecraft.world.item.crafting.RecipeSerializer;
@@ -16,6 +17,8 @@ public final class ModRecipes {
             SERIALIZERS.register("glue_bucket", GlueBucketRecipe.Serializer::new);
     public static final RegistryObject<RecipeSerializer<DyedGlueBucketRecipe>> DYED_GLUE_BUCKET =
             SERIALIZERS.register("dyed_glue_bucket", () -> new SimpleCraftingRecipeSerializer<>(DyedGlueBucketRecipe::new));
+    public static final RegistryObject<RecipeSerializer<ConcealedStickyBoardRecipe>> CONCEALED_STICKY_BOARD =
+            SERIALIZERS.register("concealed_sticky_board", () -> new SimpleCraftingRecipeSerializer<>(ConcealedStickyBoardRecipe::new));
     public static void register(IEventBus bus) { SERIALIZERS.register(bus); }
     private ModRecipes() {}
 }
