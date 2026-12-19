@@ -158,9 +158,19 @@ public final class StickyBoardBlock extends Block {
     }
     @Override protected void entityInside(BlockState state, Level level, BlockPos pos, Entity entity, InsideBlockEffectApplier applier, boolean intersects) {
         if (level instanceof ServerLevel server && state.getValue(CONCEALED)
-                && entity instanceof LivingEntity living && AdhesionController.boardTarget(living)) {
+                && entity instanceof LivingEntity living && AdhesionController.boardTarget(living)
+                && touchesSurface(pos, living)) {
             reveal(server, pos);
         }
+    }
+    /** True when the entity's bounding box physically touches this board's 1/16-block surface rather than jumping over it. */
+    public static boolean touchesSurface(BlockPos pos, LivingEntity entity) {
+        var box = entity.getBoundingBox();
+        double surfaceTop = pos.getY() + (1.0 / 16.0);
+        return box.minY <= surfaceTop + 0.02
+                && box.maxY > pos.getY()
+                && box.maxX > pos.getX() && box.minX < pos.getX() + 1.0
+                && box.maxZ > pos.getZ() && box.minZ < pos.getZ() + 1.0;
     }
     @Override protected boolean canSurvive(BlockState state, LevelReader level, BlockPos pos) {
         return level.getBlockState(pos.below()).isFaceSturdy(level, pos.below(), Direction.UP);
