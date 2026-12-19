@@ -112,6 +112,12 @@ public final class ModConfig {
         public final ModConfigSpec.BooleanValue persistentSoleResidue;
         public final ModConfigSpec.BooleanValue genGluePools, genStickyBoards;
         public final ModConfigSpec.BooleanValue genJungleTempleStickyBoards, genDesertPyramidStickyBoards, genStrongholdStickyBoards, genMineshaftDungeonStickyBoards;
+        public final ModConfigSpec.IntValue jungleTempleStickyBoardChance, jungleTempleStickyBoardMin, jungleTempleStickyBoardMax;
+        public final ModConfigSpec.IntValue desertPyramidStickyBoardChance, desertPyramidStickyBoardMin, desertPyramidStickyBoardMax;
+        public final ModConfigSpec.IntValue strongholdStickyBoardChance, strongholdStickyBoardMin, strongholdStickyBoardMax;
+        public final ModConfigSpec.IntValue mineshaftStickyBoardChance, mineshaftStickyBoardMin, mineshaftStickyBoardMax;
+        public final ModConfigSpec.IntValue dungeonStickyBoardChance, dungeonStickyBoardMin, dungeonStickyBoardMax;
+        public final ModConfigSpec.DoubleValue quicksandGenMultiplier, webNestGenMultiplier;
         public final ModConfigSpec.IntValue gluePoolChance;
         public final ModConfigSpec.IntValue gluePoolShallowDepth, gluePoolMinDeepDepth, gluePoolMaxDeepDepth;
 
@@ -167,6 +173,26 @@ public final class ModConfig {
             genDesertPyramidStickyBoards = builder.define("genDesertPyramidStickyBoards", true);
             genStrongholdStickyBoards = builder.define("genStrongholdStickyBoards", true);
             genMineshaftDungeonStickyBoards = builder.define("genMineshaftDungeonStickyBoards", true);
+            jungleTempleStickyBoardChance = builder.comment("Percent chance (0-100) for a jungle temple to receive sticky boards")
+                    .defineInRange("jungleTempleStickyBoardChance", 100, 0, 100);
+            jungleTempleStickyBoardMin = builder.defineInRange("jungleTempleStickyBoardMin", 2, 0, 64);
+            jungleTempleStickyBoardMax = builder.defineInRange("jungleTempleStickyBoardMax", 4, 0, 64);
+            desertPyramidStickyBoardChance = builder.comment("Percent chance (0-100) for a desert pyramid to receive sticky boards")
+                    .defineInRange("desertPyramidStickyBoardChance", 100, 0, 100);
+            desertPyramidStickyBoardMin = builder.defineInRange("desertPyramidStickyBoardMin", 2, 0, 64);
+            desertPyramidStickyBoardMax = builder.defineInRange("desertPyramidStickyBoardMax", 4, 0, 64);
+            strongholdStickyBoardChance = builder.comment("Percent chance (0-100) for a stronghold to receive sticky boards")
+                    .defineInRange("strongholdStickyBoardChance", 100, 0, 100);
+            strongholdStickyBoardMin = builder.defineInRange("strongholdStickyBoardMin", 8, 0, 64);
+            strongholdStickyBoardMax = builder.defineInRange("strongholdStickyBoardMax", 16, 0, 64);
+            mineshaftStickyBoardChance = builder.comment("Percent chance (0-100) for a mineshaft to receive sticky boards")
+                    .defineInRange("mineshaftStickyBoardChance", 80, 0, 100);
+            mineshaftStickyBoardMin = builder.defineInRange("mineshaftStickyBoardMin", 3, 0, 64);
+            mineshaftStickyBoardMax = builder.defineInRange("mineshaftStickyBoardMax", 7, 0, 64);
+            dungeonStickyBoardChance = builder.comment("Percent chance (0-100) for a monster dungeon to receive sticky boards")
+                    .defineInRange("dungeonStickyBoardChance", 40, 0, 100);
+            dungeonStickyBoardMin = builder.defineInRange("dungeonStickyBoardMin", 1, 0, 64);
+            dungeonStickyBoardMax = builder.defineInRange("dungeonStickyBoardMax", 2, 0, 64);
             builder.pop();
             builder.push("worldgen");
             genMud = builder.comment("Generate Mud in swamps").define("genMud", true);
@@ -208,6 +234,10 @@ public final class ModConfig {
             genMarshReforming = builder.comment("Apply MFQM marsh terrain to compatible biomes").define("genMarshReforming", true);
             customSwampWaterColor = builder.comment("Use the original muddy swamp water color").define("customSwampWaterColor", true);
             altitudeShift = builder.comment("Legacy water-level reference; 62 preserves the normal placement baseline").defineInRange("altitudeShift", 62, -64, 320);
+            quicksandGenMultiplier = builder.comment("Global generation frequency multiplier for natural quicksand, mud, and trap pits (0.0 disables, default 0.45)")
+                    .defineInRange("quicksandGenMultiplier", 0.45, 0.0, 4.0);
+            webNestGenMultiplier = builder.comment("Generation frequency multiplier for forest and jungle dense-web nests (0.0 disables, default 0.25)")
+                    .defineInRange("webNestGenMultiplier", 0.25, 0.0, 4.0);
             builder.pop();
 
             builder.push("mobs");
