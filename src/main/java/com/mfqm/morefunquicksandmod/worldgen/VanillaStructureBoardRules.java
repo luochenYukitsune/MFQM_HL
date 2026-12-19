@@ -122,6 +122,18 @@ public final class VanillaStructureBoardRules {
         return kind == null ? 9 : kind.minDistSqr;
     }
 
+    /** Deterministically decides whether a naturally generated board at pos starts concealed. */
+    public static boolean shouldConcealBoard(long seed, Pos pos, int chancePercent) {
+        int clamped = Math.max(0, Math.min(100, chancePercent));
+        if (clamped <= 0) return false;
+        if (clamped >= 100) return true;
+        long posKey = pos == null ? 0L : ((((long) pos.x()) * 341873128712L)
+                ^ (((long) pos.y()) * 132897987541L)
+                ^ (((long) pos.z()) * 42317861L));
+        long mixed = mixSeed(seed ^ 0x434F4E4345414C42L, posKey);
+        return Math.floorMod(mixed, 100) < clamped;
+    }
+
     public static String normalizeBlockPath(String id) {
         if (id == null) return "";
         int colon = id.indexOf(':');

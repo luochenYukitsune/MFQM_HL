@@ -129,6 +129,7 @@ public final class ModConfig {
         public final ForgeConfigSpec.IntValue strongholdStickyBoardChance, strongholdStickyBoardMin, strongholdStickyBoardMax;
         public final ForgeConfigSpec.IntValue mineshaftStickyBoardChance, mineshaftStickyBoardMin, mineshaftStickyBoardMax;
         public final ForgeConfigSpec.IntValue dungeonStickyBoardChance, dungeonStickyBoardMin, dungeonStickyBoardMax;
+        public final ForgeConfigSpec.IntValue concealedStickyBoardChance;
         public final ForgeConfigSpec.DoubleValue quicksandGenMultiplier, webNestGenMultiplier;
         public final ForgeConfigSpec.IntValue gluePoolChance;
         public final ForgeConfigSpec.IntValue gluePoolShallowDepth, gluePoolMinDeepDepth, gluePoolMaxDeepDepth;
@@ -219,6 +220,8 @@ public final class ModConfig {
                     .defineInRange("dungeonStickyBoardChance", 40, 0, 100);
             dungeonStickyBoardMin = builder.defineInRange("dungeonStickyBoardMin", 1, 0, 64);
             dungeonStickyBoardMax = builder.defineInRange("dungeonStickyBoardMax", 2, 0, 64);
+            concealedStickyBoardChance = builder.comment("Percent chance (0-100) for naturally generated structure sticky boards to start concealed until stepped on")
+                    .defineInRange("concealedStickyBoardChance", 30, 0, 100);
             builder.pop();
             builder.push("worldgen");
             genMud = builder.comment("Generate Mud in swamps").define("genMud", true);

@@ -27,6 +27,7 @@ public final class ModCreativeTabs {
                                     if (color != DyeColor.WHITE) output.accept(StickyBoardBlock.coatedStack(7, color));
                                 }
                                 output.accept(StickyBoardBlock.coatedStack(7));
+                                output.accept(StickyBoardBlock.concealedStack(7));
                             }
                             if (id.equals("glue_bucket")) {
                                 if (ModItems.isCreativeVisible(id) && holder.get().isEnabled(params.enabledFeatures())) {
