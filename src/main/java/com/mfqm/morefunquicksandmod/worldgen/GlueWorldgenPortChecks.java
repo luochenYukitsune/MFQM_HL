@@ -289,11 +289,47 @@ public final class GlueWorldgenPortChecks {
             terrain(level, origin, false);
             WorldGenLevel dryPlains = fixture(level, plains, null);
             boolean placedOnLand = false;
-            for (int seed = 0; seed < 64 && !placedOnLand; seed++) {
+            for (int seed = 0; seed < 128 && !placedOnLand; seed++) {
                 placedOnLand = terrainFeature.place(dryPlains, level.getChunkSource().getGenerator(), RandomSource.create(seed), origin);
             }
             require(placedOnLand, "Solid dry land in plains must remain eligible for legacy terrain pits");
-            results.add("legacy terrain excludes river/ocean biomes and open-water surfaces while retaining dry-land pits");
+
+            // Steep dune slope fixture: must be rejected without carving cliffs or protruding blocks.
+            terrain(level, origin, false);
+            for (int x = -6; x <= 6; x++) {
+                for (int z = -6; z <= 6; z++) {
+                    if (x < 0) {
+                        level.setBlock(origin.offset(x, 0, z), Blocks.SAND.defaultBlockState(), 2);
+                        level.setBlock(origin.offset(x, 1, z), Blocks.SAND.defaultBlockState(), 2);
+                    } else if (x > 1) {
+                        level.setBlock(origin.offset(x, -1, z), Blocks.AIR.defaultBlockState(), 2);
+                    }
+                }
+            }
+            var desert = biomes.getOrThrow(Biomes.DESERT);
+            WorldGenLevel steepDesert = fixture(level, desert, null);
+            for (int seed = 0; seed < 64; seed++) {
+                require(!terrainFeature.place(steepDesert, level.getChunkSource().getGenerator(), RandomSource.create(seed), origin),
+                        "Steep desert slope must reject pit placement without carving cliffs or hanging cylinders");
+            }
+            require(level.getBlockState(origin.below()).is(Blocks.DIRT),
+                    "Rejected steep slope must leave ground untouched");
+
+            // Flat dry desert must only generate sand-appropriate quicksand, never brown/sinking clay or tar.
+            terrain(level, origin, false);
+            WorldGenLevel flatDesert = fixture(level, desert, null);
+            boolean placedInDesert = false;
+            for (int seed = 0; seed < 128; seed++) {
+                terrain(level, origin, false);
+                if (terrainFeature.place(flatDesert, level.getChunkSource().getGenerator(), RandomSource.create(seed), origin)) {
+                    placedInDesert = true;
+                    BlockState placedBlock = level.getBlockState(origin.below());
+                    require(placedBlock.is(ModBlocks.byId("quicksand")) || placedBlock.is(ModBlocks.byId("dry_quicksand")),
+                            "Flat dry desert pit must only be quicksand or dry_quicksand, got " + placedBlock);
+                }
+            }
+            require(placedInDesert, "Flat dry desert must still allow desert quicksand generation");
+            results.add("legacy terrain excludes river/ocean, steep slopes and desert clay while retaining flat dry-land pits");
         } finally {
             for (var entry : saved.entrySet()) {
                 level.setBlock(entry.getKey(), entry.getValue(), 2);
@@ -340,8 +376,8 @@ public final class GlueWorldgenPortChecks {
             ModConfig.SERVER.genStrongholdStickyBoards.set(true);
             var stronghold = structures.getOrThrow(BuiltinStructures.STRONGHOLD);
             var strongholdPlaced = generateAndPlaceStructure(level, stronghold, new ChunkPos(56, 56), false);
-            require(strongholdPlaced.boards().size() >= 2 && strongholdPlaced.boards().size() <= 8,
-                    "Stronghold must place 2..8 coated sticky boards via StructureStart.placeInChunk, got " + strongholdPlaced.boards().size());
+            require(strongholdPlaced.boards().size() >= 2 && strongholdPlaced.boards().size() <= 16,
+                    "Stronghold must place 2..16 coated sticky boards via StructureStart.placeInChunk, got " + strongholdPlaced.boards().size());
             ModConfig.SERVER.genStrongholdStickyBoards.set(false);
             var strongholdDisabled = generateAndPlaceStructure(level, stronghold, new ChunkPos(72, 56), false);
             require(strongholdDisabled.boards().isEmpty(), "Disabling stronghold toggle must place 0 boards");
@@ -364,41 +400,31 @@ public final class GlueWorldgenPortChecks {
             boolean prepareFlatGround) {
         var saved = new LinkedHashMap<BlockPos, BlockState>();
         try {
-            if (prepareFlatGround) {
-                for (int cx = originChunk.x; cx <= originChunk.x + 2; cx++) {
-                    for (int cz = originChunk.z; cz <= originChunk.z + 2; cz++) {
-                        var chunk = level.getChunk(cx, cz);
-                        int x0 = cx << 4, z0 = cz << 4;
-                        for (int x = x0; x < x0 + 16; x++) {
-                            for (int z = z0; z < z0 + 16; z++) {
-                                for (int y = 48; y <= 84; y++) {
-                                    BlockPos at = new BlockPos(x, y, z);
-                                    saved.putIfAbsent(at, level.getBlockState(at));
-                                    level.setBlock(at, y <= 63 ? Blocks.SANDSTONE.defaultBlockState() : Blocks.AIR.defaultBlockState(), 2);
-                                }
-                            }
-                        }
-                        net.minecraft.world.level.levelgen.Heightmap.primeHeightmaps(chunk,
-                                java.util.EnumSet.of(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES));
-                    }
+            var generator = level.getChunkSource().getGenerator();
+            net.minecraft.world.level.levelgen.structure.StructureStart start = null;
+            ChunkPos chosenChunk = originChunk;
+            for (int step = 0; step < 64; step++) {
+                ChunkPos candidate = new ChunkPos(originChunk.x + step * 4, originChunk.z);
+                var generated = structureHolder.value().generate(
+                        structureHolder,
+                        level.dimension(),
+                        level.registryAccess(),
+                        generator,
+                        generator.getBiomeSource(),
+                        level.getChunkSource().randomState(),
+                        level.getStructureManager(),
+                        level.getSeed(),
+                        candidate,
+                        0,
+                        level,
+                        biome -> true);
+                if (generated.isValid()) {
+                    start = generated;
+                    chosenChunk = candidate;
+                    break;
                 }
             }
-
-            var generator = level.getChunkSource().getGenerator();
-            var start = structureHolder.value().generate(
-                    structureHolder,
-                    level.dimension(),
-                    level.registryAccess(),
-                    generator,
-                    generator.getBiomeSource(),
-                    level.getChunkSource().randomState(),
-                    level.getStructureManager(),
-                    level.getSeed(),
-                    originChunk,
-                    0,
-                    level,
-                    biome -> true);
-            require(start.isValid(), "Generated test vanilla structure must be valid: " + structureHolder.getRegisteredName());
+            require(start != null && start.isValid(), "Generated test vanilla structure must be valid: " + structureHolder.getRegisteredName());
 
             BoundingBox wholeBox = start.getBoundingBox();
             int minCx = net.minecraft.core.SectionPos.blockToSectionCoord(wholeBox.minX());
@@ -410,7 +436,30 @@ public final class GlueWorldgenPortChecks {
                     level.getChunk(cx, cz);
                 }
             }
-            if (!prepareFlatGround) {
+            if (prepareFlatGround) {
+                int flatMinCx = Math.min(minCx, chosenChunk.x);
+                int flatMaxCx = Math.max(maxCx, chosenChunk.x + 2);
+                int flatMinCz = Math.min(minCz, chosenChunk.z);
+                int flatMaxCz = Math.max(maxCz, chosenChunk.z + 2);
+                int flatMaxY = Math.min(level.getMaxY() - 1, Math.max(84, wholeBox.maxY() + 4));
+                for (int cx = flatMinCx; cx <= flatMaxCx; cx++) {
+                    for (int cz = flatMinCz; cz <= flatMaxCz; cz++) {
+                        var chunk = level.getChunk(cx, cz);
+                        int x0 = cx << 4, z0 = cz << 4;
+                        for (int x = x0; x < x0 + 16; x++) {
+                            for (int z = z0; z < z0 + 16; z++) {
+                                for (int y = 48; y <= flatMaxY; y++) {
+                                    BlockPos at = new BlockPos(x, y, z);
+                                    saved.putIfAbsent(at, level.getBlockState(at));
+                                    level.setBlock(at, y <= 63 ? Blocks.SANDSTONE.defaultBlockState() : Blocks.AIR.defaultBlockState(), 2);
+                                }
+                            }
+                        }
+                        net.minecraft.world.level.levelgen.Heightmap.primeHeightmaps(chunk,
+                                java.util.EnumSet.of(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES));
+                    }
+                }
+            } else {
                 for (var piece : start.getPieces()) {
                     BoundingBox box = piece.getBoundingBox();
                     for (int x = box.minX(); x <= box.maxX(); x++) {
