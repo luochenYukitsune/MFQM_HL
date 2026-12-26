@@ -21,26 +21,33 @@ public final class ResidualDragRulesTest {
 
         close(ResidualDragRules.baseDrag("sticky_board"), 0.42, "sticky_board base drag");
         close(ResidualDragRules.baseDrag("glue"), 0.38, "glue base drag");
+        close(ResidualDragRules.baseDrag("dense_web"), 0.34, "dense_web base drag");
         close(ResidualDragRules.baseDrag("tar"), 0.24, "tar base drag");
         close(ResidualDragRules.baseDrag("honey"), 0.16, "honey base drag");
         close(ResidualDragRules.baseDrag("sinking_slime"), 0.14, "sinking_slime base drag");
         close(ResidualDragRules.baseDrag("mucus"), 0.14, "mucus base drag");
 
         check(ResidualDragRules.baseDrag("sticky_board") > ResidualDragRules.baseDrag("glue")
-                && ResidualDragRules.baseDrag("glue") > ResidualDragRules.baseDrag("tar")
+                && ResidualDragRules.baseDrag("glue") > ResidualDragRules.baseDrag("dense_web")
+                && ResidualDragRules.baseDrag("dense_web") > ResidualDragRules.baseDrag("tar")
                 && ResidualDragRules.baseDrag("tar") > ResidualDragRules.baseDrag("honey")
                 && ResidualDragRules.baseDrag("honey") > ResidualDragRules.baseDrag("sinking_slime"),
-                "base drag ordering penalizes boards and glue most strongly");
+                "base drag ordering penalizes boards, glue, and dense_web most strongly");
 
-        for (String sticky : List.of("glue", "sticky_board", "tar", "honey", "sinking_slime", "mucus")) {
+        for (String sticky : List.of("glue", "sticky_board", "dense_web", "tar", "honey", "sinking_slime", "mucus")) {
             check(ResidualDragRules.isStickyCoating(sticky), "sticky coating recognized: " + sticky);
             check(ResidualDragRules.baseJumpReduction(sticky) > 0.0, "sticky coating reduces jumps: " + sticky);
+            check(!ResidualDragRules.clearsStickySole(sticky), "sticky coating does not clear sticky sole: " + sticky);
         }
         for (String nonSticky : List.of("mud", "quicksand", "mire", "bog", "acid", "", "unknown")) {
             close(ResidualDragRules.baseDrag(nonSticky), 0.0, "non-sticky base drag is zero: " + nonSticky);
             close(ResidualDragRules.baseJumpReduction(nonSticky), 0.0, "non-sticky jump reduction is zero: " + nonSticky);
             check(!ResidualDragRules.isStickyCoating(nonSticky), "non-sticky coating rejected: " + nonSticky);
         }
+        check(ResidualDragRules.clearsStickySole("mud") && ResidualDragRules.clearsStickySole("quicksand"),
+                "non-sticky sinking media clear prior sticky sole residue");
+        check(!ResidualDragRules.clearsStickySole("sinking_rug") && !ResidualDragRules.clearsStickySole("") && !ResidualDragRules.clearsStickySole(null),
+                "sinking_rug and empty/null do not clear sticky sole residue");
         close(ResidualDragRules.baseDrag(null), 0.0, "null base drag is zero");
         check(!ResidualDragRules.isStickyCoating(null), "null coating rejected");
     }

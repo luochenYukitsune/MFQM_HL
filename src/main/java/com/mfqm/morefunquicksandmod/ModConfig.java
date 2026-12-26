@@ -213,9 +213,9 @@ public final class ModConfig {
             strongholdStickyBoardMin = builder.defineInRange("strongholdStickyBoardMin", 8, 0, 64);
             strongholdStickyBoardMax = builder.defineInRange("strongholdStickyBoardMax", 16, 0, 64);
             mineshaftStickyBoardChance = builder.comment("Percent chance (0-100) for a mineshaft to receive sticky boards")
-                    .defineInRange("mineshaftStickyBoardChance", 80, 0, 100);
-            mineshaftStickyBoardMin = builder.defineInRange("mineshaftStickyBoardMin", 3, 0, 64);
-            mineshaftStickyBoardMax = builder.defineInRange("mineshaftStickyBoardMax", 7, 0, 64);
+                    .defineInRange("mineshaftStickyBoardChance", 100, 0, 100);
+            mineshaftStickyBoardMin = builder.defineInRange("mineshaftStickyBoardMin", 6, 0, 64);
+            mineshaftStickyBoardMax = builder.defineInRange("mineshaftStickyBoardMax", 12, 0, 64);
             dungeonStickyBoardChance = builder.comment("Percent chance (0-100) for a monster dungeon to receive sticky boards")
                     .defineInRange("dungeonStickyBoardChance", 40, 0, 100);
             dungeonStickyBoardMin = builder.defineInRange("dungeonStickyBoardMin", 1, 0, 64);

@@ -3,6 +3,7 @@ package com.mfqm.morefunquicksandmod.worldgen;
 import com.mfqm.morefunquicksandmod.CompatMath;
 import com.mfqm.morefunquicksandmod.MFQM;
 import com.mfqm.morefunquicksandmod.ModConfig;
+import com.mfqm.morefunquicksandmod.block.LegacyStateBlock;
 import com.mfqm.morefunquicksandmod.registry.ModBlocks;
 import java.util.ArrayList;
 import java.util.List;
@@ -349,6 +350,21 @@ public final class LegacyTerrainFeature extends Feature<NoneFeatureConfiguration
     private static boolean webNest(WorldGenLevel level, BlockPos pos, RandomSource random) {
         BlockPos base = pond(level, pos, new Site("dense_web", 3, 3, 0), random, true);
         if (base == null) return false;
+        var denseWeb = ModBlocks.byId("dense_web");
+        for (int dx = -4; dx <= 4; dx++) {
+            for (int dz = -4; dz <= 4; dz++) {
+                for (int dy = -4; dy <= 2; dy++) {
+                    BlockPos cursor = base.offset(dx, dy, dz);
+                    BlockState state = level.getBlockState(cursor);
+                    if (state.is(denseWeb)) {
+                        int desired = level.getBlockState(cursor.above()).is(denseWeb) ? 1 : 0;
+                        if (state.getValue(LegacyStateBlock.VARIANT) != desired) {
+                            put(level, cursor, state.setValue(LegacyStateBlock.VARIANT, desired));
+                        }
+                    }
+                }
+            }
+        }
         if (flag(ModConfig.SERVER.genWebSpawner)) {
             put(level, base.below(2), Blocks.SPAWNER.defaultBlockState());
             if (level.getBlockEntity(base.below(2)) instanceof SpawnerBlockEntity spawner) spawner.setEntityId(random.nextBoolean() ? EntityType.SPIDER : EntityType.CAVE_SPIDER, random);

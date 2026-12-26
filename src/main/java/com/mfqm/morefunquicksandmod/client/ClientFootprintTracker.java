@@ -9,6 +9,7 @@ import com.mfqm.morefunquicksandmod.gameplay.SinkingState;
 import com.mfqm.morefunquicksandmod.registry.ModParticles;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.util.Mth;
@@ -21,15 +22,33 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 import java.lang.ref.WeakReference;
 import java.util.WeakHashMap;
 
-/** Client-side tracker that stamps alternating footprints when walking with sticky or muddy soles. */
+/** Client-side tracker that stamps alternating footprints at actual grounded shoe soles when walking with sticky or muddy soles. */
 public final class ClientFootprintTracker {
-    private static final double LATERAL_OFFSET = 0.14;
     private static final double SURFACE_LIFT = 0.008;
     private static final double MAX_STEP_SQR = 16.0;
+    private static final double PLANTED_TOLERANCE = 0.045;
+    private static final double LIFT_THRESHOLD = 0.035;
+    private static final double MIN_FOOT_TRAVEL_SQR = 0.45 * 0.45;
     private static final WeakHashMap<Player, TrackState> TRACKERS = new WeakHashMap<>();
+
+    private static final class FootTrack {
+        double minClearance = Double.POSITIVE_INFINITY;
+        boolean lifted;
+        double lastStampX = Double.NaN;
+        double lastStampZ = Double.NaN;
+
+        void reset() {
+            minClearance = Double.POSITIVE_INFINITY;
+            lifted = false;
+            lastStampX = Double.NaN;
+            lastStampZ = Double.NaN;
+        }
+    }
 
     private static final class TrackState {
         final WeakReference<ClientLevel> level;
+        final FootTrack right = new FootTrack();
+        final FootTrack left = new FootTrack();
         double lastX;
         double lastZ;
         double distance;
@@ -41,6 +60,12 @@ public final class ClientFootprintTracker {
             this.level = new WeakReference<>(level);
             this.lastX = x;
             this.lastZ = z;
+        }
+
+        void resetSteps() {
+            distance = 0.0;
+            right.reset();
+            left.reset();
         }
     }
 
@@ -78,7 +103,7 @@ public final class ClientFootprintTracker {
         track.lastZ = z;
         double distSqr = dx * dx + dz * dz;
         if (distSqr > MAX_STEP_SQR) {
-            track.distance = 0.0;
+            track.resetSteps();
             return;
         }
         SinkingState state = QuicksandPhysics.state(player);
@@ -87,7 +112,7 @@ public final class ClientFootprintTracker {
         boolean hasBodyCoating = state.coatingLevel > 0 && state.coatingTicks > 50;
         boolean hasResidue = hasSoleResidue || hasBodyCoating;
         if (!hasResidue) {
-            track.distance = 0.0;
+            track.resetSteps();
             track.lastCoatingType = "";
             track.lastGlueColor = 0;
             return;
@@ -102,32 +127,62 @@ public final class ClientFootprintTracker {
         if (QuicksandPhysics.findContact(player, level) != null || AdhesionController.boardUnder(player, level) != null) return;
         if (distSqr < 1.0e-8) return;
 
+        Vec3 rightSole = sampleSoleWorld(player, false);
+        Vec3 leftSole = sampleSoleWorld(player, true);
+        double feetY = player.getY();
+        double rightClearance = rightSole.y - feetY;
+        double leftClearance = leftSole.y - feetY;
+
+        updateFootTrack(track.right, rightClearance);
+        updateFootTrack(track.left, leftClearance);
+
+        boolean rightTouchdown = isTouchdownReady(track.right, rightSole, rightClearance, leftClearance);
+        boolean leftTouchdown = isTouchdownReady(track.left, leftSole, leftClearance, rightClearance);
+
         track.distance += Math.sqrt(distSqr);
-        if (track.distance < ResidualDragRules.STEP_DISTANCE) return;
-        track.distance = Math.min(ResidualDragRules.STEP_DISTANCE * 0.5, track.distance - ResidualDragRules.STEP_DISTANCE);
-        track.leftFoot = !track.leftFoot;
+        Boolean chosenLeft = null;
+        if (rightTouchdown && leftTouchdown) {
+            chosenLeft = leftClearance <= rightClearance;
+        } else if (leftTouchdown) {
+            chosenLeft = true;
+        } else if (rightTouchdown) {
+            chosenLeft = false;
+        } else if (track.distance >= ResidualDragRules.STEP_DISTANCE) {
+            // Fallback for rigid / uncaptured models whose feet do not lift vertically:
+            // prefer whichever foot is currently lower (closer to the ground).
+            if (Math.abs(leftClearance - rightClearance) > 0.015) {
+                chosenLeft = leftClearance < rightClearance;
+            } else {
+                chosenLeft = !track.leftFoot;
+            }
+        }
+        if (chosenLeft == null) return;
 
-        float yaw = player.yBodyRot;
-        float yawRad = yaw * Mth.DEG_TO_RAD;
-        double rightX = -Math.cos(yawRad);
-        double rightZ = -Math.sin(yawRad);
-        double side = track.leftFoot ? -LATERAL_OFFSET : LATERAL_OFFSET;
-        double footX = x + rightX * side;
-        double footZ = z + rightZ * side;
+        Vec3 chosenSole = chosenLeft ? leftSole : rightSole;
+        FootTrack chosenTrack = chosenLeft ? track.left : track.right;
+        double footX = chosenSole.x;
+        double footZ = chosenSole.z;
 
-        Double surfaceY = resolveSupportY(level, footX, player.getY(), footZ);
+        Double surfaceY = resolveSupportY(level, footX, feetY, footZ);
         if (surfaceY == null) {
             footX = x;
             footZ = z;
-            surfaceY = resolveSupportY(level, footX, player.getY(), footZ);
+            surfaceY = resolveSupportY(level, footX, feetY, footZ);
         }
         if (surfaceY == null) return;
+
+        track.leftFoot = chosenLeft;
+        track.distance = Math.min(ResidualDragRules.STEP_DISTANCE * 0.5, Math.max(0.0, track.distance - ResidualDragRules.STEP_DISTANCE));
+        chosenTrack.lifted = false;
+        chosenTrack.lastStampX = footX;
+        chosenTrack.lastStampZ = footZ;
 
         String coating = (activeMaterial != null && !activeMaterial.isEmpty()) ? activeMaterial : track.lastCoatingType;
         int glueColorId = (activeMaterial != null && !activeMaterial.isEmpty()) ? state.glueColor : track.lastGlueColor;
         int rgb = footprintRgb(coating, glueColorId);
+        float yaw = player.yBodyRot;
         level.addParticle(
-                new ModParticles.StickyFootprintOptions(rgb, yaw, track.leftFoot),
+                new ModParticles.StickyFootprintOptions(rgb, yaw, chosenLeft),
                 footX, surfaceY + SURFACE_LIFT, footZ,
                 0.0, 0.0, 0.0
         );
@@ -136,11 +191,56 @@ public final class ClientFootprintTracker {
                 level,
                 player,
                 new Vec3(footX, surfaceY, footZ),
-                track.leftFoot,
+                chosenLeft,
                 coating,
                 rgb,
                 residueTicks
         );
+    }
+
+    private static void updateFootTrack(FootTrack foot, double clearance) {
+        if (!Double.isFinite(clearance)) return;
+        if (!Double.isFinite(foot.minClearance)) {
+            foot.minClearance = clearance;
+        } else if (clearance < foot.minClearance) {
+            foot.minClearance = clearance;
+        } else {
+            // Gently relax minClearance upward so temporary terrain dips do not lock the baseline.
+            foot.minClearance = Mth.lerp(0.02, foot.minClearance, clearance);
+        }
+        if (clearance > foot.minClearance + LIFT_THRESHOLD) {
+            foot.lifted = true;
+        }
+    }
+
+    private static boolean isTouchdownReady(FootTrack foot, Vec3 sole, double clearance, double otherClearance) {
+        if (!foot.lifted || !Double.isFinite(foot.minClearance)) return false;
+        if (clearance > foot.minClearance + PLANTED_TOLERANCE) return false;
+        if (clearance > otherClearance + 0.025) return false;
+        if (Double.isFinite(foot.lastStampX) && Double.isFinite(foot.lastStampZ)) {
+            double dx = sole.x - foot.lastStampX;
+            double dz = sole.z - foot.lastStampZ;
+            if (dx * dx + dz * dz < MIN_FOOT_TRAVEL_SQR) return false;
+        }
+        return true;
+    }
+
+    private static Vec3 sampleSoleWorld(Player player, boolean leftFoot) {
+        if (player instanceof AbstractClientPlayer clientPlayer && YsmCompatibility.replaces(clientPlayer, false)) {
+            Vec3 ysmSole = YsmCompatibility.latestWorldSole(clientPlayer, leftFoot);
+            if (ysmSole != null) return ysmSole;
+        }
+        int side = leftFoot ? 1 : 0;
+        Vec3 basePos = player.position();
+        AdhesiveFeetSampler sampler = FirstPersonCompatibility.sampler();
+        if (sampler != null) {
+            try {
+                return basePos.add(sampler.sample(player, side, 1.0F).ankle());
+            } catch (RuntimeException ignored) {
+                // Fall back to deterministic sole offset if model sampler is unavailable mid-tick.
+            }
+        }
+        return basePos.add(AdhesiveFeetSampler.approximate(player, side, 1.0F).ankle());
     }
 
     private static Double resolveSupportY(ClientLevel level, double x, double feetY, double z) {
@@ -168,6 +268,7 @@ public final class ClientFootprintTracker {
             return color == DyeColor.WHITE ? 0xf5f4ee : GlueColors.coatingRgb(color);
         }
         return switch (coatingType) {
+            case "dense_web" -> 0xe6e8eb;
             case "tar" -> 0x201711;
             case "honey", "wax" -> 0xd99b25;
             case "sinking_slime", "mucus", "sinky_liquid", "larvae" -> 0x91b34a;
