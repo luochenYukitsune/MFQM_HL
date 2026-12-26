@@ -15,6 +15,7 @@ public final class ResidualDragRules {
         return switch (coatingType) {
             case "sticky_board" -> 0.42;
             case "glue" -> 0.38;
+            case "dense_web" -> 0.34;
             case "tar" -> 0.24;
             case "honey" -> 0.16;
             case "sinking_slime", "mucus" -> 0.14;
@@ -24,7 +25,7 @@ public final class ResidualDragRules {
 
     /**
      * Base fraction removed from ground jump vertical velocity (v0 ~ 0.42).
-     * Glue/sticky_board (~0.26-0.30) keeps normal jumps below a 1-block ledge,
+     * Glue/sticky_board/dense_web (~0.24-0.30) keep normal jumps below a 1-block ledge,
      * while honey/slime apply lighter resistance.
      */
     public static double baseJumpReduction(String coatingType) {
@@ -32,6 +33,7 @@ public final class ResidualDragRules {
         return switch (coatingType) {
             case "sticky_board" -> 0.30;
             case "glue" -> 0.26;
+            case "dense_web" -> 0.24;
             case "tar" -> 0.18;
             case "honey" -> 0.11;
             case "sinking_slime", "mucus" -> 0.09;
@@ -41,6 +43,13 @@ public final class ResidualDragRules {
 
     public static boolean isStickyCoating(String coatingType) {
         return baseDrag(coatingType) > 0.0;
+    }
+
+    /** Non-sticky wet or loose media (mud, quicksand, bog, etc.) displace prior sticky sole residue. */
+    public static boolean clearsStickySole(String contactMaterial) {
+        return contactMaterial != null && !contactMaterial.isEmpty()
+                && !isStickyCoating(contactMaterial)
+                && !contactMaterial.equals("sinking_rug");
     }
 
     public static double dragFactor(String coatingType, int soleResidueTicks, double multiplier) {

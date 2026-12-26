@@ -17,7 +17,11 @@ public final class AdhesiveSurface {
             String blockId=QuicksandPhysics.id(state);
             boolean matches=material.equals("glue")?GlueColors.isGlueId(blockId):blockId.equals(material);
             if(!matches)return 0;
-            height=state.getFluidState().isEmpty()?1:state.getFluidState().getHeight(level,block);
+            if (material.equals("dense_web") && state.getBlock() instanceof com.mfqm.morefunquicksandmod.block.LegacyStateBlock) {
+                height = state.getValue(com.mfqm.morefunquicksandmod.block.LegacyStateBlock.VARIANT) >= 1 ? 1.0 : 0.625;
+            } else {
+                height=state.getFluidState().isEmpty()?1:state.getFluidState().getHeight(level,block);
+            }
         }
         return Double.isFinite(height) && height>0?height:0;
     }

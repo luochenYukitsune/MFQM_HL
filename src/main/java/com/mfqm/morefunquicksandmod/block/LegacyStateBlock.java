@@ -14,10 +14,12 @@ import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.item.enchantment.EnchantmentHelper;
 import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LevelAccessor;
 import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -56,6 +58,7 @@ public class LegacyStateBlock extends Block {
     private static final VoxelShape MOOR_GRASS_TALL_SHAPE = Block.box(2, 0, 2, 14, 14, 14);
     private static final VoxelShape MOOR_GRASS_SHORT_SHAPE = Block.box(2, 0, 2, 14, 6, 14);
     private static final VoxelShape TENDRILS_SHAPE = Block.box(2, 0, 2, 14, 14, 14);
+    private static final VoxelShape DENSE_WEB_CUBOID_SHAPE = Block.box(0, 0, 0, 16, 10, 16);
     public final String legacyId;
     public LegacyStateBlock(String id, BlockBehaviour.Properties properties) {
         super(properties);
@@ -127,8 +130,26 @@ public class LegacyStateBlock extends Block {
             case "tendrils" -> TENDRILS_SHAPE;
             case "blossom_slab", "meat_wall", "blossom" -> getCollisionShape(state, level, pos, context);
             case "tangleroot_moss" -> Block.box(0, mossBottom(state) * 16, 0, 16, mossTop(state) * 16, 16);
+            case "dense_web" -> state.getValue(VARIANT) >= 1 ? Shapes.block() : DENSE_WEB_CUBOID_SHAPE;
             default -> Shapes.block();
         };
+    }
+    @Override public BlockState getStateForPlacement(BlockPlaceContext context) {
+        BlockState state = super.getStateForPlacement(context);
+        if (state != null && legacyId.equals("dense_web")) {
+            boolean stacked = context.getLevel().getBlockState(context.getClickedPos().above()).is(this);
+            return state.setValue(VARIANT, stacked ? 1 : 0);
+        }
+        return state;
+    }
+    @Override public BlockState updateShape(BlockState state, Direction direction, BlockState neighborState, LevelAccessor level, BlockPos pos, BlockPos neighborPos) {
+        if (legacyId.equals("dense_web") && direction == Direction.UP) {
+            int desired = neighborState.is(this) ? 1 : 0;
+            if (state.getValue(VARIANT) != desired) {
+                return state.setValue(VARIANT, desired);
+            }
+        }
+        return super.updateShape(state, direction, neighborState, level, pos, neighborPos);
     }
     public static double mossBottom(BlockState state) { return switch (state.getValue(VARIANT)) { case 0, 2, 3, 5, 6 -> -.8; default -> 0; }; }
     public static double mossTop(BlockState state) { return switch (state.getValue(VARIANT)) { case 0, 2, 6 -> 0; case 1, 3, 5 -> .2; default -> 1; }; }

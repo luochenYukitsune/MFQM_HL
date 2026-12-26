@@ -35,6 +35,7 @@ public final class YsmCompatibility {
     private static Capture current;
     private static final Map<AbstractClientPlayer, Boolean> BODIES = new IdentityHashMap<>();
     private static final Map<Entity, Feet> FEET = new IdentityHashMap<>();
+    private static final Map<Entity, CapturedFeet> LAST_FEET = new IdentityHashMap<>();
     private static final YsmCoating FILM = new YsmCoating();
     private static final Map<AbstractClientPlayer, Stain> STAINS = new LinkedHashMap<>(16, .75f, true);
     private static long frame;
@@ -55,6 +56,7 @@ public final class YsmCompatibility {
     }
 
     private record Feet(AdhesiveFeetSampler.Foot right, AdhesiveFeetSampler.Foot left) {}
+    private record CapturedFeet(Feet feet, long gameTime) {}
 
     private static final class Capture {
         final AbstractClientPlayer player;
@@ -155,6 +157,11 @@ public final class YsmCompatibility {
             return state.coatingLevel <= 0 || state.coatingTicks <= 50 || stain.color != state.glueColor
                     || !stain.material.equals(state.coatingType) || model(player, false) == null;
         });
+        long now = world.getGameTime();
+        LAST_FEET.entrySet().removeIf(entry -> {
+            Entity entity = entry.getKey();
+            return entity.isRemoved() || entity.level() != world || now - entry.getValue().gameTime() > 4;
+        });
     }
 
     private static boolean coatingEnabled() {
@@ -164,6 +171,7 @@ public final class YsmCompatibility {
     static void clear() {
         end();
         STAINS.clear();
+        LAST_FEET.clear();
         YsmFilmTextures.clear();
         skeleton = null;
         bodies = null;
@@ -296,8 +304,27 @@ public final class YsmCompatibility {
 
     static AdhesiveFeetSampler.Foot foot(AbstractClientPlayer player, int side, float tick) {
         Feet feet = FEET.get(player);
+        if (feet == null) {
+            CapturedFeet cached = LAST_FEET.get(player);
+            if (cached != null && player.level() != null && player.level().getGameTime() - cached.gameTime() <= 2) {
+                feet = cached.feet();
+            }
+        }
         if (feet == null) return AdhesiveFeetSampler.approximate(player, side, tick);
         return (side == 0 ? feet.right() : feet.left()).translated(player.getPosition(tick).scale(-1));
+    }
+
+    /** Returns the most recently captured world-space YSM sole position, or null when unavailable/stale. */
+    static Vec3 latestWorldSole(AbstractClientPlayer player, boolean leftFoot) {
+        Feet feet = FEET.get(player);
+        if (feet == null) {
+            CapturedFeet cached = LAST_FEET.get(player);
+            if (cached != null && player.level() != null && player.level().getGameTime() - cached.gameTime() <= 3) {
+                feet = cached.feet();
+            }
+        }
+        if (feet == null) return null;
+        return (leftFoot ? feet.left() : feet.right()).ankle();
     }
 
     private static void captureFeet(Capture pass, PoseStack.Pose pose) {
@@ -305,7 +332,9 @@ public final class YsmCompatibility {
             if (skeleton == null) skeleton = new Ysm265.Skeleton(bodies);
             var frames = skeleton.feet(pass.body, new Matrix4f(pass.inverse).mul(pose.pose()));
             if (frames == null) return;
-            FEET.put(pass.player, new Feet(foot(frames[0], pass.origin), foot(frames[1], pass.origin)));
+            Feet captured = new Feet(foot(frames[0], pass.origin), foot(frames[1], pass.origin));
+            FEET.put(pass.player, captured);
+            LAST_FEET.put(pass.player, new CapturedFeet(captured, pass.player.level().getGameTime()));
             if (!loggedFeet) {
                 loggedFeet = true;
                 MFQM.LOGGER.info("YSM animated foot pair captured");

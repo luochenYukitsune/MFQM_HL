@@ -8,6 +8,7 @@ public final class CoatingAppearance {
     public static double materialOpacity(String material) {
         return switch(family(material)) {
             case "glue"->1.20;
+            case "web"->.92;
             case "honey","slime"->.78;
             case "tar"->.85;
             default->1;
@@ -21,6 +22,7 @@ public final class CoatingAppearance {
     public static String family(String material) {
         return switch(material) {
             case "glue","sticky_board"->"glue";
+            case "dense_web"->"web";
             case "tar"->"tar";
             case "honey","wax"->"honey";
             case "sinking_slime","sinky_liquid","swallowing_flesh","meat","mucus","larvae"->"slime";

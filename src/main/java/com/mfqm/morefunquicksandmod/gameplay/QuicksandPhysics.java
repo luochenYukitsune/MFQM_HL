@@ -322,6 +322,10 @@ public final class QuicksandPhysics {
                 if (ResidualDragRules.isStickyCoating(contact.material.id)) {
                     state.soleResidueTicks = ResidualDragRules.MAX_SOLE_RESIDUE_TICKS;
                     state.soleResidueType = contact.material.id;
+                } else if (ResidualDragRules.clearsStickySole(contact.material.id)) {
+                    state.soleResidueTicks = 0;
+                    state.soleResidueType = "";
+                    state.residualStepDistance = 0;
                 }
                 if (contact.material == SinkingMaterial.GLUE) {
                     state.glueColor = GlueColors.colorOfBlockId(id(contact.block)).getId();
@@ -800,7 +804,7 @@ public final class QuicksandPhysics {
     }
 
     private static void updateCoating(LivingEntity living, Contact contact, SinkingState state) {
-        if (!(living instanceof Player) || contact.material == SinkingMaterial.ACID || contact.material == SinkingMaterial.DENSE_WEB || contact.material == SinkingMaterial.SOFT_SNOW || contact.material == SinkingMaterial.SINKING_RUG) return;
+        if (!(living instanceof Player) || contact.material == SinkingMaterial.ACID || contact.material == SinkingMaterial.SOFT_SNOW || contact.material == SinkingMaterial.SINKING_RUG) return;
         // Crouching changes the collision height, not the skin's leg/torso UV.
         int level = SinkingMotion.coatingLevel(contact.depth, living.getDimensions(net.minecraft.world.entity.Pose.STANDING).height);
         if (level >= state.coatingLevel || state.coatingTicks < 40) {

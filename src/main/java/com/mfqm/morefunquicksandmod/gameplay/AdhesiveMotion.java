@@ -37,6 +37,7 @@ public final class AdhesiveMotion {
         return switch(material) {
             case "glue" -> 1.2;
             case "honey","sinking_slime","mucus" -> 1;
+            case "dense_web" -> .85;
             case "tar" -> .8;
             case "sticky_board" -> .7;
             default -> .6;
@@ -54,7 +55,7 @@ public final class AdhesiveMotion {
     }
     public static double inputScale(String material,double depth,double strength,double viscosity) {
         if(!Double.isFinite(viscosity) || viscosity<0)throw new IllegalArgumentException("Invalid viscosity");
-        double base=switch(material){case "sticky_board"->1.5;case "glue"->.65;case "tar"->.85;case "honey"->1.1;default->.8;};
+        double base=switch(material){case "sticky_board"->1.5;case "dense_web"->.58;case "glue"->.65;case "tar"->.85;case "honey"->1.1;default->.8;};
         return base/(1+Math.max(0,depth)*.6)*(1+.25*(1-CompatMath.clamp(strength,0,1)))/Math.max(0.1,viscosity);
     }
     private AdhesiveMotion(){}

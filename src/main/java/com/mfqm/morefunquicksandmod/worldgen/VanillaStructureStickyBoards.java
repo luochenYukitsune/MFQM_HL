@@ -319,11 +319,14 @@ public final class VanillaStructureStickyBoards {
         for (PieceSlice slice : eligible) {
             int pieceQuota = pieceQuotas.getOrDefault(slice.index(), 0);
             if (pieceQuota <= 0) continue;
-            if (slice.targetChunk().x() != chunkPos.x || slice.targetChunk().z() != chunkPos.z) continue;
             StructurePiece piece = byIndex.get(slice.index());
             if (piece == null) continue;
 
             BoundingBox box = piece.getBoundingBox();
+            if (kind != StructureKind.MINESHAFT
+                    && (slice.targetChunk().x() != chunkPos.x || slice.targetChunk().z() != chunkPos.z)) {
+                continue;
+            }
             int minX = Math.max(box.minX(), Math.max(chunkBox.minX(), chunkPos.getMinBlockX()));
             int maxX = Math.min(box.maxX(), Math.min(chunkBox.maxX(), chunkPos.getMaxBlockX()));
             int minY = Math.max(box.minY(), Math.max(chunkBox.minY(), level.getMinBuildHeight() + 1));
@@ -336,6 +339,16 @@ public final class VanillaStructureStickyBoards {
                     && containsPortalInClip(level, minX, minY, minZ, maxX, maxY, maxZ)) {
                 continue;
             }
+
+            List<Pos> existing = collectExistingBoards(level, box, placedHere);
+            int alreadyInPiece = 0;
+            for (Pos existingPos : existing) {
+                if (box.isInside(existingPos.x(), existingPos.y(), existingPos.z())) {
+                    alreadyInPiece++;
+                }
+            }
+            int remainingQuota = pieceQuota - alreadyInPiece;
+            if (remainingQuota <= 0) continue;
 
             List<Pos> candidates = new ArrayList<>();
             BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
@@ -351,9 +364,9 @@ public final class VanillaStructureStickyBoards {
             }
             if (candidates.isEmpty()) continue;
 
-            List<Pos> existing = collectExistingBoards(level, box, placedHere);
             List<Pos> selected = VanillaStructureBoardRules.selectBoardsWithClusters(
-                    candidates, List.of(), existing, pieceQuota, minDistSqr, pieceQuota >= 2 ? 1 : 0, seed ^ slice.index());
+                    candidates, List.of(), existing, remainingQuota, minDistSqr, remainingQuota >= 2 ? 1 : 0,
+                    seed ^ slice.index() ^ ChunkPos.asLong(chunkPos.x, chunkPos.z));
             for (Pos pos : selected) {
                 if (placeBoard(level, new BlockPos(pos.x(), pos.y(), pos.z()), seed, ModConfig.SERVER_SPEC.isLoaded())) {
                     placedHere.add(pos);

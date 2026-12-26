@@ -1,7 +1,3 @@
 {
-  "parent": "minecraft:block/cross",
-  "textures": {
-    "cross": "mfqm:blocks/denseweb"
-  },
-  "render_type": "minecraft:cutout"
+  "parent": "mfqm:block/dense_web_full"
 }

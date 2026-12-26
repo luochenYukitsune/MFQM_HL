@@ -54,7 +54,7 @@ public final class ModBlocks {
                 .sound(id.contains("sand") || id.equals("soft_gravel") ? SoundType.SAND : SoundType.MUD);
         if (id.equals("hardened_clay") || id.equals("sandstone_trap")) properties.strength(1.5f).sound(SoundType.STONE);
         if (id.equals("wax_wood")) properties.strength(1.3f).sound(SoundType.WOOD);
-        if (id.equals("mud") || id.equals("morass")) properties.dynamicShape();
+        if (id.equals("mud") || id.equals("morass") || id.equals("dense_web")) properties.dynamicShape();
         if (id.equals("gas") || id.equals("vore_hole") || id.equals("meat_hole")) properties.replaceable().noCollission().noLootTable();
         if (id.equals("moor_grass") || id.equals("tendrils") || id.equals("leaves_pile") || id.equals("custom_lily_pad")) {
             properties.replaceable().sound(SoundType.GRASS);

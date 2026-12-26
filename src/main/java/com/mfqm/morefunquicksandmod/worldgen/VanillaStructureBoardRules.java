@@ -23,7 +23,7 @@ public final class VanillaStructureBoardRules {
         JUNGLE_TEMPLE(0x4A554E474C45544DL, 2, 4, 100, 9),
         DESERT_PYRAMID(0x4445534552545059L, 2, 4, 100, 9),
         STRONGHOLD(0x5354524F4E47484CL, 8, 16, 100, 16),
-        MINESHAFT(0x4D494E4553484146L, 3, 7, 80, 16),
+        MINESHAFT(0x4D494E4553484146L, 6, 12, 100, 16),
         DUNGEON(0x44554E47454F4E53L, 1, 2, 40, 9);
 
         final long salt;

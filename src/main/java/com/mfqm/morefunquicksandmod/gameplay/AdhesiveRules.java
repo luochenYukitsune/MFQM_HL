@@ -9,6 +9,7 @@ public final class AdhesiveRules {
     public static final double HARD_MAX_TOTAL_FORCE = .25;
     private static final Profile GLUE = new Profile(2.5, .032, .2);
     private static final Profile BOARD = new Profile(1.1, .04, .12);
+    private static final Profile DENSE_WEB = new Profile(2.2, .034, .18);
     private static final Profile TAR = new Profile(1.2, .028, .2);
     private static final Profile HONEY = new Profile(1.8, .018, .2);
     private static final Profile SLIME = new Profile(1.8, .022, .2);
@@ -39,6 +40,7 @@ public final class AdhesiveRules {
         return switch (id) {
             case "glue" -> GLUE;
             case "sticky_board" -> BOARD;
+            case "dense_web" -> DENSE_WEB;
             case "tar" -> TAR;
             case "honey" -> HONEY;
             case "sinking_slime", "mucus" -> SLIME;

@@ -64,7 +64,7 @@ public final class VanillaStructureBoardRulesTest {
         for (int i = 0; i < samples; i++) {
             long seed = VanillaStructureBoardRules.mixSeed(987654321L, i * 104729L);
             int m = VanillaStructureBoardRules.quota(StructureKind.MINESHAFT, seed);
-            check(m == 0 || (m >= 3 && m <= 7), "mineshaft quota must be 0 or 3..7: " + m);
+            check(m >= 6 && m <= 12, "mineshaft quota must be 6..12: " + m);
             if (m > 0) mineshaftPlaced++;
 
             int dg = VanillaStructureBoardRules.quota(StructureKind.DUNGEON, seed);
@@ -73,8 +73,8 @@ public final class VanillaStructureBoardRulesTest {
         }
         double mineshaftRate = (double) mineshaftPlaced / samples;
         double dungeonRate = (double) dungeonPlaced / samples;
-        check(mineshaftRate > 0.75 && mineshaftRate < 0.85,
-                "mineshaft placement probability should stay near 80%, got " + mineshaftRate);
+        check(mineshaftRate == 1.0,
+                "mineshaft placement probability should be 100%, got " + mineshaftRate);
         check(dungeonRate > 0.35 && dungeonRate < 0.45,
                 "dungeon placement probability should stay near 40%, got " + dungeonRate);
 

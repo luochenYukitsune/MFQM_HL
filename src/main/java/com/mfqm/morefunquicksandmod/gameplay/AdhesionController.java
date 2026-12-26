@@ -65,6 +65,7 @@ public final class AdhesionController {
             return GlueColors.tetherRgb(GlueColors.colorOfBlockId(QuicksandPhysics.id(level.getBlockState(pos))));
         }
         return switch (material) {
+            case "dense_web" -> 0xeef0f2;
             case "tar" -> 0x201711;
             case "honey", "wax" -> 0xd99b25;
             case "sinking_slime", "mucus", "sinky_liquid" -> 0x91b34a;
@@ -240,6 +241,7 @@ public final class AdhesionController {
         if (!ModConfig.SERVER_SPEC.isLoaded()) return AdhesiveMotion.defaultRadius(id);
         return switch(id) {
             case "glue" -> ModConfig.SERVER.glueActivityRadius.get();
+            case "dense_web" -> .85;
             case "honey" -> ModConfig.SERVER.honeyActivityRadius.get();
             case "tar" -> ModConfig.SERVER.tarActivityRadius.get();
             case "sinking_slime","mucus" -> ModConfig.SERVER.slimeActivityRadius.get();
