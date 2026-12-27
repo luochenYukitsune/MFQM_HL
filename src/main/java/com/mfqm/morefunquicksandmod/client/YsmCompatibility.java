@@ -246,10 +246,11 @@ public final class YsmCompatibility {
                 PoseStack pose = event.getPoseStack();
                 pose.pushPose();
                 pushed = true;
-                pose.translate(0.0, struggle.bodyBobY(), 0.0);
-                pose.mulPose(Axis.YP.rotation((float) (struggle.bodyYaw() * 0.55)));
-                pose.mulPose(Axis.XP.rotation((float) (struggle.bodyPitch() * 0.50)));
-                pose.mulPose(Axis.ZP.rotation((float) (struggle.bodyRoll() * 0.60)));
+                double swayBoost = struggle.pulse() > 0.01 ? 1.0 : 1.6;
+                pose.translate(0.0, struggle.bodyBobY() * 1.45, 0.0);
+                pose.mulPose(Axis.YP.rotation((float) (struggle.bodyYaw() * 1.15)));
+                pose.mulPose(Axis.XP.rotation((float) (struggle.bodyPitch() * 1.05)));
+                pose.mulPose(Axis.ZP.rotation((float) (struggle.bodyRoll() * 1.25 * swayBoost)));
             }
             current = new Capture(player, body, coat && body.texture() != null
                     ? MuddyPlayerLayer.Coating.snapshot(state) : null,

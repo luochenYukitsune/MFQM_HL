@@ -185,12 +185,17 @@ public final class AdhesionController {
         var result=StruggleRules.step(state.struggle,tick,medium,new StruggleRules.Input(moving,jumping,key),food,episodeViscosity);
         state.struggle=result.state();state.struggleResult=result;
         state.boardReleased=state.episodeMaterial.equals("sticky_board") && state.struggle.boardReleased(StruggleRules.Medium.BOARD);
-        if(result.acceptedPress()) {
-            state.struggleAnimationTick=tick;state.struggleSide^=1;
-            level.playSound(null,entity.blockPosition(),net.minecraft.sounds.SoundEvents.SLIME_SQUISH_SMALL,net.minecraft.sounds.SoundSource.NEUTRAL,.25F,.85F);
-            level.sendParticles(episode.equals("glue") || episode.equals("sticky_board")?net.minecraft.core.particles.ParticleTypes.ITEM_SNOWBALL:net.minecraft.core.particles.ParticleTypes.ITEM_SLIME,
-                    entity.getX(),entity.getY()+.12,entity.getZ(),3,.16,.05,.16,.005);
-            if(entity instanceof Player player)player.causeFoodExhaustion((float)result.exhaustion());
+        boolean acceptedAction = result.acceptedPress() || result.state().lastAcceptedTick() == tick;
+        if (acceptedAction) {
+            state.struggleAnimationTick = tick;
+            state.struggleSide ^= 1;
+            level.playSound(null, entity.blockPosition(), net.minecraft.sounds.SoundEvents.SLIME_SQUISH_SMALL,
+                    net.minecraft.sounds.SoundSource.NEUTRAL, result.acceptedPress() ? .25F : .18F, .85F);
+            level.sendParticles(episode.equals("glue") || episode.equals("sticky_board")
+                            ? net.minecraft.core.particles.ParticleTypes.ITEM_SNOWBALL
+                            : net.minecraft.core.particles.ParticleTypes.ITEM_SLIME,
+                    entity.getX(), entity.getY() + .12, entity.getZ(), result.acceptedPress() ? 3 : 2, .16, .05, .16, .005);
+            if (result.acceptedPress() && entity instanceof Player player) player.causeFoodExhaustion((float) result.exhaustion());
             // QuicksandPhysics synchronizes after recording this tick's motion cost.
         }
         if(board!=null) {

@@ -268,8 +268,8 @@ public final class QuicksandPhysics {
         if(contact!=null && (time%32==0 || state.contactTicks==0))state.cachedLoad=inventoryWeight(living);
         AdhesionController.prepare(living,level,contact,contact!=null && materialImmune(living,contact.material));
         if(state.struggleResult!=null)state.totalStruggleSink+=state.struggleResult.sinkDelta();
-        if(!previous.equals(state.material) || previousEyes!=state.eyesCovered || state.struggleResult!=null
-                && (state.struggleResult.acceptedPress() || state.struggleResult.sinkDelta()>=.01)) {
+        if(!previous.equals(state.material) || previousEyes!=state.eyesCovered || state.struggleAnimationTick==time
+                || state.struggleResult!=null && (state.struggleResult.acceptedPress() || state.struggleResult.sinkDelta()>=.01)) {
             SinkingStateCapability.sync(living);
         }
     }

@@ -107,7 +107,10 @@ public final class StruggleClient {
     static void setModelPose(HumanoidModel<?> model, LivingEntity entity, StrugglePose.BodyPose pose) {
         if (pose.weight() > 1.0e-4 && !PlayerAnimatorCompatibility.isAnimating(entity)) {
             POSES.put(model, new ModelPose(new WeakReference<>(entity), pose));
-            if (pose.pulse() > 0.05 || pose.stage() == StrugglePose.Stage.CHEST || pose.stage() == StrugglePose.Stage.SUBMERGED) {
+            if (pose.pulse() > 0.05 || pose.stage() == StrugglePose.Stage.WAIST
+                    || pose.stage() == StrugglePose.Stage.CHEST
+                    || pose.stage() == StrugglePose.Stage.SUBMERGED
+                    || pose.stage() == StrugglePose.Stage.WEB) {
                 model.rightArmPose = HumanoidModel.ArmPose.EMPTY;
                 model.leftArmPose = HumanoidModel.ArmPose.EMPTY;
             }
