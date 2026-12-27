@@ -6,6 +6,7 @@ import com.mfqm.morefunquicksandmod.ModConfig.YsmMode;
 import com.mfqm.morefunquicksandmod.gameplay.QuicksandPhysics;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.math.Axis;
 import java.lang.ref.WeakReference;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
@@ -65,14 +66,16 @@ public final class YsmCompatibility {
         final Matrix4f inverse;
         final Vec3 origin;
         final double depth;
+        final boolean pushedPose;
         boolean seen, drawing, ready;
 
         Capture(AbstractClientPlayer player, Ysm265.Body body, MuddyPlayerLayer.Coating coat,
-                double depth, float tick) {
+                double depth, float tick, boolean pushedPose) {
             this.player = player;
             this.body = body;
             this.coat = coat;
             this.depth = depth;
+            this.pushedPose = pushedPose;
             inverse = new Matrix4f(world.last().pose()).invert();
             origin = FirstPersonCompatibility.renderPosition(player, tick);
         }
@@ -189,6 +192,29 @@ public final class YsmCompatibility {
         begin(null);
     }
 
+    /** Public query helpers for YSM / Molang animation integrations. */
+    public static boolean isTrapped(LivingEntity entity) {
+        if (entity == null || !entity.isAlive()) return false;
+        var state = QuicksandPhysics.state(entity);
+        return StrugglePose.classify(state.material, state.depth, state.adhesiveConnections > 0) != StrugglePose.Stage.NONE;
+    }
+
+    public static boolean isStruggling(LivingEntity entity) {
+        if (entity == null || entity.level() == null || !entity.isAlive()) return false;
+        return StruggleClient.bodyPose(entity, 0.0F).pulse() > 0.02;
+    }
+
+    public static StrugglePose.Stage struggleStage(LivingEntity entity) {
+        if (entity == null || !entity.isAlive()) return StrugglePose.Stage.NONE;
+        var state = QuicksandPhysics.state(entity);
+        return StrugglePose.classify(state.material, state.depth, state.adhesiveConnections > 0);
+    }
+
+    public static double strugglePulse(LivingEntity entity, float partialTick) {
+        if (entity == null || entity.level() == null || !entity.isAlive()) return 0.0;
+        return StruggleClient.bodyPose(entity, partialTick).pulse();
+    }
+
     static void livingPre(RenderLivingEvent.Pre<?, ?> event) {
         if (!INSTALLED || noBody || world == null || event.getPoseStack() != world
                 || !(event.getEntity() instanceof AbstractClientPlayer player)
@@ -203,19 +229,34 @@ public final class YsmCompatibility {
         var state = QuicksandPhysics.state(player);
         boolean coat = coatingEnabled() && state.coatingLevel > 0 && state.coatingTicks > 50;
         if (!coat) STAINS.remove(player);
-        if (!coat && state.adhesiveConnections <= 0 && state.soleResidueTicks <= 0 && state.material.isEmpty()) return;
+        StrugglePose.BodyPose struggle = ModConfig.CLIENT.ysmStruggleAnimation.get()
+                ? StruggleClient.bodyPose(player, event.getPartialTick())
+                : StrugglePose.BodyPose.ZERO;
+        boolean animate = !event.isCanceled() && struggle.weight() > 1.0e-4;
+        if (!coat && !animate && state.adhesiveConnections <= 0 && state.soleResidueTicks <= 0 && state.material.isEmpty()) return;
         Object model = model(player, false);
         if (model == null) return;
+        boolean pushed = false;
         try {
             if (bodies == null) bodies = new Ysm265.BodyAccess();
             var body = bodies.body(model);
             if (body == null || body.mesh() == null) return;
             BODIES.put(player, true);
+            if (animate) {
+                PoseStack pose = event.getPoseStack();
+                pose.pushPose();
+                pushed = true;
+                pose.translate(0.0, struggle.bodyBobY(), 0.0);
+                pose.mulPose(Axis.YP.rotation((float) (struggle.bodyYaw() * 0.55)));
+                pose.mulPose(Axis.XP.rotation((float) (struggle.bodyPitch() * 0.50)));
+                pose.mulPose(Axis.ZP.rotation((float) (struggle.bodyRoll() * 0.60)));
+            }
             current = new Capture(player, body, coat && body.texture() != null
                     ? MuddyPlayerLayer.Coating.snapshot(state) : null,
                     YsmResidue.contactDepth(state.material, state.coatingType, state.coatingLevel, state.depth),
-                    event.getPartialTick());
+                    event.getPartialTick(), pushed);
         } catch (ReflectiveOperationException | RuntimeException | LinkageError failure) {
+            if (pushed) event.getPoseStack().popPose();
             noBody = true;
             MFQM.LOGGER.warn("YSM body unavailable, using approximate feet", failure);
         }
@@ -252,16 +293,22 @@ public final class YsmCompatibility {
         var pass = current;
         if (pass == null || event.getEntity() != pass.player || event.getPoseStack() != world) return;
         current = null;
-        if (pass.ready && !ShaderCompatibility.shadowPass()) {
-            float standing = pass.player.getDimensions(Pose.STANDING).height;
-            float height = YsmResidue.surface(pass.coat.level(), standing, pass.depth);
-            boolean nearby = Minecraft.getInstance().getEntityRenderDispatcher().distanceToSqr(pass.player) < 256;
-            YsmResidue residue = nearby ? residue(pass) : null;
-            if (FILM.draw(world.last(), event.getMultiBufferSource(), event.getPackedLight(),
-                    pass.body.texture(), pass.coat, height, residue,
-                    (float) Math.min(pass.depth, standing * 2), nearby) && !loggedFilm) {
-                loggedFilm = true;
-                MFQM.LOGGER.info("YSM height coating submitted");
+        try {
+            if (pass.ready && !ShaderCompatibility.shadowPass()) {
+                float standing = pass.player.getDimensions(Pose.STANDING).height;
+                float height = YsmResidue.surface(pass.coat.level(), standing, pass.depth);
+                boolean nearby = Minecraft.getInstance().getEntityRenderDispatcher().distanceToSqr(pass.player) < 256;
+                YsmResidue residue = nearby ? residue(pass) : null;
+                if (FILM.draw(world.last(), event.getMultiBufferSource(), event.getPackedLight(),
+                        pass.body.texture(), pass.coat, height, residue,
+                        (float) Math.min(pass.depth, standing * 2), nearby) && !loggedFilm) {
+                    loggedFilm = true;
+                    MFQM.LOGGER.info("YSM height coating submitted");
+                }
+            }
+        } finally {
+            if (pass.pushedPose) {
+                event.getPoseStack().popPose();
             }
         }
     }

@@ -75,6 +75,7 @@ public final class MfqmClient {
             ModList.get().getModContainerById(MFQM.MOD_ID).ifPresent(container ->
                     container.registerExtensionPoint(ConfigScreenHandler.ConfigScreenFactory.class,
                             () -> new ConfigScreenHandler.ConfigScreenFactory((minecraft, parent) -> new MfqmConfigScreen(parent))));
+            PlayerAnimatorCompatibility.init();
             com.mfqm.morefunquicksandmod.block.StickyBoardBlock.clientConcealedHint = (level, pos) -> {
                 var player = Minecraft.getInstance().player;
                 if (player != null && (player.isCreative() || player.isSpectator())) {
@@ -151,6 +152,8 @@ public final class MfqmClient {
                 protected void apply(Void unused, ResourceManager resources, ProfilerFiller profiler) {
                     GlueCoatingRenderer.clear();
                     YsmCompatibility.clear();
+                    StruggleClient.clear();
+                    PlayerAnimatorCompatibility.clear();
                 }
             });
         }
@@ -363,6 +366,7 @@ public final class MfqmClient {
         if (QuicksandPhysics.state(minecraft.player).eyesCovered && ModConfig.CLIENT.forceFirstPerson.get()) {
             minecraft.options.setCameraType(CameraType.FIRST_PERSON);
         }
+        PlayerAnimatorCompatibility.tick();
         ClientFootprintTracker.tick();
     }
 

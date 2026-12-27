@@ -319,6 +319,7 @@ public final class ModConfig {
         public final ForgeConfigSpec.BooleanValue bubbleEffects;
         public final ForgeConfigSpec.BooleanValue tarTreadsEffect;
         public final ForgeConfigSpec.BooleanValue struggleAnimation, struggleCamera, adhesiveTethers;
+        public final ForgeConfigSpec.BooleanValue ysmStruggleAnimation, playerAnimatorCompatibility;
         public final ForgeConfigSpec.BooleanValue stickyFootprints;
         public final ForgeConfigSpec.BooleanValue enableStruggleKey;
         public final ForgeConfigSpec.BooleanValue glueCoating3d;
@@ -344,6 +345,10 @@ public final class ModConfig {
                     .defineEnum("ysmCompatibility", YsmMode.AUTO);
             ysmCoating = builder.comment("Experimental mud and adhesive coatings that follow supported YSM 2.6.5 player meshes")
                     .define("ysmCoating", true);
+            ysmStruggleAnimation = builder.comment("Apply procedural trapped/struggle body motion to supported YSM 2.6.5 models")
+                    .define("ysmStruggleAnimation", true);
+            playerAnimatorCompatibility = builder.comment("Use PlayerAnimator keyframe struggle animations when the playeranimator mod is installed")
+                    .define("playerAnimatorCompatibility", true);
             quicksandOpacity = builder.comment("Render quicksand blocks as opaque").define("quicksandOpacity", false);
             bubbleEffects = builder.comment("Render surface bubble particles").define("bubbleEffects", true);
             tarTreadsEffect = builder.comment("Render tar treads visual").define("tarTreadsEffect", true);
