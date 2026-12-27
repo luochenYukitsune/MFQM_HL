@@ -10,10 +10,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(HumanoidModel.class)
 abstract class StruggleArmPoseMixin {
-    // The Forge arm switch table can already exist when a client first struggles.
-    // Replace only our prepared right-arm action, at the same point as the old enum extension.
-    @Inject(method = "poseRightArm(Lnet/minecraft/world/entity/LivingEntity;)V", at = @At("HEAD"), cancellable = true)
-    private void mfqm$applyStrugglePose(LivingEntity entity, CallbackInfo callback) {
-        if (StruggleClient.applyRightArm((HumanoidModel<?>)(Object)this, entity)) callback.cancel();
+    // Apply after HumanoidModel.setupAnim finishes (past poseRightArm, poseLeftArm, crouching body.xRot reset, and bobArms)
+    // so full-body trapped idle and active struggle poses are never overwritten.
+    @Inject(method = "setupAnim(Lnet/minecraft/world/entity/LivingEntity;FFFFF)V", at = @At("TAIL"))
+    private void mfqm$applyStrugglePose(LivingEntity entity, float limbSwing, float limbSwingAmount,
+            float ageInTicks, float netHeadYaw, float headPitch, CallbackInfo callback) {
+        StruggleClient.applyRightArm((HumanoidModel<?>)(Object)this, entity);
     }
 }
