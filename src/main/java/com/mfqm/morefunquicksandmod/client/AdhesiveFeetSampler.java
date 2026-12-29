@@ -1,6 +1,6 @@
 package com.mfqm.morefunquicksandmod.client;
 
-import com.mfqm.morefunquicksandmod.ModConfig;
+import com.mfqm.morefunquicksandmod.CompatMath;
 import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.model.CatModel;
 import net.minecraft.client.model.ChickenModel;
@@ -39,6 +39,7 @@ import net.minecraft.world.entity.animal.Sheep;
 import net.minecraft.world.entity.animal.Wolf;
 import net.minecraft.world.entity.player.PlayerModelPart;
 import net.minecraft.world.phys.Vec3;
+import org.joml.Matrix3f;
 import org.joml.Vector3f;
 import java.util.HashMap;
 import java.util.Map;
@@ -97,13 +98,45 @@ public final class AdhesiveFeetSampler {
     }
     static Foot approximate(LivingEntity living, int side, float partialTick) {
         double yaw = Math.toRadians(Mth.rotLerp(partialTick, living.yBodyRotO, living.yBodyRot));
-        double scale = living.getBbWidth() / .6;
-        double lateral = (side == 0 ? -1.9 : 1.9) * .9375 / 16 * scale;
-        double calf = Math.min(.3, living.getBbHeight() * .25);
-        Vec3 foot = new Vec3(lateral * Math.cos(yaw), .045, lateral * Math.sin(yaw));
+        double cosYaw = Math.cos(yaw);
+        double sinYaw = Math.sin(yaw);
+        double scale = living.getBbWidth() / 0.6;
+        double lateral = (side == 0 ? -1.9 : 1.9) * 0.9375 / 16.0 * scale;
+        double calf = Math.min(0.3, living.getBbHeight() * 0.25);
+        if (StruggleClient.supportsProceduralPose(living)) {
+            var pose = StruggleClient.bodyPose(living, partialTick);
+            if (pose.weight() > 1.0e-4) {
+                double legPitch = side == 0 ? pose.rightLegPitch() : pose.leftLegPitch();
+                double legRoll = side == 0 ? pose.rightLegRoll() : pose.leftLegRoll();
+                double legLift = side == 0 ? pose.rightLegLift() : pose.leftLegLift();
+                double liftBlocks = Double.isFinite(legLift)
+                        ? CompatMath.clamp(legLift * 3.2, 0.0, 3.2) * (0.9375 / 16.0) * (living.getBbHeight() / 1.8)
+                        : 0.0;
+                double legLength = Math.max(0.25, living.getBbHeight() * (11.5 / 16.0) * 0.9375 / 1.8);
+                Matrix3f basis = new Matrix3f()
+                        .setColumn(0, (float) cosYaw, 0.0F, (float) sinYaw)
+                        .setColumn(1, 0.0F, -1.0F, 0.0F)
+                        .setColumn(2, (float) sinYaw, 0.0F, (float) -cosYaw)
+                        .rotateZ((float) legRoll)
+                        .rotateX((float) legPitch);
+                Vec3 hip = new Vec3(lateral * cosYaw, 0.045 + legLength + liftBlocks, lateral * sinYaw);
+                Vector3f offset = basis.transform(new Vector3f(0.0F, (float) legLength, 0.0F));
+                Vec3 ankle = new Vec3(hip.x + offset.x, Math.max(0.01, hip.y + offset.y), hip.z + offset.z);
+                Vector3f up = basis.transform(new Vector3f(0.0F, -1.0F, 0.0F)).normalize();
+                Vector3f right = basis.transform(new Vector3f(1.0F, 0.0F, 0.0F)).normalize();
+                Vector3f front = basis.transform(new Vector3f(0.0F, 0.0F, -1.0F)).normalize();
+                Vec3 shin = ankle.add(up.x * calf, up.y * calf, up.z * calf);
+                return new Foot(ankle, shin, new WetAdhesiveStyle.Frame(vector(ankle),
+                        new CoatingVoxels.Vec(up.x, up.y, up.z),
+                        new CoatingVoxels.Vec(right.x, right.y, right.z),
+                        new CoatingVoxels.Vec(front.x, front.y, front.z),
+                        0.125 * scale, 0.125 * scale, calf));
+            }
+        }
+        Vec3 foot = new Vec3(lateral * cosYaw, 0.045, lateral * sinYaw);
         return new Foot(foot, foot.add(0, calf, 0), new WetAdhesiveStyle.Frame(vector(foot),
-                new CoatingVoxels.Vec(0, 1, 0), new CoatingVoxels.Vec(Math.cos(yaw), 0, Math.sin(yaw)),
-                new CoatingVoxels.Vec(-Math.sin(yaw), 0, Math.cos(yaw)), .125 * scale, .125 * scale, calf));
+                new CoatingVoxels.Vec(0, 1, 0), new CoatingVoxels.Vec(cosYaw, 0, sinYaw),
+                new CoatingVoxels.Vec(-sinYaw, 0, cosYaw), 0.125 * scale, 0.125 * scale, calf));
     }
     public Foot avatar(AbstractClientPlayer player,int side,float partialTick) {
         return avatar(player,side,partialTick,"slim".equals(player.getModelName()));
@@ -330,11 +363,13 @@ public final class AdhesiveFeetSampler {
             model.rightArmPose=HumanoidModel.ArmPose.EMPTY;
             model.leftArmPose=HumanoidModel.ArmPose.EMPTY;
             model.swimAmount=player.getSwimAmount(partialTick);
-            var frame=ModConfig.CLIENT.struggleAnimation.get()?StruggleClient.snapshot(player,partialTick):StrugglePose.sample(-1,0,0);
-            if(player.isUsingItem() || player.isFallFlying() || player.isPassenger() || player.isSpectator())frame=StrugglePose.sample(-1,0,0);
-            StruggleClient.setModelPose(model,player,frame);
-            var pose=preparePose(player,model,partialTick,getRenderOffset(player,partialTick),getAttackAnim(player,partialTick),getBob(player,partialTick),this::setupRotations,this::scale,false);
-            if(frame.amplitude()>0) StruggleClient.applyModelPose(model,frame);
+            StruggleClient.capture(player,model,partialTick);
+            PoseStack pose;
+            try {
+                pose=preparePose(player,model,partialTick,getRenderOffset(player,partialTick),getAttackAnim(player,partialTick),getBob(player,partialTick),this::setupRotations,this::scale,false);
+            } finally {
+                StruggleClient.clearModelPose(model);
+            }
             var leg=side==0?model.rightLeg:model.leftLeg;
             leg.translateAndRotate(pose);
             var outer=side==0?model.rightPants:model.leftPants;

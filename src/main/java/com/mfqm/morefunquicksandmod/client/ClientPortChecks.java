@@ -6,7 +6,10 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.screens.controls.KeyBindsList;
 import net.minecraft.client.renderer.texture.MissingTextureAtlasSprite;
+import net.minecraft.client.sounds.SoundManager;
+import net.minecraft.client.sounds.WeighedSoundEvents;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.RandomSource;
 import net.minecraft.world.item.CreativeModeTabs;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.InputEvent;
@@ -123,6 +126,33 @@ public final class ClientPortChecks {
             }
             require(!new MuddyPlayerLayer.Coating(10,1000,"tar").texture().equals(
                     new MuddyPlayerLayer.Coating(10,1000,"honey").texture()), "tar and honey use distinct coatings");
+            var soundEntries = ModSounds.SOUNDS.getEntries();
+            int soundCount = soundEntries.size();
+            require(soundCount == 20, "registered sound event count " + soundCount + " expected 20");
+            RandomSource soundRandom = RandomSource.create(0L);
+            for (var holder : soundEntries) {
+                ResourceLocation id = holder.getId();
+                WeighedSoundEvents soundEvents = game.getSoundManager().getSoundEvent(id);
+                require(soundEvents != null, "sound event " + id);
+                require(soundEvents.getSubtitle() != null, "sound subtitle " + id);
+                require(soundEvents.getWeight() > 0, "sound event weight " + id);
+                var resolved = soundEvents.getSound(soundRandom);
+                require(resolved != null
+                        && resolved != SoundManager.EMPTY_SOUND
+                        && resolved != SoundManager.INTENTIONALLY_EMPTY_SOUND,
+                        "resolved sound " + id);
+                require(game.getResourceManager().getResource(resolved.getPath()).isPresent(),
+                        "sound asset " + resolved.getPath());
+            }
+            require(PlayerAnimatorPlan.ALL_CLIPS.size() == 12,
+                    "player animation clip count " + PlayerAnimatorPlan.ALL_CLIPS.size() + " expected 12");
+            for (String clip : PlayerAnimatorPlan.ALL_CLIPS) {
+                ResourceLocation clipPath = MFQM.id("player_animation/" + clip + ".json");
+                require(game.getResourceManager().getResource(clipPath).isPresent(),
+                        "player animation resource " + clipPath);
+            }
+            MFQM.LOGGER.info("MFQM_SOUND_CHECKS_COMPLETE sounds={} playerAnimatorAvailable={} playerAnimatorClips={}",
+                    soundCount, PlayerAnimatorCompatibility.isAvailable(), PlayerAnimatorPlan.ALL_CLIPS.size());
             StruggleVisualChecks.run(game);
             verifyInput(game);
             ChineseLanguageChecks.run(game);
@@ -140,10 +170,10 @@ public final class ClientPortChecks {
         game.stop();
     }
     private static void verifyInput(Minecraft game) {
-        require(!com.mfqm.morefunquicksandmod.ModConfig.CLIENT.enableStruggleKey.get(),"dedicated input defaults off, including upgraded configurations");
-        MfqmClient.key(new InputEvent.Key(org.lwjgl.glfw.GLFW.GLFW_KEY_F,0,org.lwjgl.glfw.GLFW.GLFW_PRESS,0));
-        MfqmClient.key(new InputEvent.Key(org.lwjgl.glfw.GLFW.GLFW_KEY_F,0,org.lwjgl.glfw.GLFW.GLFW_RELEASE,0));
-        require(!MfqmClient.takeStrugglePress(),"default F input stays disabled until manually enabled");
+        boolean savedEnableStruggleKey = com.mfqm.morefunquicksandmod.ModConfig.CLIENT.enableStruggleKey.get();
+        boolean savedStruggleHint = com.mfqm.morefunquicksandmod.ModConfig.CLIENT.struggleHint.get();
+        require(savedEnableStruggleKey, "dedicated struggle input defaults on");
+        require(savedStruggleHint, "trapped struggle HUD prompt defaults on");
         var state=com.mfqm.morefunquicksandmod.gameplay.QuicksandPhysics.state(game.player);
         String material=state.material;int connections=state.adhesiveConnections;
         var originalMappings=game.options.keyMappings;
@@ -152,14 +182,18 @@ public final class ClientPortChecks {
         var savedModifier=struggle.getKeyModifier();
         try {
         state.material="";state.adhesiveConnections=1;
-        verifyNoInputHint(game);
+        int visibleEntries=verifyKeyMenu(game,true);
+        verifyActionbarPreservedAndPromptDynamic(game,struggle);
+        com.mfqm.morefunquicksandmod.ModConfig.CLIENT.enableStruggleKey.set(false);
+        MfqmClient.key(new InputEvent.Key(org.lwjgl.glfw.GLFW.GLFW_KEY_F,0,org.lwjgl.glfw.GLFW.GLFW_PRESS,0));
+        MfqmClient.key(new InputEvent.Key(org.lwjgl.glfw.GLFW.GLFW_KEY_F,0,org.lwjgl.glfw.GLFW.GLFW_RELEASE,0));
+        require(!MfqmClient.takeStrugglePress(),"disabled dedicated struggle input ignores presses");
         net.minecraft.client.KeyMapping.click(game.options.keySwapOffhand.getKey());
         MfqmClient.beforeTick();
-        require(game.options.keySwapOffhand.consumeClick(),"disabled dedicated F preserves vanilla offhand swap while tethered");
+        require(game.options.keySwapOffhand.consumeClick(),"disabled dedicated struggle preserves vanilla offhand swap while tethered");
         int hiddenEntries=verifyKeyMenu(game,false);
+        require(visibleEntries==hiddenEntries+1,"enabling adds exactly one editable key entry");
         com.mfqm.morefunquicksandmod.ModConfig.CLIENT.enableStruggleKey.set(true);
-        verifyNoInputHint(game);
-        require(verifyKeyMenu(game,true)==hiddenEntries+1,"enabling adds exactly one editable key entry");
         MfqmClient.key(new InputEvent.Key(org.lwjgl.glfw.GLFW.GLFW_KEY_F,0,org.lwjgl.glfw.GLFW.GLFW_PRESS,0));
         MfqmClient.key(new InputEvent.Key(org.lwjgl.glfw.GLFW.GLFW_KEY_F,0,org.lwjgl.glfw.GLFW.GLFW_RELEASE,0));
         require(MfqmClient.takeStrugglePress(),"short PRESS+RELEASE between ticks retains one request");
@@ -170,7 +204,7 @@ public final class ClientPortChecks {
         MfqmClient.key(new InputEvent.Key(org.lwjgl.glfw.GLFW.GLFW_KEY_F,0,org.lwjgl.glfw.GLFW.GLFW_PRESS,0));
         MfqmClient.key(new InputEvent.Key(org.lwjgl.glfw.GLFW.GLFW_KEY_F,0,org.lwjgl.glfw.GLFW.GLFW_RELEASE,0));
         MfqmClient.beforeTick();
-        require(!game.options.keySwapOffhand.consumeClick(),"F cannot exchange offhand while outside with a live tether");
+        require(!game.options.keySwapOffhand.consumeClick(),"shared swap key cannot exchange offhand while trapped with a live tether");
         require(MfqmClient.takeStrugglePress(),"matched short tap remains queued after swap suppression");
         net.minecraft.client.KeyMapping.click(game.options.keySwapOffhand.getKey());
         MfqmClient.key(new InputEvent.Key(org.lwjgl.glfw.GLFW.GLFW_KEY_F,0,org.lwjgl.glfw.GLFW.GLFW_REPEAT,0));
@@ -194,27 +228,41 @@ public final class ClientPortChecks {
         require(!MfqmClient.takeStrugglePress(),"reenabling cannot replay discarded requests");
         var customKey=com.mojang.blaze3d.platform.InputConstants.Type.KEYSYM.getOrCreate(org.lwjgl.glfw.GLFW.GLFW_KEY_G);
         struggle.setKey(customKey);net.minecraft.client.KeyMapping.resetMapping();
+        require(MfqmClient.activeStruggleKeyLabel(game, StrugglePrompt.Kind.GENERAL).getString()
+                .equals(struggle.getTranslatedKeyMessage().getString()),
+                "prompt label tracks custom keyboard binding dynamically");
         com.mfqm.morefunquicksandmod.ModConfig.CLIENT.enableStruggleKey.set(false);
         verifyKeyMenu(game,false);
         require(game.options.keyMappings==originalMappings && struggle.getKey().equals(customKey),"hidden menus retain the original options array and customized key");
         com.mfqm.morefunquicksandmod.ModConfig.CLIENT.enableStruggleKey.set(true);
         MfqmClient.key(new InputEvent.Key(org.lwjgl.glfw.GLFW.GLFW_KEY_G,0,org.lwjgl.glfw.GLFW.GLFW_PRESS,0));
         require(MfqmClient.takeStrugglePress(),"custom binding remains usable after enabling again");
-        MFQM.LOGGER.info("MFQM_STRUGGLE_INPUT_CHECKS_COMPLETE defaultOff=true vanillaSwap=true noHints=true hiddenMenu=true noHiddenConflict=true customBindingRetained=true modifierMismatchSwap=true shortTap=true repeat=false heldRepeatSwap=false enabledTetherSwap=false menuLeak=false queuedReplay=false");
+        struggle.setKey(com.mojang.blaze3d.platform.InputConstants.UNKNOWN);net.minecraft.client.KeyMapping.resetMapping();
+        MfqmClient.key(new InputEvent.Key(org.lwjgl.glfw.GLFW.GLFW_KEY_UNKNOWN,0,org.lwjgl.glfw.GLFW.GLFW_PRESS,0));
+        require(!MfqmClient.takeStrugglePress(),"unbound struggle key never fires");
+        MFQM.LOGGER.info("MFQM_STRUGGLE_INPUT_CHECKS_COMPLETE defaultOn=true promptHint=true vanillaSwap=true actionbarPreserved=true hiddenMenu=true noHiddenConflict=true customBindingRetained=true modifierMismatchSwap=true shortTap=true repeat=false heldRepeatSwap=false enabledTetherSwap=false menuLeak=false queuedReplay=false");
         } finally {
             state.material=material;state.adhesiveConnections=connections;
             struggle.setKeyModifierAndCode(savedModifier,savedKey);net.minecraft.client.KeyMapping.resetMapping();game.options.save();
-            com.mfqm.morefunquicksandmod.ModConfig.CLIENT.enableStruggleKey.set(false);MfqmClient.takeStrugglePress();
+            com.mfqm.morefunquicksandmod.ModConfig.CLIENT.enableStruggleKey.set(savedEnableStruggleKey);
+            com.mfqm.morefunquicksandmod.ModConfig.CLIENT.struggleHint.set(savedStruggleHint);
+            MfqmClient.promptTracker().reset();
+            MfqmClient.takeStrugglePress();
         }
     }
-    private static void verifyNoInputHint(Minecraft game) {
+    private static void verifyActionbarPreservedAndPromptDynamic(Minecraft game, net.minecraft.client.KeyMapping struggle) {
         try {
-            // Forge resolves the SRG names in both the official and development launchers.
+            // Dedicated HUD prompt must not overwrite vanilla actionbar messages.
             var field=ObfuscationReflectionHelper.findField(Gui.class,"f_92990_"); // overlayMessageString
-            String sentinel="MFQM optional input hint check";
+            String sentinel="MFQM actionbar sentinel";
             game.gui.setOverlayMessage(net.minecraft.network.chat.Component.literal(sentinel),false);
-            MfqmClient.tick();
-            require(((net.minecraft.network.chat.Component)field.get(game.gui)).getString().equals(sentinel),"trapping cannot replace actionbar with an input hint");
+            for (int i = 0; i < StrugglePrompt.FADE_IN_DELAY_TICKS + 2; i++) {
+                MfqmClient.tick();
+            }
+            require(((net.minecraft.network.chat.Component)field.get(game.gui)).getString().equals(sentinel),"trapping prompt cannot replace vanilla actionbar");
+            require(MfqmClient.promptTracker().activeKind() != StrugglePrompt.Kind.NONE,"trapped player activates dedicated HUD prompt");
+            require(MfqmClient.activeStruggleKeyLabel(game, MfqmClient.promptTracker().activeKind()).getString()
+                    .equals(struggle.getTranslatedKeyMessage().getString()),"prompt key label matches active KeyMapping");
             game.gui.setOverlayMessage(net.minecraft.network.chat.Component.empty(),false);
         } catch(ReflectiveOperationException failure){throw new IllegalStateException("actionbar hint validation failed",failure);}
     }

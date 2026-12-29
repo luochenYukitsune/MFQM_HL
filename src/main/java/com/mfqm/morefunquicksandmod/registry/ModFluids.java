@@ -6,13 +6,17 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.Consumer;
+import javax.annotation.Nullable;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.sounds.SoundEvent;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.material.FlowingFluid;
 import net.minecraft.world.level.material.Fluid;
 import net.minecraftforge.client.extensions.common.IClientFluidTypeExtensions;
+import net.minecraftforge.common.SoundAction;
+import net.minecraftforge.common.SoundActions;
 import net.minecraftforge.eventbus.api.IEventBus;
 import net.minecraftforge.fluids.FluidType;
 import net.minecraftforge.fluids.ForgeFlowingFluid;
@@ -70,6 +74,20 @@ public final class ModFluids {
                 return super.canDrownIn(entity) && (entity == null || !entity.canBreatheUnderwater()
                         && !(entity instanceof com.mfqm.morefunquicksandmod.entity.BlobEntity blob
                         && blob.kind() == com.mfqm.morefunquicksandmod.entity.BlobEntity.Kind.MUD));
+            }
+
+            @Override
+            @Nullable
+            public SoundEvent getSound(SoundAction action) {
+                if (glue) {
+                    if (SoundActions.BUCKET_FILL.equals(action)) {
+                        return ModSounds.GLUE_SCOOP.get();
+                    }
+                    if (SoundActions.BUCKET_EMPTY.equals(action)) {
+                        return ModSounds.GLUE_POUR.get();
+                    }
+                }
+                return super.getSound(action);
             }
 
             @Override

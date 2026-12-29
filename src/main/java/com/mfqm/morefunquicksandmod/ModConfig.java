@@ -315,10 +315,12 @@ public final class ModConfig {
         public final ForgeConfigSpec.BooleanValue forceFirstPerson;
         public final ForgeConfigSpec.BooleanValue coverPlayerWithMud;
         public final ForgeConfigSpec.BooleanValue customAirHud;
+        public final ForgeConfigSpec.BooleanValue struggleHint;
         public final ForgeConfigSpec.BooleanValue quicksandOpacity;
         public final ForgeConfigSpec.BooleanValue bubbleEffects;
         public final ForgeConfigSpec.BooleanValue tarTreadsEffect;
         public final ForgeConfigSpec.BooleanValue struggleAnimation, struggleCamera, adhesiveTethers;
+        public final ForgeConfigSpec.BooleanValue ysmStruggleAnimation, playerAnimatorCompatibility;
         public final ForgeConfigSpec.BooleanValue stickyFootprints;
         public final ForgeConfigSpec.BooleanValue enableStruggleKey;
         public final ForgeConfigSpec.BooleanValue glueCoating3d;
@@ -330,13 +332,15 @@ public final class ModConfig {
 
         ClientConfig(ForgeConfigSpec.Builder builder) {
             builder.push("controls");
-            enableStruggleKey = builder.comment("Opt in to the dedicated struggle key (default F); no automatic hints")
-                    .define("enableStruggleKey", false);
+            enableStruggleKey = builder.comment("Enable the dedicated struggle keybinding (rebindable in Controls -> Key Binds; when sharing the offhand-swap key it only overrides swap while trapped)")
+                    .define("enableStruggleKey", true);
             builder.pop();
             builder.push("hud");
             forceFirstPerson = builder.comment("Force first-person camera in deep quicksand").define("forceFirstPerson", true);
             coverPlayerWithMud = builder.comment("Cover player model with mud texture").define("coverPlayerWithMud", true);
             customAirHud = builder.comment("Use custom air HUD when sinking").define("customAirHud", true);
+            struggleHint = builder.comment("Show a subtle HUD prompt with your current struggle keybinding while trapped")
+                    .define("struggleHint", true);
             builder.pop();
 
             builder.push("rendering");
@@ -344,6 +348,10 @@ public final class ModConfig {
                     .defineEnum("ysmCompatibility", YsmMode.AUTO);
             ysmCoating = builder.comment("Experimental mud and adhesive coatings that follow supported YSM 2.6.5 player meshes")
                     .define("ysmCoating", true);
+            ysmStruggleAnimation = builder.comment("Apply procedural trapped/struggle body motion to supported YSM 2.6.5 models")
+                    .define("ysmStruggleAnimation", true);
+            playerAnimatorCompatibility = builder.comment("Use PlayerAnimator keyframe struggle animations when the playeranimator mod is installed")
+                    .define("playerAnimatorCompatibility", true);
             quicksandOpacity = builder.comment("Render quicksand blocks as opaque").define("quicksandOpacity", false);
             bubbleEffects = builder.comment("Render surface bubble particles").define("bubbleEffects", true);
             tarTreadsEffect = builder.comment("Render tar treads visual").define("tarTreadsEffect", true);

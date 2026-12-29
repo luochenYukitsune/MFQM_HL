@@ -23,6 +23,9 @@ public final class SinkingState {
     public double previousY;
     public boolean jumpInput;
     public boolean sneakInput;
+    public boolean sprintInput;
+    public int moveForwardInput;
+    public int moveStrafeInput;
     public long inputTick = Long.MIN_VALUE;
     public int rescueTicks;
     /** Cumulative motion costs let local prediction consume each accepted cost once. */
@@ -41,6 +44,7 @@ public final class SinkingState {
     public net.minecraft.world.phys.Vec3 motionRemainder = net.minecraft.world.phys.Vec3.ZERO;
     public String travelMaterial = "";
     public boolean movingInput;
+    public int syncedFoodLevel = 20;
     public long struggleRequestTick = Long.MIN_VALUE;
     public StruggleRules.State struggle = StruggleRules.State.initial();
     public StruggleRules.Result struggleResult;
@@ -64,6 +68,11 @@ public final class SinkingState {
     public double residualStepDistance;
     public double previousX = Double.NaN;
     public double previousZ = Double.NaN;
+    /** Transient server-only sound rate-limit clocks (never serialized over network). */
+    public long lastGlueMoveSoundTick = Long.MIN_VALUE;
+    public long lastTetherStretchSoundTick = Long.MIN_VALUE;
+    public long lastTrappedMoveFeedbackTick = Long.MIN_VALUE;
+    public long lastRescueFeedbackTick = Long.MIN_VALUE;
 
     public void writeSync(FriendlyByteBuf buffer) {
         buffer.writeVarInt(air);
@@ -101,6 +110,13 @@ public final class SinkingState {
         buffer.writeVarInt(CompatMath.clamp(glueColor, 0, 15));
         buffer.writeVarInt(CompatMath.clamp(soleResidueTicks, 0, 1200));
         buffer.writeUtf(soleResidueType == null ? "" : soleResidueType, 64);
+        buffer.writeBoolean(movingInput);
+        buffer.writeBoolean(jumpInput);
+        buffer.writeBoolean(sneakInput);
+        buffer.writeBoolean(sprintInput);
+        buffer.writeByte(CompatMath.clamp(moveForwardInput, -1, 1));
+        buffer.writeByte(CompatMath.clamp(moveStrafeInput, -1, 1));
+        buffer.writeVarInt(CompatMath.clamp(syncedFoodLevel, 0, 20));
     }
 
     public static SinkingState readSync(FriendlyByteBuf buffer) {
@@ -134,6 +150,13 @@ public final class SinkingState {
         state.glueColor = CompatMath.clamp(buffer.readVarInt(), 0, 15);
         state.soleResidueTicks = CompatMath.clamp(buffer.readVarInt(), 0, 1200);
         state.soleResidueType = buffer.readUtf(64);
+        state.movingInput = buffer.readBoolean();
+        state.jumpInput = buffer.readBoolean();
+        state.sneakInput = buffer.readBoolean();
+        state.sprintInput = buffer.readBoolean();
+        state.moveForwardInput = CompatMath.clamp(buffer.readByte(), -1, 1);
+        state.moveStrafeInput = CompatMath.clamp(buffer.readByte(), -1, 1);
+        state.syncedFoodLevel = CompatMath.clamp(buffer.readVarInt(), 0, 20);
         return state;
     }
 
@@ -166,6 +189,13 @@ public final class SinkingState {
         glueColor = source.glueColor;
         soleResidueTicks = source.soleResidueTicks;
         soleResidueType = source.soleResidueType == null ? "" : source.soleResidueType;
+        movingInput = source.movingInput;
+        jumpInput = source.jumpInput;
+        sneakInput = source.sneakInput;
+        sprintInput = source.sprintInput;
+        moveForwardInput = CompatMath.clamp(source.moveForwardInput, -1, 1);
+        moveStrafeInput = CompatMath.clamp(source.moveStrafeInput, -1, 1);
+        syncedFoodLevel = CompatMath.clamp(source.syncedFoodLevel, 0, 20);
     }
 
     public CompoundTag serializeNBT() {

@@ -4,11 +4,11 @@ import com.mfqm.morefunquicksandmod.block.StickyBoardBlock;
 import com.mfqm.morefunquicksandmod.block.StickyBoardBreakRules;
 import com.mfqm.morefunquicksandmod.gameplay.AdhesionController;
 import com.mfqm.morefunquicksandmod.gameplay.QuicksandPhysics;
+import com.mfqm.morefunquicksandmod.registry.ModSounds;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
@@ -76,7 +76,7 @@ public final class GlueScraperItem extends Item {
 
         if (level instanceof ServerLevel server) {
             StickyBoardBlock.consumeCoating(server, pos, current - target);
-            server.playSound(null, pos, SoundEvents.AXE_SCRAPE, SoundSource.PLAYERS, 0.9F, 1.15F);
+            server.playSound(null, pos, ModSounds.GLUE_SCRAPE.get(), SoundSource.PLAYERS, 0.9F, 0.95F);
             server.sendParticles(ParticleTypes.ITEM_SNOWBALL,
                     pos.getX() + 0.5, pos.getY() + 0.12, pos.getZ() + 0.5,
                     6, 0.25, 0.05, 0.25, 0.02);
@@ -108,7 +108,7 @@ public final class GlueScraperItem extends Item {
             if (!QuicksandPhysics.scrapeSoleResidue(serverPlayer)) {
                 return InteractionResultHolder.pass(stack);
             }
-            server.playSound(null, player.blockPosition(), SoundEvents.AXE_SCRAPE, SoundSource.PLAYERS, 0.7F, 1.25F);
+            server.playSound(null, player.blockPosition(), ModSounds.GLUE_SCRAPE.get(), SoundSource.PLAYERS, 0.7F, 1.12F);
             server.sendParticles(ParticleTypes.ITEM_SNOWBALL,
                     player.getX(), player.getY() + 0.1, player.getZ(),
                     5, 0.2, 0.04, 0.2, 0.02);

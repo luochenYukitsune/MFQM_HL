@@ -6,6 +6,7 @@ import com.mfqm.morefunquicksandmod.gameplay.GlueColors;
 import com.mfqm.morefunquicksandmod.gameplay.QuicksandPhysics;
 import com.mfqm.morefunquicksandmod.registry.ModEntities;
 import com.mfqm.morefunquicksandmod.registry.ModItems;
+import com.mfqm.morefunquicksandmod.registry.ModSounds;
 import java.util.function.Predicate;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
@@ -16,6 +17,7 @@ import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.damagesource.DamageSource;
@@ -69,7 +71,7 @@ public final class StuckBootsEntity extends Entity {
         if (entity.isRemoved() || !ItemStack.matches(snapshot, victim.getItemBySlot(EquipmentSlot.FEET))) { entity.discard(); return false; }
         victim.setItemSlot(EquipmentSlot.FEET, ItemStack.EMPTY);
         entity.transferring = false;
-        level.playSound(null,anchor,net.minecraft.sounds.SoundEvents.SLIME_SQUISH_SMALL,net.minecraft.sounds.SoundSource.NEUTRAL,.35F,.65F);
+        level.playSound(null, anchor, ModSounds.GLUE_BOOT_STUCK.get(), SoundSource.NEUTRAL, 0.75F, 1.0F);
         return true;
     }
     private static boolean mediumPresent(ServerLevel level, BlockPos pos) {
@@ -100,14 +102,27 @@ public final class StuckBootsEntity extends Entity {
                 && player.hasLineOfSight(this) && !entityData.get(STACK).isEmpty();
     }
     private boolean transferToInventory(ServerPlayer player) {
+        if (!(level() instanceof ServerLevel server) || transferring || isRemoved()) return false;
         transferring = true;
         try {
             ItemStack remainder = stack();
+            if (remainder.isEmpty()) {
+                discard();
+                return false;
+            }
+            int originalCount = remainder.getCount();
             player.getInventory().add(remainder);
             // add can partially merge a modded feet stack. Keep precisely the unaccepted remainder.
             entityData.set(STACK, remainder.copy());
-            if (!remainder.isEmpty()) return false;
-            discard(); return true;
+            if (!remainder.isEmpty()) {
+                if (remainder.getCount() < originalCount) {
+                    server.playSound(null, blockPosition(), ModSounds.GLUE_BOOT_RECOVER.get(), SoundSource.PLAYERS, 0.75F, 1.0F);
+                }
+                return false;
+            }
+            server.playSound(null, blockPosition(), ModSounds.GLUE_BOOT_RECOVER.get(), SoundSource.PLAYERS, 0.75F, 1.0F);
+            discard();
+            return true;
         } finally { transferring = false; }
     }
     /** Server connector calls this only while a held rope is under actual positive tension. */
@@ -129,7 +144,10 @@ public final class StuckBootsEntity extends Entity {
             var drop = new ItemEntity(server, getX(), getY()+.1, getZ(), contents);
             drop.setDeltaMovement(velocity); drop.setDefaultPickUpDelay();
             if (!server.addFreshEntity(drop)) return false;
-            entityData.set(STACK, ItemStack.EMPTY); discard(); return true;
+            entityData.set(STACK, ItemStack.EMPTY);
+            server.playSound(null, blockPosition(), ModSounds.GLUE_BOOT_RECOVER.get(), SoundSource.NEUTRAL, 0.75F, 1.0F);
+            discard();
+            return true;
         } finally { transferring = false; }
     }
     @Override public boolean hurt(DamageSource source, float amount) { return false; }

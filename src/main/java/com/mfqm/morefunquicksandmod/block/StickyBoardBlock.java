@@ -5,11 +5,15 @@ import com.mfqm.morefunquicksandmod.gameplay.AdhesionController;
 import com.mfqm.morefunquicksandmod.gameplay.GlueColors;
 import com.mfqm.morefunquicksandmod.registry.ModBlocks;
 import com.mfqm.morefunquicksandmod.registry.ModItems;
+import com.mfqm.morefunquicksandmod.registry.ModSounds;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiConsumer;
+import javax.annotation.Nullable;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
@@ -34,6 +38,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Mirror;
 import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.Rotation;
+import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
@@ -46,6 +51,7 @@ import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.EntityCollisionContext;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
+import net.minecraftforge.common.util.ForgeSoundType;
 
 /** Reusable supported floor board; only the coating is consumed. */
 public final class StickyBoardBlock extends Block {
@@ -55,6 +61,17 @@ public final class StickyBoardBlock extends Block {
     public static final BooleanProperty NORTH=BlockStateProperties.NORTH,EAST=BlockStateProperties.EAST,
             SOUTH=BlockStateProperties.SOUTH,WEST=BlockStateProperties.WEST;
     private static final VoxelShape SHAPE = Block.box(0, 0, 0, 16, 1, 16);
+    private static final SoundType COATED_SOUND_TYPE = new ForgeSoundType(
+            1.0F, 1.0F,
+            ModSounds.STICKY_BOARD_BREAK,
+            ModSounds.STICKY_BOARD_STEP,
+            ModSounds.STICKY_BOARD_PLACE,
+            ModSounds.STICKY_BOARD_STEP,
+            ModSounds.STICKY_BOARD_STEP);
+    private static final long REVEAL_RETENTION_TICKS = 40L;
+    private static final int MAX_RECENT_REVEALS = 64;
+    private record RevealKey(ResourceKey<Level> dimension, long pos) {}
+    private static final ConcurrentHashMap<RevealKey, Long> RECENT_REVEALS = new ConcurrentHashMap<>();
     /** Client-only hook registered during client setup to display subtle creative/spectator hints. */
     public static volatile BiConsumer<Level, BlockPos> clientConcealedHint;
 
@@ -125,6 +142,15 @@ public final class StickyBoardBlock extends Block {
     @Override public RenderShape getRenderShape(BlockState state) {
         return state.getValue(CONCEALED) ? RenderShape.INVISIBLE : RenderShape.MODEL;
     }
+    @Override
+    @SuppressWarnings("deprecation")
+    public SoundType getSoundType(BlockState state) {
+        return state.getValue(CHARGE) > 0 && !state.getValue(CONCEALED) ? COATED_SOUND_TYPE : SoundType.WOOD;
+    }
+    @Override
+    public SoundType getSoundType(BlockState state, LevelReader level, BlockPos pos, @Nullable Entity entity) {
+        return getSoundType(state);
+    }
     @Override public void animateTick(BlockState state, Level level, BlockPos pos, RandomSource random) {
         if (state.getValue(CONCEALED) && level.isClientSide()) {
             var hint = clientConcealedHint;
@@ -193,6 +219,8 @@ public final class StickyBoardBlock extends Block {
             if (!player.mayBuild() || !level.mayInteract(player, pos)
                     || !player.mayUseItemAt(pos, hit.getDirection(), stack)) return InteractionResult.FAIL;
             if (level instanceof ServerLevel server && server.setBlock(pos, state.setValue(CHARGE, 7).setValue(COLOR, bucketColor), 3)) {
+                server.playSound(null, pos, ModSounds.STICKY_BOARD_COAT.get(), SoundSource.BLOCKS,
+                        0.85F, 0.96F + server.random.nextFloat() * 0.08F);
                 if (!player.getAbilities().instabuild)
                     player.setItemInHand(hand, ItemUtils.createFilledResult(stack, player, new ItemStack(Items.BUCKET), false));
             }
@@ -225,14 +253,45 @@ public final class StickyBoardBlock extends Block {
         if (!(state.getBlock() instanceof StickyBoardBlock board) || !state.getValue(CONCEALED)) return false;
         BlockState revealed = board.connected(state.setValue(CONCEALED, false), level, pos);
         if (!level.setBlock(pos, revealed, Block.UPDATE_ALL)) return false;
+        recordReveal(level, pos);
         for (Direction dir : Direction.Plane.HORIZONTAL) {
             board.refreshConnections(level, pos.relative(dir));
         }
-        level.playSound(null, pos, SoundEvents.SLIME_SQUISH, SoundSource.BLOCKS, 0.55F, 1.15F);
+        level.playSound(null, pos, ModSounds.STICKY_BOARD_REVEAL.get(), SoundSource.BLOCKS,
+                0.75F, 0.96F + level.random.nextFloat() * 0.08F);
         level.sendParticles(ParticleTypes.ITEM_SNOWBALL,
                 pos.getX() + 0.5, pos.getY() + 0.1, pos.getZ() + 0.5,
                 6, 0.25, 0.04, 0.25, 0.02);
         return true;
+    }
+    private static void recordReveal(ServerLevel level, BlockPos pos) {
+        long gameTime = level.getGameTime();
+        ResourceKey<Level> dimension = level.dimension();
+        RevealKey key = new RevealKey(dimension, pos.asLong());
+        RECENT_REVEALS.put(key, gameTime);
+        if (RECENT_REVEALS.size() > MAX_RECENT_REVEALS) {
+            RECENT_REVEALS.entrySet().removeIf(entry -> {
+                if (!entry.getKey().dimension().equals(dimension)) return false;
+                long age = gameTime - entry.getValue();
+                return age < 0L || age > REVEAL_RETENTION_TICKS;
+            });
+            if (RECENT_REVEALS.size() > MAX_RECENT_REVEALS * 2) {
+                RECENT_REVEALS.clear();
+                RECENT_REVEALS.put(key, gameTime);
+            }
+        }
+    }
+    /** True when the board at {@code pos} was revealed within the last {@code maxAgeTicks} game ticks. */
+    public static boolean wasRevealedRecently(ServerLevel level, BlockPos pos, long maxAgeTicks) {
+        if (level == null || pos == null || maxAgeTicks < 0L) return false;
+        RevealKey key = new RevealKey(level.dimension(), pos.asLong());
+        Long tick = RECENT_REVEALS.get(key);
+        if (tick == null) return false;
+        long age = level.getGameTime() - tick;
+        if (age < 0L || age > REVEAL_RETENTION_TICKS) {
+            RECENT_REVEALS.remove(key, tick);
+        }
+        return age >= 0L && age <= maxAgeTicks;
     }
     public static BlockState coatedState(int charge) {
         return coatedState(charge, DyeColor.WHITE);

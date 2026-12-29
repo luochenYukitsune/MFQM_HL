@@ -10,5 +10,195 @@
         "sounds": [
             "mfqm:mob/bee/say"
         ]
+    },
+    "glue.enter": {
+        "subtitle": "sound.mfqm.glue.enter",
+        "sounds": [
+            "mfqm:glue/enter_1",
+            "mfqm:glue/enter_2",
+            "mfqm:glue/enter_3"
+        ]
+    },
+    "glue.wade": {
+        "subtitle": "sound.mfqm.glue.wade",
+        "sounds": [
+            "mfqm:glue/wade_1",
+            "mfqm:glue/wade_2",
+            "mfqm:glue/wade_3",
+            "mfqm:glue/wade_4"
+        ]
+    },
+    "glue.struggle": {
+        "subtitle": "sound.mfqm.glue.struggle",
+        "sounds": [
+            "mfqm:glue/struggle_1",
+            "mfqm:glue/struggle_2",
+            "mfqm:glue/struggle_3",
+            "mfqm:glue/struggle_4"
+        ]
+    },
+    "glue.stretch": {
+        "subtitle": "sound.mfqm.glue.stretch",
+        "sounds": [
+            "mfqm:glue/stretch_1",
+            "mfqm:glue/stretch_2",
+            "mfqm:glue/stretch_3",
+            "mfqm:glue/stretch_4"
+        ]
+    },
+    "glue.snap": {
+        "subtitle": "sound.mfqm.glue.snap",
+        "sounds": [
+            "mfqm:glue/snap_1",
+            "mfqm:glue/snap_2",
+            "mfqm:glue/snap_3",
+            "mfqm:glue/snap_4"
+        ]
+    },
+    "glue.pour": {
+        "subtitle": "sound.mfqm.glue.pour",
+        "sounds": [
+            "mfqm:glue/pour_1",
+            "mfqm:glue/pour_2"
+        ]
+    },
+    "glue.scoop": {
+        "subtitle": "sound.mfqm.glue.scoop",
+        "sounds": [
+            "mfqm:glue/scoop_1",
+            "mfqm:glue/scoop_2"
+        ]
+    },
+    "glue.boot_stuck": {
+        "subtitle": "sound.mfqm.glue.boot_stuck",
+        "sounds": [
+            "mfqm:glue/boot_stuck_1",
+            "mfqm:glue/boot_stuck_2",
+            "mfqm:glue/boot_stuck_3"
+        ]
+    },
+    "glue.boot_recover": {
+        "subtitle": "sound.mfqm.glue.boot_recover",
+        "sounds": [
+            "mfqm:glue/boot_recover_1",
+            "mfqm:glue/boot_recover_2",
+            "mfqm:glue/boot_recover_3"
+        ]
+    },
+    "glue.sole_step": {
+        "subtitle": "sound.mfqm.glue.sole_step",
+        "sounds": [
+            "mfqm:glue/sole_step_1",
+            "mfqm:glue/sole_step_2",
+            "mfqm:glue/sole_step_3",
+            "mfqm:glue/sole_step_4"
+        ]
+    },
+    "glue.scrape": {
+        "subtitle": "sound.mfqm.glue.scrape",
+        "sounds": [
+            "mfqm:glue/scrape_1",
+            "mfqm:glue/scrape_2",
+            "mfqm:glue/scrape_3"
+        ]
+    },
+    "sticky_board.place": {
+        "subtitle": "sound.mfqm.sticky_board.place",
+        "sounds": [
+            "mfqm:sticky_board/place_1",
+            "mfqm:sticky_board/place_2"
+        ]
+    },
+    "sticky_board.break": {
+        "subtitle": "sound.mfqm.sticky_board.break",
+        "sounds": [
+            "mfqm:sticky_board/break_1",
+            "mfqm:sticky_board/break_2"
+        ]
+    },
+    "sticky_board.step": {
+        "subtitle": "sound.mfqm.sticky_board.step",
+        "sounds": [
+            "mfqm:sticky_board/step_1",
+            "mfqm:sticky_board/step_2",
+            "mfqm:sticky_board/step_3",
+            "mfqm:sticky_board/step_4"
+        ]
+    },
+    "sticky_board.reveal": {
+        "subtitle": "sound.mfqm.sticky_board.reveal",
+        "sounds": [
+            "mfqm:sticky_board/reveal_1",
+            "mfqm:sticky_board/reveal_2"
+        ]
+    },
+    "sticky_board.struggle": {
+        "subtitle": "sound.mfqm.sticky_board.struggle",
+        "sounds": [
+            "mfqm:sticky_board/struggle_1",
+            "mfqm:sticky_board/struggle_2",
+            "mfqm:sticky_board/struggle_3",
+            "mfqm:sticky_board/struggle_4"
+        ]
+    },
+    "sticky_board.release": {
+        "subtitle": "sound.mfqm.sticky_board.release",
+        "sounds": [
+            "mfqm:sticky_board/release_1",
+            "mfqm:sticky_board/release_2",
+            "mfqm:sticky_board/release_3"
+        ]
+    },
+    "sticky_board.coat": {
+        "subtitle": "sound.mfqm.sticky_board.coat",
+        "sounds": [
+            "mfqm:sticky_board/coat_1",
+            "mfqm:sticky_board/coat_2"
+        ]
+    },
+    "struggle.mud": {
+        "subtitle": "sound.mfqm.struggle.mud",
+        "sounds": [
+            "mfqm:struggle/mud_1",
+            "mfqm:struggle/mud_2",
+            "mfqm:struggle/mud_3",
+            "mfqm:struggle/mud_4"
+        ]
+    },
+    "struggle.sand": {
+        "subtitle": "sound.mfqm.struggle.sand",
+        "sounds": [
+            "mfqm:struggle/sand_1",
+            "mfqm:struggle/sand_2",
+            "mfqm:struggle/sand_3",
+            "mfqm:struggle/sand_4"
+        ]
+    },
+    "struggle.resin": {
+        "subtitle": "sound.mfqm.struggle.resin",
+        "sounds": [
+            "mfqm:struggle/resin_1",
+            "mfqm:struggle/resin_2",
+            "mfqm:struggle/resin_3",
+            "mfqm:struggle/resin_4"
+        ]
+    },
+    "struggle.web": {
+        "subtitle": "sound.mfqm.struggle.web",
+        "sounds": [
+            "mfqm:struggle/web_1",
+            "mfqm:struggle/web_2",
+            "mfqm:struggle/web_3",
+            "mfqm:struggle/web_4"
+        ]
+    },
+    "struggle.liquid": {
+        "subtitle": "sound.mfqm.struggle.liquid",
+        "sounds": [
+            "mfqm:struggle/liquid_1",
+            "mfqm:struggle/liquid_2",
+            "mfqm:struggle/liquid_3",
+            "mfqm:struggle/liquid_4"
+        ]
     }
 }

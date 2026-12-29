@@ -8,15 +8,21 @@ import com.mfqm.morefunquicksandmod.fluid.SinkingLiquidBlock;
 import com.mfqm.morefunquicksandmod.entity.BlobEntity;
 import com.mfqm.morefunquicksandmod.registry.ModDamageTypes;
 import com.mfqm.morefunquicksandmod.registry.ModEntities;
+import com.mfqm.morefunquicksandmod.registry.ModSounds;
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.particles.DustParticleOptions;
+import net.minecraft.core.particles.ParticleOptions;
+import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.TagKey;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionResult;
@@ -49,6 +55,7 @@ import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 import java.util.WeakHashMap;
 import java.lang.ref.WeakReference;
+import org.joml.Vector3f;
 
 /** Server authority for physical contact, oxygen, equipment, coating, and validated rescue. */
 @Mod.EventBusSubscriber(modid = MFQM.MOD_ID)
@@ -126,11 +133,30 @@ public final class QuicksandPhysics {
         setInput(player,jump,sneak,false);
     }
     public static void setInput(ServerPlayer player, boolean jump, boolean sneak, boolean moving) {
+        setInput(player, jump, sneak, moving, moving ? 1 : 0, 0, false);
+    }
+    public static void setInput(ServerPlayer player, boolean jump, boolean sneak, boolean moving,
+                                int moveForward, int moveStrafe, boolean sprint) {
         var state = state(player);
+        int clampedForward = moving ? CompatMath.clamp(moveForward, -1, 1) : 0;
+        int clampedStrafe = moving ? CompatMath.clamp(moveStrafe, -1, 1) : 0;
+        boolean effectiveSprint = moving && !sneak && sprint;
+        boolean inputChanged = state.jumpInput != jump
+                || state.sneakInput != sneak
+                || state.movingInput != moving
+                || state.moveForwardInput != clampedForward
+                || state.moveStrafeInput != clampedStrafe
+                || state.sprintInput != effectiveSprint;
         state.jumpInput = jump;
         state.sneakInput = sneak;
         state.movingInput = moving;
+        state.moveForwardInput = clampedForward;
+        state.moveStrafeInput = clampedStrafe;
+        state.sprintInput = effectiveSprint;
         state.inputTick = player.level().getGameTime();
+        if (inputChanged && (!state.material.isEmpty() || state.adhesiveConnections > 0)) {
+            SinkingStateCapability.sync(player);
+        }
     }
     public static void coat(Entity entity, String kind, int level, int ticks) {
         var state = state(entity);
@@ -261,6 +287,13 @@ public final class QuicksandPhysics {
         var contact=AdhesionController.exempt(living)?null:findContact(living,level);
         String previous=state.material;
         boolean previousEyes=state.eyesCovered;
+        int previousFood=state.syncedFoodLevel;
+        boolean previousMoving=state.movingInput;
+        boolean previousJump=state.jumpInput;
+        boolean previousSneak=state.sneakInput;
+        boolean previousSprint=state.sprintInput;
+        int previousMoveForward=state.moveForwardInput;
+        int previousMoveStrafe=state.moveStrafeInput;
         state.material=contact==null?"":contact.material.id;
         state.depth=contact==null?0:contact.depth;state.eyesCovered=contact!=null && contact.eyesCovered;
         if(state.rescueTicks>0)state.rescueTicks--;
@@ -268,8 +301,13 @@ public final class QuicksandPhysics {
         if(contact!=null && (time%32==0 || state.contactTicks==0))state.cachedLoad=inventoryWeight(living);
         AdhesionController.prepare(living,level,contact,contact!=null && materialImmune(living,contact.material));
         if(state.struggleResult!=null)state.totalStruggleSink+=state.struggleResult.sinkDelta();
-        if(!previous.equals(state.material) || previousEyes!=state.eyesCovered || state.struggleResult!=null
-                && (state.struggleResult.acceptedPress() || state.struggleResult.sinkDelta()>=.01)) {
+        boolean trapped=!state.material.isEmpty() || state.adhesiveConnections>0;
+        if(!previous.equals(state.material) || previousEyes!=state.eyesCovered || state.struggleAnimationTick==time
+                || trapped && (previousFood!=state.syncedFoodLevel || previousMoving!=state.movingInput
+                        || previousJump!=state.jumpInput || previousSneak!=state.sneakInput
+                        || previousSprint!=state.sprintInput || previousMoveForward!=state.moveForwardInput
+                        || previousMoveStrafe!=state.moveStrafeInput)
+                || state.struggleResult!=null && (state.struggleResult.acceptedPress() || state.struggleResult.sinkDelta()>=.01)) {
             SinkingStateCapability.sync(living);
         }
     }
@@ -289,6 +327,13 @@ public final class QuicksandPhysics {
         long time = level.getGameTime();
         if (state.lastTick == time) return;
         state.lastTick = time;
+        int previousFood = state.syncedFoodLevel;
+        boolean previousMoving = state.movingInput;
+        boolean previousJump = state.jumpInput;
+        boolean previousSneak = state.sneakInput;
+        boolean previousSprint = state.sprintInput;
+        int previousMoveForward = state.moveForwardInput;
+        int previousMoveStrafe = state.moveStrafeInput;
         if(entity instanceof LivingEntity living)prepare(living,level);
         boolean previousEye = state.eyesCovered;
         String previousMaterial = state.material;
@@ -329,6 +374,7 @@ public final class QuicksandPhysics {
                 }
                 if (contact.material == SinkingMaterial.GLUE) {
                     state.glueColor = GlueColors.colorOfBlockId(id(contact.block)).getId();
+                    playGlueWadeSound(living, state, level, time);
                 }
                 contactDamage(living, contact, state, level);
                 terrainContact(living, contact, state, level);
@@ -350,11 +396,16 @@ public final class QuicksandPhysics {
         state.previousX = entity.getX();
         state.previousY = entity.getY();
         state.previousZ = entity.getZ();
+        boolean trapped = !state.material.isEmpty() || state.adhesiveConnections > 0;
         if (entity instanceof LivingEntity && (time % 5 == 0 || previousEye != state.eyesCovered
                 || !previousMaterial.equals(state.material)
                 || (previousSole == 0) != (state.soleResidueTicks == 0)
                 || !previousSoleType.equals(state.soleResidueType)
-                || previousColor != state.glueColor)) {
+                || previousColor != state.glueColor
+                || trapped && (previousFood != state.syncedFoodLevel || previousMoving != state.movingInput
+                        || previousJump != state.jumpInput || previousSneak != state.sneakInput
+                        || previousSprint != state.sprintInput || previousMoveForward != state.moveForwardInput
+                        || previousMoveStrafe != state.moveStrafeInput))) {
             SinkingStateCapability.sync(entity);
         }
     }
@@ -868,9 +919,23 @@ public final class QuicksandPhysics {
                             }
                         }
                         if (living.level() instanceof ServerLevel server) {
-                            server.playSound(null, living.blockPosition(), net.minecraft.sounds.SoundEvents.SLIME_SQUISH_SMALL,
-                                    living instanceof Player ? net.minecraft.sounds.SoundSource.PLAYERS : net.minecraft.sounds.SoundSource.NEUTRAL,
-                                    0.08F, 1.1F + server.random.nextFloat() * 0.2F);
+                            SoundSource source = living instanceof Player ? SoundSource.PLAYERS : SoundSource.NEUTRAL;
+                            if (StruggleFeedback.isGlueOrBoard(soleMaterial)) {
+                                if (state.anchors.isEmpty()
+                                        && StruggleFeedback.cooldownReady(state.lastTetherStretchSoundTick, time, 10L)
+                                        && StruggleFeedback.cooldownReady(state.lastRescueFeedbackTick, time, 10L)) {
+                                    float pitch = StruggleFeedback.soleStepPitch(
+                                            state.soleResidueTicks,
+                                            ResidualDragRules.MAX_SOLE_RESIDUE_TICKS,
+                                            server.random.nextDouble());
+                                    server.playSound(null, living.blockPosition(), ModSounds.GLUE_SOLE_STEP.get(),
+                                            source, 0.28F, pitch);
+                                }
+                            } else {
+                                server.playSound(null, living.blockPosition(), SoundEvents.SLIME_SQUISH_SMALL,
+                                        source, 0.08F, 1.1F + server.random.nextFloat() * 0.2F);
+                            }
+                            emitSoleStepParticles(server, living, state, soleMaterial);
                         }
                     }
                 }
@@ -880,6 +945,71 @@ public final class QuicksandPhysics {
             }
         }
         if (state.coatingLevel <= 0) { state.coatingType = ""; state.coatingTicks = 0; }
+    }
+
+    private static void emitSoleStepParticles(ServerLevel server, LivingEntity living, SinkingState state, String soleMaterial) {
+        int count = state.soleResidueTicks > ResidualDragRules.MAX_SOLE_RESIDUE_TICKS / 2 ? 2 : 1;
+        ParticleOptions particle;
+        if (StruggleFeedback.isGlueOrBoard(soleMaterial)) {
+            int colorId = GlueColors.Pure.clampId(state.glueColor);
+            particle = colorId != 0
+                    ? coloredDust(GlueColors.Pure.coatingRgb(colorId), 0.60F)
+                    : ParticleTypes.ITEM_SNOWBALL;
+        } else if (soleMaterial.equals("honey")) {
+            particle = ParticleTypes.LANDING_HONEY;
+        } else if (soleMaterial.equals("sinking_slime") || soleMaterial.equals("mucus")) {
+            particle = ParticleTypes.ITEM_SLIME;
+        } else if (soleMaterial.equals("tar")) {
+            particle = coloredDust(0x201711, 0.55F);
+        } else if (soleMaterial.equals("dense_web")) {
+            particle = coloredDust(0xeef0f2, 0.50F);
+        } else {
+            return;
+        }
+        server.sendParticles(particle, living.getX(), living.getY() + 0.06, living.getZ(),
+                count, 0.14, 0.02, 0.14, 0.008);
+    }
+
+    private static DustParticleOptions coloredDust(int rgb, float scale) {
+        float r = ((rgb >> 16) & 0xFF) / 255.0F;
+        float g = ((rgb >> 8) & 0xFF) / 255.0F;
+        float b = (rgb & 0xFF) / 255.0F;
+        return new DustParticleOptions(new Vector3f(r, g, b), scale);
+    }
+
+    private static void playGlueWadeSound(LivingEntity living, SinkingState state, ServerLevel level, long time) {
+        if (!StruggleFeedback.cooldownReady(state.struggleAnimationTick, time, 14L)
+                || !StruggleFeedback.cooldownReady(state.lastGlueMoveSoundTick, time, 18L)
+                || !StruggleFeedback.cooldownReady(state.lastTrappedMoveFeedbackTick, time, 12L)
+                || !StruggleFeedback.cooldownReady(state.lastTetherStretchSoundTick, time, 10L)
+                || !StruggleFeedback.cooldownReady(state.lastRescueFeedbackTick, time, 10L)) {
+            return;
+        }
+        boolean wading = false;
+        if (Double.isFinite(state.previousX) && Double.isFinite(state.previousZ)) {
+            double horiz = Math.hypot(living.getX() - state.previousX, living.getZ() - state.previousZ);
+            if (horiz > 0.008 && horiz < 2.0) {
+                wading = true;
+            }
+        }
+        if (!wading && Double.isFinite(state.previousY)) {
+            double sink = state.previousY - living.getY();
+            if (sink > 0.015 && sink < 2.0) {
+                wading = true;
+            }
+        }
+        if (!wading && state.struggleResult != null && state.struggleResult.sinkDelta() >= 0.01) {
+            wading = true;
+        }
+        if (!wading && living.getDeltaMovement().horizontalDistanceSqr() > 0.0001) {
+            wading = true;
+        }
+        if (wading) {
+            level.playSound(null, living.blockPosition(), ModSounds.GLUE_WADE.get(),
+                    living instanceof Player ? SoundSource.PLAYERS : SoundSource.NEUTRAL,
+                    0.38F, 0.88F + level.random.nextFloat() * 0.16F);
+            state.lastGlueMoveSoundTick = time;
+        }
     }
 
     private static void contactDamage(LivingEntity living, Contact contact, SinkingState state, ServerLevel level) {

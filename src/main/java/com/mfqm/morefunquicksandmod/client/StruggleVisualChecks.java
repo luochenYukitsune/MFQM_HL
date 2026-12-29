@@ -6,8 +6,10 @@ import com.mfqm.morefunquicksandmod.registry.ModEntities;
 import com.mojang.authlib.GameProfile;
 import java.util.UUID;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.model.DrownedModel;
 import net.minecraft.client.model.PlayerModel;
 import net.minecraft.client.model.geom.ModelLayers;
+import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.player.RemotePlayer;
 import net.minecraft.world.entity.AgeableMob;
@@ -16,6 +18,7 @@ import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.animal.Cat;
 import net.minecraft.world.entity.animal.Rabbit;
 import net.minecraft.world.entity.animal.Wolf;
+import net.minecraft.world.entity.monster.Drowned;
 
 /** Real client/model checks, invoked only from the isolated port-checks save. */
 public final class StruggleVisualChecks {
@@ -55,6 +58,58 @@ public final class StruggleVisualChecks {
                 require(Math.abs(player.rightLeg.xRot)<1e-6 && Math.abs(coating.rightLeg.xRot)<1e-6,"finished action resets reused model");
                 cases++;
             }
+            boolean sawNonZeroRoll=false;
+            for(var stage:new StrugglePose.Stage[]{StrugglePose.Stage.STICKY_BOARD,StrugglePose.Stage.WAIST,StrugglePose.Stage.SUBMERGED,StrugglePose.Stage.WEB}) {
+                double depthForStage=switch(stage) {
+                    case STICKY_BOARD->0.08;
+                    case WAIST->0.6;
+                    case SUBMERGED->1.6;
+                    case WEB->0.7;
+                    default->0.2;
+                };
+                var bodyPose=StrugglePose.evaluate(stage,StrugglePose.MaterialFeel.GRANULAR,12.0,4.0,0,depthForStage,1.0,0.4,1.0,1.0);
+                StruggleClient.setModelPose(player,actor,bodyPose);
+                player.setupAnim(actor,0,0,0,0,0);
+                StruggleClient.setModelPose(coating,actor,bodyPose);
+                coating.setupAnim(actor,0,0,0,0,0);
+                require(Math.abs(player.body.yRot-bodyPose.bodyYaw())<1e-5,stage+" body yaw matches BodyPose");
+                require(Math.abs(player.rightArm.xRot-bodyPose.rightArmPitch())<1e-5,stage+" right arm pitch matches BodyPose");
+                require(Math.abs(player.rightArm.yRot-bodyPose.rightArmYaw())<1e-5,stage+" right arm yaw matches BodyPose");
+                require(Math.abs(player.rightArm.zRot-bodyPose.rightArmRoll())<1e-5,stage+" right arm roll matches BodyPose");
+                require(Math.abs(player.rightLeg.xRot-bodyPose.rightLegPitch())<1e-5,stage+" right leg pitch matches BodyPose");
+                require(Math.abs(player.rightLeg.zRot-bodyPose.rightLegRoll())<1e-5,stage+" right leg roll matches BodyPose");
+                require(Math.abs(player.leftLeg.xRot-bodyPose.leftLegPitch())<1e-5,stage+" left leg pitch matches BodyPose");
+                require(Math.abs(player.body.yRot-coating.body.yRot)<1e-6,stage+" coating body yaw parity");
+                require(Math.abs(player.rightArm.xRot-coating.rightArm.xRot)<1e-6,stage+" coating right arm pitch parity");
+                require(Math.abs(player.rightArm.yRot-coating.rightArm.yRot)<1e-6,stage+" coating right arm yaw parity");
+                require(Math.abs(player.rightArm.zRot-coating.rightArm.zRot)<1e-6,stage+" coating right arm roll parity");
+                require(Math.abs(player.rightLeg.xRot-coating.rightLeg.xRot)<1e-6,stage+" coating right leg pitch parity");
+                require(Math.abs(player.rightLeg.zRot-coating.rightLeg.zRot)<1e-6,stage+" coating right leg roll parity");
+                require(Math.abs(player.leftLeg.xRot-coating.leftLeg.xRot)<1e-6,stage+" coating left leg pitch parity");
+                requireSynced(player.hat,player.head,stage+" hat");
+                requireSynced(player.jacket,player.body,stage+" jacket");
+                requireSynced(player.rightSleeve,player.rightArm,stage+" rightSleeve");
+                requireSynced(player.leftSleeve,player.leftArm,stage+" leftSleeve");
+                requireSynced(player.rightPants,player.rightLeg,stage+" rightPants");
+                requireSynced(player.leftPants,player.leftLeg,stage+" leftPants");
+                float expectedRightLegY=12.0F-(float)Math.min(3.2,Math.max(0.0,bodyPose.rightLegLift()*3.2));
+                require(Math.abs(player.rightLeg.y-expectedRightLegY)<1e-5 && player.rightLeg.y<11.0F,
+                        stage+" active pulling leg lifts vertically upward: y="+player.rightLeg.y+" expected="+expectedRightLegY);
+                require(player.leftLeg.y==12.0F,stage+" bracing leg stays planted without bodyBobY displacement: y="+player.leftLeg.y);
+                if(Math.abs(player.head.zRot)>1e-3 && Math.abs(player.body.zRot)>1e-3)sawNonZeroRoll=true;
+                player.setupAnim(actor,0,0,0,0,0);
+                coating.setupAnim(actor,0,0,0,0,0);
+                require(player.rightLeg.y==12.0F && player.leftLeg.y==12.0F,stage+" resets leg vertical lift after struggle");
+                require(Math.abs(player.head.zRot)<1e-6,stage+" clears player head zRot after struggle");
+                require(Math.abs(player.hat.zRot)<1e-6,stage+" clears player hat zRot after struggle");
+                require(Math.abs(player.body.zRot)<1e-6,stage+" clears player body zRot after struggle");
+                require(Math.abs(player.jacket.zRot)<1e-6,stage+" clears player jacket zRot after struggle");
+                require(Math.abs(coating.head.zRot)<1e-6,stage+" clears coating head zRot after struggle");
+                require(Math.abs(coating.body.zRot)<1e-6,stage+" clears coating body zRot after struggle");
+                cases++;
+            }
+            require(sawNonZeroRoll,"multi-stage BodyPose applied non-zero head and body roll prior to reset check");
+            cases++;
         }
         var tether=ModEntities.ADHESIVE_TETHER.get().create(game.level);
         var renderer=(AdhesiveTetherRenderer)game.getEntityRenderDispatcher().getRenderer(tether);
@@ -69,6 +124,79 @@ public final class StruggleVisualChecks {
             require(crouched.ankle().z-before.ankle().z<-.23,"crouch includes actual leg local Z offset");
             require(Math.abs(crouched.ankle().y-before.ankle().y+.125+.2*.9375/16)<1e-5,"crouch includes renderer translation");
             require(Math.abs(crouched.ankle().distanceTo(crouched.shin())-before.ankle().distanceTo(before.shin()))<1e-5,"crouch bounding box does not shorten the leg");
+            cases++;
+        }
+        for(boolean slim:new boolean[]{false,true})for(int side=0;side<2;side++) {
+            var actor=new RemotePlayer(game.level,new GameProfile(UUID.randomUUID(),"TrappedCrouchCheck"));
+            var state=QuicksandPhysics.state(actor);
+            state.material="sticky_board";state.depth=.08;state.adhesiveConnections=1;state.contactTicks=12;
+            state.struggleAnimationTick=game.level.getGameTime()-6;state.struggleSide=side;
+            var before=sampler.avatar(actor,side,0,slim);
+            actor.setPose(Pose.CROUCHING);
+            var crouched=sampler.avatar(actor,side,0,slim);
+            finite(before,"trapped standing slim="+slim+" side="+side);
+            finite(crouched,"trapped crouching slim="+slim+" side="+side);
+            require(crouched.ankle().z-before.ankle().z<-.23,"trapped crouch includes actual leg local Z offset");
+            require(Math.abs(crouched.ankle().y-before.ankle().y+.125+.2*.9375/16.)<1e-5,"trapped crouch includes renderer translation without leg bob");
+            require(Math.abs(crouched.ankle().distanceTo(crouched.shin())-before.ankle().distanceTo(before.shin()))<1e-5,"trapped crouch bounding box does not shorten the leg");
+            cases++;
+        }
+        for(int side=0;side<2;side++) {
+            var zombie=EntityType.ZOMBIE.create(game.level);
+            require(zombie!=null,"client can create zombie");
+            var state=QuicksandPhysics.state(zombie);
+            state.material="sticky_board";state.depth=.08;state.adhesiveConnections=1;state.contactTicks=12;
+            state.struggleAnimationTick=game.level.getGameTime()-4;state.struggleSide=side;
+            var foot=AdhesiveFeetSampler.approximate(zombie,side,0.0F);
+            finite(foot,"trapped humanoid mob approximate");
+            require(foot.ankle().y>.08,"trapped humanoid mob active leg ankle lifts above rest y="+foot.ankle().y);
+            cases++;
+        }
+        {
+            var mobZombie=EntityType.ZOMBIE.create(game.level);
+            var mobDrowned=EntityType.DROWNED.create(game.level);
+            var mobStray=EntityType.STRAY.create(game.level);
+            var mobCreeper=EntityType.CREEPER.create(game.level);
+            var mobEnderman=EntityType.ENDERMAN.create(game.level);
+            require(mobZombie!=null && mobDrowned!=null && mobStray!=null && mobCreeper!=null && mobEnderman!=null,
+                    "client can create mob pose discrimination entities");
+            require(StruggleClient.supportsMobPose(mobZombie),"zombie supports humanoid mob pose");
+            require(StruggleClient.supportsMobPose(mobDrowned),"drowned supports humanoid mob pose");
+            require(StruggleClient.supportsMobPose(mobStray),"stray supports humanoid mob pose");
+            require(!StruggleClient.supportsMobPose(mobCreeper),"creeper does not use humanoid mob pose");
+            require(!StruggleClient.supportsMobPose(mobEnderman),"enderman excluded from humanoid mob pose");
+            var creeperState=QuicksandPhysics.state(mobCreeper);
+            creeperState.material="sticky_board";creeperState.depth=.08;creeperState.adhesiveConnections=1;creeperState.contactTicks=12;
+            creeperState.struggleAnimationTick=game.level.getGameTime()-4;creeperState.struggleSide=0;
+            var creeperFoot=AdhesiveFeetSampler.approximate(mobCreeper,0,0.0F);
+            finite(creeperFoot,"non-humanoid creeper approximate");
+            require(Math.abs(creeperFoot.ankle().y-.045)<1e-5,"non-humanoid creeper stays planted at rest y="+creeperFoot.ankle().y);
+            cases++;
+
+            var drownedState=QuicksandPhysics.state(mobDrowned);
+            drownedState.material="sticky_board";drownedState.depth=.08;drownedState.adhesiveConnections=1;drownedState.contactTicks=12;
+            drownedState.struggleAnimationTick=game.level.getGameTime()-4;drownedState.struggleSide=0;
+            var parentModel=new DrownedModel<Drowned>(game.getEntityModels().bakeLayer(ModelLayers.DROWNED));
+            var layerModel=new DrownedModel<Drowned>(game.getEntityModels().bakeLayer(ModelLayers.DROWNED_OUTER_LAYER));
+            parentModel.setupAnim(mobDrowned,0,0,0,0,0);
+            layerModel.setupAnim(mobDrowned,0,0,0,0,0);
+            StruggleClient.captureMob(mobDrowned,parentModel,0.0F);
+            parentModel.setupAnim(mobDrowned,0,0,0,0,0);
+            require(StruggleClient.applyMobPose(parentModel,mobDrowned),"drowned parent applies mob struggle pose");
+            require(Math.abs(parentModel.head.zRot)>1e-3 && Math.abs(parentModel.body.zRot)>1e-3,
+                    "drowned parent has non-zero head and body zRot before outer-layer sync");
+            layerModel.setupAnim(mobDrowned,0,0,0,0,0);
+            StruggleClient.syncMobOuterLayer(parentModel,layerModel,mobDrowned);
+            require(layerModel.rightArm.xRot==parentModel.rightArm.xRot,"drowned outer layer rightArm.xRot synced");
+            require(layerModel.head.zRot==parentModel.head.zRot,"drowned outer layer head.zRot synced");
+            require(layerModel.body.zRot==parentModel.body.zRot,"drowned outer layer body.zRot synced");
+            StruggleClient.clearModelPose(parentModel);
+            parentModel.setupAnim(mobDrowned,0,0,0,0,0);
+            layerModel.setupAnim(mobDrowned,0,0,0,0,0);
+            require(Math.abs(parentModel.head.zRot)<1e-6 && Math.abs(parentModel.body.zRot)<1e-6,
+                    "drowned parent clears dirty head/body zRot on idle frame");
+            require(Math.abs(layerModel.head.zRot)<1e-6 && Math.abs(layerModel.body.zRot)<1e-6,
+                    "drowned outer layer clears dirty head/body zRot on idle frame");
             cases++;
         }
         for(String kind:new String[]{"cow","pig","sheep"})for(int side=0;side<2;side++) {
@@ -152,6 +280,11 @@ public final class StruggleVisualChecks {
         require(frame.halfWidth()>0 && frame.halfWidth()<.6 && frame.halfDepth()>0 && frame.halfDepth()<.6,message+" wet film uses bounded native foot dimensions");
         require(Math.abs(frame.up().length()-1)<1e-5 && Math.abs(frame.right().length()-1)<1e-5 && Math.abs(frame.front().length()-1)<1e-5,message+" wet film has normalized native axes");
         require(Math.abs(frame.up().dot(frame.right()))<1e-5 && Math.abs(frame.up().dot(frame.front()))<1e-5 && Math.abs(frame.right().dot(frame.front()))<1e-5,message+" wet film follows the bone without skewing");
+    }
+    private static void requireSynced(ModelPart outer,ModelPart inner,String message) {
+        require(Math.abs(outer.xRot-inner.xRot)<1e-6 && Math.abs(outer.yRot-inner.yRot)<1e-6
+                && Math.abs(outer.zRot-inner.zRot)<1e-6 && Math.abs(outer.y-inner.y)<1e-6,
+                message+" outer layer matches inner part");
     }
     private static void require(boolean value,String message) { if(!value)throw new IllegalStateException("Struggle visual validation failed: "+message); }
     private StruggleVisualChecks() {}
