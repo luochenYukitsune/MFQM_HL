@@ -1,5 +1,6 @@
 package com.mfqm.morefunquicksandmod.network;
 
+import com.mfqm.morefunquicksandmod.CompatMath;
 import com.mfqm.morefunquicksandmod.MFQM;
 import com.mfqm.morefunquicksandmod.ModConfig;
 import com.mfqm.morefunquicksandmod.gameplay.AdhesionController;
@@ -25,7 +26,7 @@ import net.minecraftforge.server.ServerLifecycleHooks;
 
 /** Clients report button intent. Geometry, air, damage and rescue forces remain server-owned. */
 public final class ModNetworking {
-    public static final String PROTOCOL_VERSION = "9";
+    public static final String PROTOCOL_VERSION = "11";
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             MFQM.id("main"),
             () -> PROTOCOL_VERSION,
@@ -34,15 +35,36 @@ public final class ModNetworking {
     );
     private static final AtomicBoolean REGISTERED = new AtomicBoolean(false);
 
-    public record InputPayload(boolean jump, boolean sneak, boolean moving) {
+    public record InputPayload(
+            boolean jump,
+            boolean sneak,
+            boolean moving,
+            byte moveForward,
+            byte moveStrafe,
+            boolean sprint
+    ) {
+        public InputPayload(boolean jump, boolean sneak, boolean moving) {
+            this(jump, sneak, moving, (byte) (moving ? 1 : 0), (byte) 0, false);
+        }
+
         public static void encode(InputPayload msg, FriendlyByteBuf buffer) {
             buffer.writeBoolean(msg.jump);
             buffer.writeBoolean(msg.sneak);
             buffer.writeBoolean(msg.moving);
+            buffer.writeByte(CompatMath.clamp(msg.moveForward, -1, 1));
+            buffer.writeByte(CompatMath.clamp(msg.moveStrafe, -1, 1));
+            buffer.writeBoolean(msg.sprint);
         }
 
         public static InputPayload decode(FriendlyByteBuf buffer) {
-            return new InputPayload(buffer.readBoolean(), buffer.readBoolean(), buffer.readBoolean());
+            return new InputPayload(
+                    buffer.readBoolean(),
+                    buffer.readBoolean(),
+                    buffer.readBoolean(),
+                    (byte) CompatMath.clamp(buffer.readByte(), -1, 1),
+                    (byte) CompatMath.clamp(buffer.readByte(), -1, 1),
+                    buffer.readBoolean()
+            );
         }
     }
 
@@ -150,7 +172,15 @@ public final class ModNetworking {
                     .consumerMainThread((data, ctx) -> {
                         ServerPlayer player = ctx.get().getSender();
                         if (player != null && player.isAlive()) {
-                            QuicksandPhysics.setInput(player, data.jump(), data.sneak(), data.moving());
+                            QuicksandPhysics.setInput(
+                                    player,
+                                    data.jump(),
+                                    data.sneak(),
+                                    data.moving(),
+                                    data.moveForward(),
+                                    data.moveStrafe(),
+                                    data.sprint()
+                            );
                         }
                     })
                     .add();

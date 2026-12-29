@@ -13,6 +13,12 @@ import java.util.zip.ZipFile;
 import org.joml.Matrix4f;
 
 public final class YsmGeometryTest {
+    private static final List<String> ARTICULATED_STRUGGLE_BONES = List.of(
+            "AllBody", "UpBody", "Head",
+            "RightArm", "RightForeArm", "RightHand",
+            "LeftArm", "LeftForeArm", "LeftHand",
+            "RightLeg", "RightLowerLeg", "RightFoot",
+            "LeftLeg", "LeftLowerLeg", "LeftFoot");
     private static int checks;
 
     public static void main(String[] args) throws Exception {
@@ -48,7 +54,8 @@ public final class YsmGeometryTest {
         overlappingContacts();
         visibility();
         materials();
-        if (args.length > 0) presets(args[0]);
+        String ysmJar = args.length > 0 ? args[0] : System.getProperty("ysmJar");
+        if (ysmJar != null && !ysmJar.isBlank()) presets(ysmJar);
         System.out.println("YSM geometry checks: " + checks);
     }
 
@@ -260,6 +267,8 @@ public final class YsmGeometryTest {
     // Optional local fixture. Only parse published model JSON, never execute the mod.
     private static void presets(String path) throws Exception {
         int models = 0;
+        int articulatedModels = 0;
+        int wineFoxModels = 0;
         try (ZipFile jar = new ZipFile(path)) {
             for (var entry : jar.stream().filter(e -> e.getName().startsWith("assets/yes_steve_model/builtin/")
                     && e.getName().endsWith("/models/main.json")).toList()) {
@@ -284,12 +293,24 @@ public final class YsmGeometryTest {
                     }
                     check(YsmGeometry.chain(bones, side).equals(expected), entry.getName() + " " + side);
                 }
+                for (String required : ARTICULATED_STRUGGLE_BONES) {
+                    check(bones.containsKey(required),
+                            "missing articulated struggle core bone " + required + ": " + entry.getName());
+                }
+                articulatedModels++;
+                if (entry.getName().startsWith("assets/yes_steve_model/builtin/wine_fox/")) {
+                    wineFoxModels++;
+                }
                 check(cubes > 0 && cubes * 24L <= YsmGeometry.MAX_VERTICES, "mesh budget: " + entry.getName());
                 models++;
             }
         }
         check(models == 27, "2.6.5 built-in models");
+        check(wineFoxModels == 22, "2.6.5 wine_fox built-in models");
+        check(articulatedModels == models, "100% articulated struggle core bone coverage");
         System.out.println("YSM 2.6.5 preset paths: " + models * 2);
+        System.out.println("YSM 2.6.5 articulated struggle presets: " + articulatedModels + "/" + models
+                + " (" + ARTICULATED_STRUGGLE_BONES.size() + " core bones)");
     }
 
     private static void check(boolean ok, String message) {

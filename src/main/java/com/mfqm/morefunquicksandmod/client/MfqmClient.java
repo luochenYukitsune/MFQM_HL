@@ -17,6 +17,8 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.model.EndermanModel;
+import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.model.geom.ModelLayerLocation;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.renderer.entity.ThrownItemRenderer;
@@ -29,8 +31,11 @@ import net.minecraft.server.packs.resources.SimplePreparableReloadListener;
 import net.minecraft.util.Mth;
 import net.minecraft.util.profiling.ProfilerFiller;
 import net.minecraft.world.entity.HumanoidArm;
+import net.minecraft.world.entity.player.Player;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.ConfigScreenHandler;
+import net.minecraftforge.client.settings.KeyConflictContext;
+import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
 import net.minecraftforge.client.event.EntityRenderersEvent;
 import net.minecraftforge.client.event.InputEvent;
 import net.minecraftforge.client.event.RegisterClientReloadListenersEvent;
@@ -60,10 +65,12 @@ public final class MfqmClient {
     public static final ModelLayerLocation BEE_MODEL = new ModelLayerLocation(MFQM.id("bee"), "main");
     private static final ResourceLocation GUI_ICONS_LOCATION = new ResourceLocation("textures/gui/icons.png");
     private static final String CONTROLS = "key.categories.mfqm.controls";
-    private static final KeyMapping REEL = new KeyMapping("key.mfqm.reel_in", GLFW.GLFW_KEY_R, CONTROLS);
-    private static final KeyMapping STRUGGLE = new KeyMapping("key.mfqm.struggle", GLFW.GLFW_KEY_F, CONTROLS);
-    private static final KeyMapping RELEASE = new KeyMapping("key.mfqm.release", GLFW.GLFW_KEY_X, CONTROLS);
-    private static boolean previousJump, previousSneak, previousMoving, pendingStruggle, pendingSwapSuppression;
+    private static final KeyMapping REEL = new KeyMapping("key.mfqm.reel_in", KeyConflictContext.IN_GAME, InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_R, CONTROLS);
+    private static final KeyMapping STRUGGLE = new KeyMapping("key.mfqm.struggle", KeyConflictContext.IN_GAME, InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_F, CONTROLS);
+    private static final KeyMapping RELEASE = new KeyMapping("key.mfqm.release", KeyConflictContext.IN_GAME, InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_X, CONTROLS);
+    private static final StrugglePrompt.Tracker PROMPT_TRACKER = new StrugglePrompt.Tracker();
+    private static boolean previousJump, previousSneak, previousMoving, previousSprint, pendingStruggle, pendingSwapSuppression;
+    private static int previousMoveForward, previousMoveStrafe;
     private static int inputTicks;
     private static final LegacyCoatingModel WIDE_COATING = new LegacyCoatingModel(false);
     private static final LegacyCoatingModel SLIM_COATING = new LegacyCoatingModel(true);
@@ -176,9 +183,24 @@ public final class MfqmClient {
         YsmCompatibility.livingPre(event);
     }
 
-    @SubscribeEvent
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void ysmPost(RenderLivingEvent.Post<?, ?> event) {
         YsmCompatibility.livingPost(event);
+    }
+
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public static void mobRenderPre(RenderLivingEvent.Pre<?, ?> event) {
+        if (event.isCanceled() || event.getEntity() instanceof Player || ShaderCompatibility.shadowPass()) return;
+        if (event.getRenderer().getModel() instanceof HumanoidModel<?> model && !(model instanceof EndermanModel<?>)) {
+            StruggleClient.captureMob(event.getEntity(), model, event.getPartialTick());
+        }
+    }
+
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void mobRenderPost(RenderLivingEvent.Post<?, ?> event) {
+        if (!(event.getEntity() instanceof Player) && event.getRenderer().getModel() instanceof HumanoidModel<?> model) {
+            StruggleClient.clearModelPose(model);
+        }
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
@@ -192,6 +214,7 @@ public final class MfqmClient {
 
     @SubscribeEvent
     public static void playerRenderPost(RenderPlayerEvent.Post event) {
+        StruggleClient.clearModelPose(event.getRenderer().getModel());
         if (event.getEntity() instanceof AbstractClientPlayer player) {
             FirstPersonCompatibility.capture(player, event.getPartialTick());
         }
@@ -232,6 +255,20 @@ public final class MfqmClient {
             FlatCoatingTextures.beginFrame();
             YsmCompatibility.beginFrame();
         }
+    }
+
+    @SubscribeEvent
+    public static void onLoggingOut(ClientPlayerNetworkEvent.LoggingOut event) {
+        resetInputState();
+        StruggleClient.clear();
+        PlayerAnimatorCompatibility.clear();
+    }
+
+    @SubscribeEvent
+    public static void onPlayerClone(ClientPlayerNetworkEvent.Clone event) {
+        resetInputState();
+        StruggleClient.clear();
+        PlayerAnimatorCompatibility.clear();
     }
 
     @SubscribeEvent
@@ -284,15 +321,42 @@ public final class MfqmClient {
         }
     }
 
+    static boolean isLocallyTrapped(Player player) {
+        if (player == null || !player.isAlive() || AdhesionController.exempt(player)) return false;
+        var state = QuicksandPhysics.state(player);
+        if (!state.material.isEmpty() || state.adhesiveConnections > 0) return true;
+        return player.level() != null && AdhesionController.trappingBoard(player, player.level()) != null;
+    }
+
+    /** Returns the rebindable struggle KeyMapping (never hardcoded to a specific key). */
+    public static KeyMapping struggleKeyMapping() {
+        return STRUGGLE;
+    }
+
+    /** Live translated label for the player's currently bound struggle key (or jump fallback when disabled/unbound). */
+    public static Component activeStruggleKeyLabel(Minecraft minecraft, StrugglePrompt.Kind kind) {
+        if (kind != null && kind.usesDedicatedKey() && !STRUGGLE.isUnbound()) {
+            return STRUGGLE.getTranslatedKeyMessage();
+        }
+        return minecraft != null && minecraft.options != null
+                ? minecraft.options.keyJump.getTranslatedKeyMessage()
+                : Component.empty();
+    }
+
+    static StrugglePrompt.Tracker promptTracker() {
+        return PROMPT_TRACKER;
+    }
+
     public static void beforeTick() {
         var game = Minecraft.getInstance();
         boolean suppress = pendingSwapSuppression;
         pendingSwapSuppression = false;
         if (ModConfig.CLIENT.enableStruggleKey.get() && suppress && game.player != null && game.screen == null
-                && !AdhesionController.exempt(game.player)
-                && (!QuicksandPhysics.state(game.player).material.isEmpty() || QuicksandPhysics.state(game.player).adhesiveConnections > 0)
+                && !STRUGGLE.isUnbound()
+                && isLocallyTrapped(game.player)
+                && !game.options.keySwapOffhand.isUnbound()
                 && STRUGGLE.getKey().equals(game.options.keySwapOffhand.getKey())) {
-            while (game.options.keySwapOffhand.consumeClick()) {} // F is reserved for struggle only while trapped.
+            while (game.options.keySwapOffhand.consumeClick()) {} // Suppress shared offhand-swap key only while trapped.
         }
     }
 
@@ -309,7 +373,7 @@ public final class MfqmClient {
     private static void recordPress(InputConstants.Key key, int action) {
         var game = Minecraft.getInstance();
         if (ModConfig.CLIENT.enableStruggleKey.get() && game.screen == null && game.player != null
-                && STRUGGLE.isActiveAndMatches(key)) {
+                && !STRUGGLE.isUnbound() && STRUGGLE.isActiveAndMatches(key)) {
             if (action == GLFW.GLFW_PRESS) pendingStruggle = true;
             // Vanilla also queues offhand swaps on REPEAT. Suppress those without repeating a struggle.
             if (action == GLFW.GLFW_PRESS || action == GLFW.GLFW_REPEAT) pendingSwapSuppression = true;
@@ -329,31 +393,72 @@ public final class MfqmClient {
                 java.util.Arrays.stream(mappings).filter(mapping -> !mapping.getName().equals("key.mfqm.struggle")).toArray(KeyMapping[]::new);
     }
 
+    private static void resetInputState() {
+        inputTicks = 0;
+        previousJump = false;
+        previousSneak = false;
+        previousMoving = false;
+        previousSprint = false;
+        previousMoveForward = 0;
+        previousMoveStrafe = 0;
+        pendingStruggle = false;
+        pendingSwapSuppression = false;
+        PROMPT_TRACKER.reset();
+    }
+
     public static void tick() {
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.player == null) {
-            inputTicks = 0;
-            previousJump = false;
-            previousSneak = false;
-            previousMoving = false;
-            pendingStruggle = false;
-            pendingSwapSuppression = false;
+            resetInputState();
+            StruggleClient.tick();
             ClientFootprintTracker.tick();
             return;
         }
         var input = minecraft.player.input;
-        boolean jump = minecraft.screen == null && input.jumping;
-        boolean sneak = minecraft.screen == null && input.shiftKeyDown;
-        boolean moving = minecraft.screen == null && (input.up || input.down || input.left || input.right);
-        if (inputTicks++ % 5 == 0 || jump != previousJump || sneak != previousSneak || moving != previousMoving) {
-            ClientNetworking.sendInput(jump, sneak, moving);
+        boolean noScreen = minecraft.screen == null;
+        boolean jump = noScreen && input != null && input.jumping;
+        boolean sneak = noScreen && input != null && input.shiftKeyDown;
+        int moveForward = noScreen && input != null ? (input.up ? 1 : 0) - (input.down ? 1 : 0) : 0;
+        int moveStrafe = noScreen && input != null ? (input.right ? 1 : 0) - (input.left ? 1 : 0) : 0;
+        boolean moving = moveForward != 0 || moveStrafe != 0;
+        boolean sprintKeyActive = minecraft.options.keySprint.isDown()
+                && (!Boolean.TRUE.equals(minecraft.options.toggleSprint().get()) || moveForward > 0);
+        boolean sprint = noScreen && moving && !sneak
+                && !minecraft.player.isCrouching() && !minecraft.player.isUsingItem()
+                && (minecraft.player.isSprinting() || sprintKeyActive);
+        if (inputTicks++ % 5 == 0
+                || jump != previousJump
+                || sneak != previousSneak
+                || moving != previousMoving
+                || moveForward != previousMoveForward
+                || moveStrafe != previousMoveStrafe
+                || sprint != previousSprint) {
+            ClientNetworking.sendInput(jump, sneak, moving, moveForward, moveStrafe, sprint);
             previousJump = jump;
             previousSneak = sneak;
             previousMoving = moving;
+            previousMoveForward = moveForward;
+            previousMoveStrafe = moveStrafe;
+            previousSprint = sprint;
         }
         while (STRUGGLE.consumeClick()) {} // Raw PRESS events retain short taps and exclude operating-system REPEAT.
         boolean struggle = takeStrugglePress();
-        if (minecraft.screen == null && struggle) ClientNetworking.sendStruggle();
+        boolean trapped = isLocallyTrapped(minecraft.player);
+        if (minecraft.screen == null && struggle && trapped) ClientNetworking.sendStruggle();
+        var localState = QuicksandPhysics.state(minecraft.player);
+        boolean onStickyBoard = trapped && minecraft.level != null
+                && AdhesionController.trappingBoard(minecraft.player, minecraft.level) != null;
+        PROMPT_TRACKER.tick(new StrugglePrompt.Input(
+                ModConfig.CLIENT.struggleHint.get(),
+                trapped,
+                localState.material,
+                localState.adhesiveMaterial,
+                onStickyBoard,
+                localState.eyesCovered,
+                Math.min(localState.air, minecraft.player.getAirSupply()),
+                ModConfig.CLIENT.enableStruggleKey.get(),
+                !STRUGGLE.isUnbound()
+        ));
         int control = RELEASE.consumeClick() ? 2 : REEL.isDown() ? 0 : -1;
         if (minecraft.screen == null && control >= 0) {
             for (ConnectorEntity connector : minecraft.level.getEntitiesOfClass(ConnectorEntity.class, minecraft.player.getBoundingBox().inflate(52))) {
@@ -366,6 +471,7 @@ public final class MfqmClient {
         if (QuicksandPhysics.state(minecraft.player).eyesCovered && ModConfig.CLIENT.forceFirstPerson.get()) {
             minecraft.options.setCameraType(CameraType.FIRST_PERSON);
         }
+        StruggleClient.tick();
         PlayerAnimatorCompatibility.tick();
         ClientFootprintTracker.tick();
     }
@@ -396,9 +502,10 @@ public final class MfqmClient {
         var state = QuicksandPhysics.state(minecraft.player);
         var gui = event.getGuiGraphics();
         boolean mire = ModFluids.isWaterMire(state.material);
-        if (ModConfig.CLIENT.customAirHud.get()
+        boolean customAirVisible = ModConfig.CLIENT.customAirHud.get()
                 && (state.air < 300 || (mire && minecraft.player.getAirSupply() < 300))
-                && !minecraft.player.getAbilities().instabuild) {
+                && !minecraft.player.getAbilities().instabuild;
+        if (customAirVisible) {
             int air = Mth.clamp(Math.min(state.air, minecraft.player.getAirSupply()), 0, 300);
             int filled = (air + 29) / 30;
             int x = gui.guiWidth() / 2 + 91;
@@ -409,6 +516,53 @@ public final class MfqmClient {
             }
             RenderSystem.disableBlend();
         }
+        if (ModConfig.CLIENT.struggleHint.get() && minecraft.screen == null && minecraft.level != null) {
+            var snapshot = PROMPT_TRACKER.snapshot(
+                    minecraft.level.getGameTime(), state.struggleAnimationTick, event.getPartialTick());
+            if (snapshot.visible()) {
+                renderStrugglePrompt(minecraft, gui, snapshot, customAirVisible || minecraft.player.getAirSupply() < 300);
+            }
+        }
+    }
+
+    private static void renderStrugglePrompt(
+            Minecraft minecraft,
+            net.minecraft.client.gui.GuiGraphics gui,
+            StrugglePrompt.Snapshot snapshot,
+            boolean airBarVisible
+    ) {
+        Component rawKey = activeStruggleKeyLabel(minecraft, snapshot.kind());
+        ChatFormatting keyStyle = snapshot.pulse() > 0.35 ? ChatFormatting.WHITE
+                : (snapshot.urgent() ? ChatFormatting.RED : ChatFormatting.GOLD);
+        Component styledKey = rawKey.copy().withStyle(keyStyle, ChatFormatting.BOLD);
+        Component message = Component.translatable(snapshot.kind().translationKey(), styledKey);
+
+        int textWidth = minecraft.font.width(message);
+        int textHeight = minecraft.font.lineHeight;
+        int padX = 7;
+        int padY = 4;
+        int boxWidth = textWidth + padX * 2;
+        int boxHeight = textHeight + padY * 2;
+        int x = (gui.guiWidth() - boxWidth) / 2;
+        int baseBottom = airBarVisible ? 78 : 66;
+        int y = Math.max(16, gui.guiHeight() - baseBottom - boxHeight);
+
+        float alpha = (float) snapshot.alpha();
+        int bgAlpha = Mth.clamp(Math.round(alpha * 145.0F), 0, 255);
+        int accentAlpha = Mth.clamp(Math.round(alpha * 235.0F), 0, 255);
+        int textAlpha = Mth.clamp(Math.round(alpha * 255.0F), 4, 255);
+        int bgColor = (bgAlpha << 24) | 0x0F1116;
+        int borderAlpha = Mth.clamp(Math.round(alpha * 95.0F), 0, 255);
+        int borderColor = (borderAlpha << 24) | (snapshot.accentRgb() & 0x00FFFFFF);
+        int accentBarColor = (accentAlpha << 24) | (snapshot.accentRgb() & 0x00FFFFFF);
+        int textColor = (textAlpha << 24) | 0x00F6F6F2;
+
+        RenderSystem.enableBlend();
+        gui.fill(x, y, x + boxWidth, y + boxHeight, bgColor);
+        gui.fill(x, y, x + 2, y + boxHeight, accentBarColor);
+        gui.fill(x, y + boxHeight - 1, x + boxWidth, y + boxHeight, borderColor);
+        gui.drawString(minecraft.font, message, x + padX + 1, y + padY, textColor, true);
+        RenderSystem.disableBlend();
     }
 
     private MfqmClient() {}

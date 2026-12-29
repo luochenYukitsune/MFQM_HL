@@ -194,6 +194,7 @@ public final class AdhesiveTetherRenderer extends EntityRenderer<AdhesiveTetherE
         }
         int rgb=switch(entity.material()) {
             case "glue","sticky_board"->entity.color()&0xffffff;
+            case "dense_web"->0xeef0f2;
             case "tar"->0x201711;
             case "honey","wax"->0xd99b25;
             case "sinking_slime","mucus","sinky_liquid"->0x91b34a;

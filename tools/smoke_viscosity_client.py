@@ -18,7 +18,7 @@ import threading
 import time
 
 from smoke_installed_client import (ROOT, instance_lock, java_argument,
-    prepare_fml_config, sha256, validate_runtime, workspace_path)
+    prepare_fml_config, sha256, validate_runtime, workspace_path, write_java_argfile)
 
 
 def upstream_skin_pack_metadata_error(line, skin_layers, first_person=False, animations=False):
@@ -118,9 +118,12 @@ def run_locked(game, timeout, creative_ground_traps, fail_fast, flight_controls,
              if not line.startswith(("onboardAccessibility:", "pauseOnLostFocus:", "fullscreen:", "lang:"))]
     options.write_text("\n".join(lines + ["onboardAccessibility:false", "pauseOnLostFocus:false", "fullscreen:false", "lang:zh_cn"]) + "\n", encoding="utf-8")
     launch = game / "viscosity-client-java.args"
-    launch.write_text(viscosity_vm(vm, creative_ground_traps, fail_fast, flight_controls, bounded_only, board_visual, actions_only, coating_only, skin_layers, coating_visual, first_person, dynamic_only, dynamic_visual, animations, visual_only) + "\n-Dfile.encoding=UTF-8\n-Xmx3G\n-cp\n"
-                      + java_argument(os.pathsep.join(str(path) for path in classpath)) + "\n" + program
-                      + "\n--width\n960\n--height\n540\n", encoding="utf-8")
+    write_java_argfile(
+        launch,
+        viscosity_vm(vm, creative_ground_traps, fail_fast, flight_controls, bounded_only, board_visual, actions_only, coating_only, skin_layers, coating_visual, first_person, dynamic_only, dynamic_visual, animations, visual_only) + "\n-Dfile.encoding=UTF-8\n-Xmx3G\n-cp\n"
+        + java_argument(os.pathsep.join(str(path) for path in classpath)) + "\n" + program
+        + "\n--width\n960\n--height\n540\n",
+    )
     environment = os.environ.copy()
     for key in list(environment):
         if key.upper() in ("FML_MOD_CLASSES", "MOD_CLASSES", "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS", "CLASSPATH"):

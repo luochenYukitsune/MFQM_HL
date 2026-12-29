@@ -85,7 +85,7 @@ tasks.register('verifySinkingMotion', JavaExec) {
 }
 tasks.named('test', Test) { failOnNoDiscoveredTests = false }
 tasks.named('check') { dependsOn tasks.named('verifySinkingMotion') }
-['AdhesiveRules', 'StruggleRules', 'AdhesiveMotion', 'AdhesiveContact', 'GlueColors', 'ResidualDragRules'].each { suite ->
+['AdhesiveRules', 'StruggleRules', 'AdhesiveMotion', 'AdhesiveContact', 'GlueColors', 'ResidualDragRules', 'StruggleFeedback'].each { suite ->
     def verifier = tasks.register("verify${suite}", JavaExec) {
         dependsOn tasks.named('testClasses')
         classpath = sourceSets.test.runtimeClasspath
@@ -99,6 +99,24 @@ tasks.register('verifyStrugglePose', JavaExec) {
     mainClass = 'com.mfqm.morefunquicksandmod.client.StrugglePoseTest'
 }
 tasks.named('check') { dependsOn tasks.named('verifyStrugglePose') }
+tasks.register('verifyStrugglePrompt', JavaExec) {
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.mfqm.morefunquicksandmod.client.StrugglePromptTest'
+}
+tasks.named('check') { dependsOn tasks.named('verifyStrugglePrompt') }
+tasks.register('verifyStruggleFirstPerson', JavaExec) {
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.mfqm.morefunquicksandmod.client.StruggleFirstPersonTest'
+}
+tasks.named('check') { dependsOn tasks.named('verifyStruggleFirstPerson') }
+tasks.register('verifyPlayerAnimatorBridge', JavaExec) {
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.mfqm.morefunquicksandmod.client.PlayerAnimatorBridgeTest'
+}
+tasks.named('check') { dependsOn tasks.named('verifyPlayerAnimatorBridge') }
 tasks.register('verifyCoatingVoxels', JavaExec) {
     dependsOn tasks.named('testClasses')
     classpath = sourceSets.test.runtimeClasspath
@@ -189,6 +207,18 @@ tasks.register('verifyYsmGeometry', JavaExec) {
     }
 }
 tasks.named('check') { dependsOn tasks.named('verifyYsmGeometry') }
+tasks.register('verifyYsmStruggleTransform', JavaExec) {
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + ysmTestLibraries
+    mainClass = 'com.mfqm.morefunquicksandmod.client.YsmStruggleTransformTest'
+}
+tasks.named('check') { dependsOn tasks.named('verifyYsmStruggleTransform') }
+tasks.register('verifyYsmBonePose', JavaExec) {
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath + ysmTestLibraries
+    mainClass = 'com.mfqm.morefunquicksandmod.client.YsmBonePoseTest'
+}
+tasks.named('check') { dependsOn tasks.named('verifyYsmBonePose') }
 
 // Export the dependency runtime without launching it; the installed test loads only mods/*.jar.
 tasks.register('prepareInstalledClient') {

@@ -35,6 +35,32 @@ def java_argument(value):
     return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
+def java_argfile_encoding():
+    """Return the encoding Java @argfile uses on this OS.
+
+    Windows java.exe @argfile reads CP_ACP (mbcs) even when PYTHONUTF8=1.
+    """
+    return "mbcs" if os.name == "nt" else "utf-8"
+
+
+def read_java_argfile(path):
+    """Read a Java @argfile using UTF-8 BOM if present, else the OS @argfile encoding.
+
+    On Windows, do not try UTF-8 before mbcs: valid CP936/GBK byte sequences such
+    as '源' (0xD4 0xB4) are also valid UTF-8 (U+0534) and would silently corrupt paths.
+    """
+    raw = Path(path).read_bytes()
+    encoding = "utf-8-sig" if raw.startswith(b"\xef\xbb\xbf") else java_argfile_encoding()
+    return raw.decode(encoding, errors="strict").replace("\r\n", "\n").replace("\r", "\n")
+
+
+def write_java_argfile(path, text):
+    """Write a Java @argfile in the strict encoding Java @argfile reads on this OS."""
+    normalized = text.replace("\r\n", "\n").replace("\r", "\n")
+    encoded = normalized.encode(java_argfile_encoding(), errors="strict")
+    Path(path).write_bytes(encoded)
+
+
 def validate_runtime(runtime, root):
     output_paths = [root / "build/classes", root / "build/resources"]
     classpath = [Path(value).resolve() for value in runtime["classpath"]]
@@ -47,8 +73,8 @@ def validate_runtime(runtime, root):
             raise ValueError("Installed client cannot use the DevLaunch wrapper")
         if not path.is_file():
             raise ValueError("Runtime dependency must be an existing JAR: " + str(path))
-    vm = Path(runtime["vmArgsFile"]).read_text(encoding="utf-8")
-    program = Path(runtime["programArgsFile"]).read_text(encoding="utf-8")
+    vm = read_java_argfile(runtime["vmArgsFile"])
+    program = read_java_argfile(runtime["programArgsFile"])
     forbidden = ("fml.modFolders", "FML_MOD_CLASSES", "MOD_CLASSES", "fml.modRoots")
     if any(value in vm + program for value in forbidden):
         raise ValueError("Installed runtime contains development mod injection")
@@ -162,8 +188,11 @@ def run_locked(timeout):
     lines = [line for line in (saved_options or "").splitlines() if not line.startswith(("onboardAccessibility:", "pauseOnLostFocus:", "fullscreen:", "lang:"))]
     options.write_text("\n".join(lines + ["onboardAccessibility:false", "pauseOnLostFocus:false", "fullscreen:false", "lang:zh_cn"]) + "\n", encoding="utf-8")
     launch = game / "installed-client-java.args"
-    launch.write_text(vm + "\n-Dmfqm.installedChecks=true\n-Dfile.encoding=UTF-8\n-Xmx3G\n-cp\n"
-                      + java_argument(os.pathsep.join(str(path) for path in classpath)) + "\n" + program + "\n--width\n1280\n--height\n720\n", encoding="utf-8")
+    write_java_argfile(
+        launch,
+        vm + "\n-Dmfqm.installedChecks=true\n-Dfile.encoding=UTF-8\n-Xmx3G\n-cp\n"
+        + java_argument(os.pathsep.join(str(path) for path in classpath)) + "\n" + program + "\n--width\n1280\n--height\n720\n",
+    )
     environment = os.environ.copy()
     # A caller's development injection must never make this test pass on loose classes.
     for key in list(environment):

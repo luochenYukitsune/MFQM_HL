@@ -3,7 +3,9 @@ package com.mfqm.morefunquicksandmod.client;
 import com.mfqm.morefunquicksandmod.MFQM;
 import com.mfqm.morefunquicksandmod.ModConfig;
 import com.mfqm.morefunquicksandmod.ModConfig.YsmMode;
+import com.mfqm.morefunquicksandmod.gameplay.AdhesionController;
 import com.mfqm.morefunquicksandmod.gameplay.QuicksandPhysics;
+import com.mfqm.morefunquicksandmod.gameplay.SinkingState;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
@@ -11,12 +13,16 @@ import java.lang.ref.WeakReference;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.WeakHashMap;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.AbstractClientPlayer;
+import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.OutlineBufferSource;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Pose;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.client.event.RenderLivingEvent;
 import net.minecraftforge.fml.ModList;
@@ -30,13 +36,15 @@ public final class YsmCompatibility {
     private static Ysm265 api;
     private static Ysm265.BodyAccess bodies;
     private static Ysm265.Skeleton skeleton;
-    private static boolean unavailable, noBody, noFeet, noFilm;
-    private static boolean loggedFeet, loggedFilm;
+    private static Ysm265.BoneRig boneRig;
+    private static boolean unavailable, noBody, noFeet, noFilm, noBoneRig;
+    private static boolean loggedFeet, loggedFilm, loggedBoneRig;
     private static PoseStack world;
     private static Capture current;
     private static final Map<AbstractClientPlayer, Boolean> BODIES = new IdentityHashMap<>();
     private static final Map<Entity, Feet> FEET = new IdentityHashMap<>();
     private static final Map<Entity, CapturedFeet> LAST_FEET = new IdentityHashMap<>();
+    private static final Map<AbstractClientPlayer, StrugglePose.MaterialFeel> LAST_FEEL = new WeakHashMap<>();
     private static final YsmCoating FILM = new YsmCoating();
     private static final Map<AbstractClientPlayer, Stain> STAINS = new LinkedHashMap<>(16, .75f, true);
     private static long frame;
@@ -67,16 +75,24 @@ public final class YsmCompatibility {
         final Vec3 origin;
         final double depth;
         final boolean pushedPose;
+        final YsmBonePose.Frame boneFrame;
+        final double rightArmScale;
+        final double leftArmScale;
+        Ysm265.SavedPose savedBones;
         boolean seen, drawing, ready;
 
         Capture(AbstractClientPlayer player, Ysm265.Body body, MuddyPlayerLayer.Coating coat,
-                double depth, float tick, boolean pushedPose) {
+                double depth, float tick, Matrix4f inverse, boolean pushedPose,
+                YsmBonePose.Frame boneFrame, double rightArmScale, double leftArmScale) {
             this.player = player;
             this.body = body;
             this.coat = coat;
             this.depth = depth;
+            this.inverse = inverse;
             this.pushedPose = pushedPose;
-            inverse = new Matrix4f(world.last().pose()).invert();
+            this.boneFrame = boneFrame;
+            this.rightArmScale = rightArmScale;
+            this.leftArmScale = leftArmScale;
             origin = FirstPersonCompatibility.renderPosition(player, tick);
         }
     }
@@ -145,8 +161,17 @@ public final class YsmCompatibility {
         }
         inWorld = true;
         YsmFilmTextures.beginFrame();
+        if (ModConfig.CLIENT.ysmCompatibility.get() == YsmMode.OFF) {
+            STAINS.clear();
+            LAST_FEEL.clear();
+            return;
+        }
+        LAST_FEEL.entrySet().removeIf(entry -> {
+            var player = entry.getKey();
+            return player == null || player.isRemoved() || player.level() != world;
+        });
         // A hidden model no longer posts a YSM living event. A wash may also finish off camera.
-        if (!coatingEnabled() || ModConfig.CLIENT.ysmCompatibility.get() == YsmMode.OFF) {
+        if (!coatingEnabled()) {
             STAINS.clear();
             return;
         }
@@ -171,17 +196,26 @@ public final class YsmCompatibility {
         return !noFilm && ModConfig.CLIENT.ysmCoating.get() && ModConfig.CLIENT.coverPlayerWithMud.get();
     }
 
+    private static boolean ysmStruggleAnimationEnabled() {
+        return !ModConfig.CLIENT_SPEC.isLoaded()
+                || (ModConfig.CLIENT.struggleAnimation.get() && ModConfig.CLIENT.ysmStruggleAnimation.get());
+    }
+
     static void clear() {
         end();
         STAINS.clear();
         LAST_FEET.clear();
+        LAST_FEEL.clear();
         YsmFilmTextures.clear();
         skeleton = null;
+        boneRig = null;
         bodies = null;
-        noBody = noFeet = noFilm = false;
+        noBody = noFeet = noFilm = noBoneRig = false;
+        loggedBoneRig = false;
     }
 
     static void begin(PoseStack pose) {
+        restoreBones(current);
         current = null;
         world = pose;
         FEET.clear();
@@ -192,27 +226,68 @@ public final class YsmCompatibility {
         begin(null);
     }
 
-    /** Public query helpers for YSM / Molang animation integrations. */
+    /** Public pure, side-effect-free query helpers for external Java / custom animation integrations. */
     public static boolean isTrapped(LivingEntity entity) {
-        if (entity == null || !entity.isAlive()) return false;
-        var state = QuicksandPhysics.state(entity);
-        return StrugglePose.classify(state.material, state.depth, state.adhesiveConnections > 0) != StrugglePose.Stage.NONE;
+        return struggleStage(entity) != StrugglePose.Stage.NONE;
     }
 
     public static boolean isStruggling(LivingEntity entity) {
-        if (entity == null || entity.level() == null || !entity.isAlive()) return false;
-        return StruggleClient.bodyPose(entity, 0.0F).pulse() > 0.02;
+        if (entity == null || entity.level() == null) return false;
+        StrugglePose.Stage stage = struggleStage(entity);
+        if (stage == StrugglePose.Stage.NONE) return false;
+        var state = QuicksandPhysics.state(entity);
+        if (state == null) return false;
+        return YsmStruggleTransform.isStrugglingActive(
+                stage, state.struggleAnimationTick, entity.level().getGameTime(), foodLevel(entity, state));
     }
 
     public static StrugglePose.Stage struggleStage(LivingEntity entity) {
-        if (entity == null || !entity.isAlive()) return StrugglePose.Stage.NONE;
+        if (entity == null || !entity.isAlive() || AdhesionController.exempt(entity)) {
+            return StrugglePose.Stage.NONE;
+        }
         var state = QuicksandPhysics.state(entity);
-        return StrugglePose.classify(state.material, state.depth, state.adhesiveConnections > 0);
+        if (state == null) {
+            return StrugglePose.Stage.NONE;
+        }
+        String mat = state.material == null ? "" : state.material;
+        if (state.boardReleased && (mat.isEmpty() || mat.equals("sticky_board"))) {
+            return StrugglePose.Stage.NONE;
+        }
+        return StrugglePose.classifyForEntity(
+                mat, state.depth, state.adhesiveConnections > 0, entity.getBbHeight(), state.eyesCovered);
     }
 
     public static double strugglePulse(LivingEntity entity, float partialTick) {
-        if (entity == null || entity.level() == null || !entity.isAlive()) return 0.0;
-        return StruggleClient.bodyPose(entity, partialTick).pulse();
+        if (entity == null || entity.level() == null) return 0.0;
+        StrugglePose.Stage stage = struggleStage(entity);
+        if (stage == StrugglePose.Stage.NONE) return 0.0;
+        var state = QuicksandPhysics.state(entity);
+        if (state == null) return 0.0;
+        String material = effectiveMaterial(state);
+        return YsmStruggleTransform.strugglePulseAt(
+                stage,
+                StrugglePose.feelOf(material),
+                state.struggleAnimationTick,
+                entity.level().getGameTime(),
+                partialTick,
+                foodLevel(entity, state),
+                state.depth);
+    }
+
+    private static String effectiveMaterial(SinkingState state) {
+        if (state == null) return "";
+        if (state.material != null && !state.material.isEmpty()) return state.material;
+        if (state.adhesiveConnections > 0 && state.adhesiveMaterial != null && !state.adhesiveMaterial.isEmpty()) {
+            return state.adhesiveMaterial;
+        }
+        return "";
+    }
+
+    private static int foodLevel(LivingEntity entity, SinkingState state) {
+        if (entity instanceof LocalPlayer lp) {
+            return lp.getFoodData().getFoodLevel();
+        }
+        return entity instanceof Player ? state.syncedFoodLevel : 20;
     }
 
     static void livingPre(RenderLivingEvent.Pre<?, ?> event) {
@@ -220,54 +295,118 @@ public final class YsmCompatibility {
                 || !(event.getEntity() instanceof AbstractClientPlayer player)
                 || !event.getRenderer().getClass().getName().startsWith(Ysm265.PREFIX)
                 || ShaderCompatibility.shadowPass()) return;
+        restoreBones(current);
         current = null;
         if (player.isInvisible() || event.getMultiBufferSource() instanceof OutlineBufferSource) return;
         if (ModConfig.CLIENT.ysmCompatibility.get() == YsmMode.OFF) {
             STAINS.remove(player);
+            LAST_FEEL.remove(player);
             return;
         }
         var state = QuicksandPhysics.state(player);
         boolean coat = coatingEnabled() && state.coatingLevel > 0 && state.coatingTicks > 50;
         if (!coat) STAINS.remove(player);
-        StrugglePose.BodyPose struggle = ModConfig.CLIENT.ysmStruggleAnimation.get()
+        StrugglePose.BodyPose struggle = ysmStruggleAnimationEnabled()
                 ? StruggleClient.bodyPose(player, event.getPartialTick())
                 : StrugglePose.BodyPose.ZERO;
-        boolean animate = !event.isCanceled() && struggle.weight() > 1.0e-4;
+        YsmStruggleTransform.Parameters params = YsmStruggleTransform.fromPose(struggle, state.depth);
+        YsmBonePose.Frame candidateBoneFrame = YsmBonePose.Frame.ZERO;
+        double rightArmScale = 1.0;
+        double leftArmScale = 1.0;
+        if (struggle.weight() > 1.0e-4) {
+            String material = effectiveMaterial(state);
+            StrugglePose.MaterialFeel feel;
+            if (!material.isEmpty()) {
+                feel = StrugglePose.feelOf(material);
+                LAST_FEEL.put(player, feel);
+            } else {
+                feel = LAST_FEEL.getOrDefault(player, StrugglePose.MaterialFeel.GRANULAR);
+            }
+            StrugglePose.ActionContext action = StruggleClient.actionContext(player, event.getPartialTick());
+            StrugglePose.Style style = StruggleClient.activeStyle(player);
+            StrugglePose.IdleAct idleAct = StruggleClient.activeIdleAct(player, event.getPartialTick());
+            double idleActStrength = StruggleClient.idleActStrength(player, event.getPartialTick());
+            candidateBoneFrame = YsmBonePose.fromBodyPose(
+                    struggle, feel, action, style, idleAct, idleActStrength);
+            rightArmScale = StruggleClient.armPreserveScale(player, true, event.getPartialTick());
+            leftArmScale = StruggleClient.armPreserveScale(player, false, event.getPartialTick());
+        } else {
+            LAST_FEEL.remove(player);
+        }
+        boolean hasRigid = !event.isCanceled() && !params.isZero();
+        boolean hasBones = !event.isCanceled() && candidateBoneFrame != null && !candidateBoneFrame.isZero();
+        boolean animate = hasRigid || hasBones;
         if (!coat && !animate && state.adhesiveConnections <= 0 && state.soleResidueTicks <= 0 && state.material.isEmpty()) return;
         Object model = model(player, false);
         if (model == null) return;
         boolean pushed = false;
+        boolean committed = false;
         try {
             if (bodies == null) bodies = new Ysm265.BodyAccess();
             var body = bodies.body(model);
             if (body == null || body.mesh() == null) return;
             BODIES.put(player, true);
-            if (animate) {
+            Matrix4f preStruggleInverse = new Matrix4f(world.last().pose()).invert();
+            YsmBonePose.Frame activeBoneFrame = YsmBonePose.Frame.ZERO;
+            boolean articulated = false;
+            if (hasBones && !noBoneRig) {
+                try {
+                    if (boneRig == null) boneRig = new Ysm265.BoneRig(bodies);
+                    articulated = boneRig.supports(body);
+                } catch (ReflectiveOperationException | RuntimeException | LinkageError failure) {
+                    noBoneRig = true;
+                    MFQM.LOGGER.warn("YSM bone rig unavailable, falling back to whole-body transform", failure);
+                }
+            }
+            if (articulated) {
+                activeBoneFrame = candidateBoneFrame;
+            } else if (hasRigid) {
                 PoseStack pose = event.getPoseStack();
+                float rawBodyRot = Mth.rotLerp(event.getPartialTick(), player.yBodyRotO, player.yBodyRot);
+                float bodyRot = Float.isFinite(rawBodyRot) ? rawBodyRot : 0.0F;
                 pose.pushPose();
                 pushed = true;
-                double swayBoost = struggle.pulse() > 0.01 ? 1.0 : 1.6;
-                pose.translate(0.0, struggle.bodyBobY() * 1.45, 0.0);
-                pose.mulPose(Axis.YP.rotation((float) (struggle.bodyYaw() * 1.15)));
-                pose.mulPose(Axis.XP.rotation((float) (struggle.bodyPitch() * 1.05)));
-                pose.mulPose(Axis.ZP.rotation((float) (struggle.bodyRoll() * 1.25 * swayBoost)));
+                pose.translate(0.0, params.bobY() + params.pivotY(), 0.0);
+                pose.mulPose(Axis.YP.rotationDegrees(-bodyRot));
+                pose.mulPose(Axis.YP.rotation((float) params.yawRad()));
+                pose.mulPose(Axis.XP.rotation((float) params.pitchRad()));
+                pose.mulPose(Axis.ZP.rotation((float) params.rollRad()));
+                pose.mulPose(Axis.YP.rotationDegrees(bodyRot));
+                pose.translate(0.0, -params.pivotY(), 0.0);
             }
             current = new Capture(player, body, coat && body.texture() != null
                     ? MuddyPlayerLayer.Coating.snapshot(state) : null,
                     YsmResidue.contactDepth(state.material, state.coatingType, state.coatingLevel, state.depth),
-                    event.getPartialTick(), pushed);
+                    event.getPartialTick(), preStruggleInverse, pushed,
+                    activeBoneFrame, rightArmScale, leftArmScale);
+            committed = true;
         } catch (ReflectiveOperationException | RuntimeException | LinkageError failure) {
-            if (pushed) event.getPoseStack().popPose();
             noBody = true;
             MFQM.LOGGER.warn("YSM body unavailable, using approximate feet", failure);
+        } finally {
+            if (pushed && !committed) {
+                event.getPoseStack().popPose();
+            }
         }
     }
 
     // Observe exactly the body submit. Ignore hand, attachment, outline and shadow passes.
     public static void beforeDraw(VertexConsumer consumer, PoseStack.Pose pose, Object mesh) {
         var pass = current;
-        if (pass == null || pass.seen || mesh != pass.body.mesh() || world.last() != pose) return;
+        if (pass == null || pass.seen || mesh != pass.body.mesh() || world == null || world.last() != pose) return;
         pass.seen = true;
+        if (pass.boneFrame != null && !pass.boneFrame.isZero() && !noBoneRig && boneRig != null) {
+            try {
+                pass.savedBones = boneRig.apply(pass.body, pass.boneFrame, pass.rightArmScale, pass.leftArmScale);
+                if (pass.savedBones != null && !loggedBoneRig) {
+                    loggedBoneRig = true;
+                    MFQM.LOGGER.info("YSM 2.6.5 articulated struggle skeleton active");
+                }
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError failure) {
+                noBoneRig = true;
+                MFQM.LOGGER.warn("YSM bone pose apply unavailable, falling back to whole-body transform", failure);
+            }
+        }
         if (!noFeet) captureFeet(pass, pose);
         if (pass.coat == null || noFilm) return;
         try {
@@ -294,7 +433,12 @@ public final class YsmCompatibility {
         var pass = current;
         if (pass == null || event.getEntity() != pass.player || event.getPoseStack() != world) return;
         current = null;
+        boolean popped = false;
         try {
+            if (pass.pushedPose) {
+                event.getPoseStack().popPose();
+                popped = true;
+            }
             if (pass.ready && !ShaderCompatibility.shadowPass()) {
                 float standing = pass.player.getDimensions(Pose.STANDING).height;
                 float height = YsmResidue.surface(pass.coat.level(), standing, pass.depth);
@@ -308,9 +452,25 @@ public final class YsmCompatibility {
                 }
             }
         } finally {
-            if (pass.pushedPose) {
-                event.getPoseStack().popPose();
+            try {
+                if (pass.pushedPose && !popped) {
+                    event.getPoseStack().popPose();
+                }
+            } finally {
+                restoreBones(pass);
             }
+        }
+    }
+
+    private static void restoreBones(Capture pass) {
+        if (pass == null || pass.savedBones == null) return;
+        Ysm265.SavedPose saved = pass.savedBones;
+        pass.savedBones = null;
+        try {
+            saved.restore();
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError failure) {
+            noBoneRig = true;
+            MFQM.LOGGER.warn("YSM bone restore unavailable, falling back to whole-body transform", failure);
         }
     }
 
@@ -378,7 +538,7 @@ public final class YsmCompatibility {
     private static void captureFeet(Capture pass, PoseStack.Pose pose) {
         try {
             if (skeleton == null) skeleton = new Ysm265.Skeleton(bodies);
-            var frames = skeleton.feet(pass.body, new Matrix4f(pass.inverse).mul(pose.pose()));
+            var frames = skeleton.feet(pass.body, YsmStruggleTransform.capturedModelMatrix(pass.inverse, pose.pose()));
             if (frames == null) return;
             Feet captured = new Feet(foot(frames[0], pass.origin), foot(frames[1], pass.origin));
             FEET.put(pass.player, captured);

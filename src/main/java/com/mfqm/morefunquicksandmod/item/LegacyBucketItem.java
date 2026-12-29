@@ -2,6 +2,7 @@ package com.mfqm.morefunquicksandmod.item;
 
 import com.mfqm.morefunquicksandmod.gameplay.GlueColors;
 import com.mfqm.morefunquicksandmod.registry.ModBlocks;
+import com.mfqm.morefunquicksandmod.registry.ModSounds;
 import javax.annotation.Nullable;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -52,7 +53,9 @@ public final class LegacyBucketItem extends Item {
             BlockState state = targetBlock.equals("minecraft:sand") ? Blocks.SAND.defaultBlockState() : ModBlocks.byId(targetBlock).defaultBlockState();
             if (state.hasProperty(LegacyBlockItem.VARIANT)) state = state.setValue(LegacyBlockItem.VARIANT, variant);
             if (!level.setBlock(pos, state, 3)) return InteractionResultHolder.fail(stack);
-            level.playSound(null, pos, SoundEvents.BUCKET_EMPTY, SoundSource.BLOCKS, 1, 1);
+            level.playSound(null, pos,
+                    GlueColors.isGlueId(targetBlock) ? ModSounds.GLUE_POUR.get() : SoundEvents.BUCKET_EMPTY,
+                    SoundSource.BLOCKS, 1.0F, 1.0F);
             level.gameEvent(player, GameEvent.FLUID_PLACE, pos);
             player.setItemInHand(hand, ItemUtils.createFilledResult(stack, player, new ItemStack(Items.BUCKET)));
         }

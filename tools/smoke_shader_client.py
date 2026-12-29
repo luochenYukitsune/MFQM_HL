@@ -16,7 +16,7 @@ import threading
 import time
 from PIL import Image
 
-from smoke_installed_client import ROOT,instance_lock,java_argument,prepare_fml_config,sha256,validate_runtime,workspace_path
+from smoke_installed_client import ROOT,instance_lock,java_argument,prepare_fml_config,sha256,validate_runtime,workspace_path,write_java_argfile
 from smoke_viscosity_client import viscosity_vm,upstream_skin_pack_metadata_error
 
 DEFAULT_INSTANCE=Path(os.environ['MFQM_SHADER_INSTANCE']) if os.environ.get('MFQM_SHADER_INSTANCE') else None
@@ -64,7 +64,7 @@ def prepare(game,pack,instance,smoke_only=False):
     args=vm+'\n-Dmfqm.viscosityChecks=false\n-Dmfqm.shaderChecks=true\n'+java_argument('-Dmfqm.shaderExpected='+pack.name)
     args+='\n-Dmfqm.shaderSmoke='+str(smoke_only).lower()
     args+='\n-Dfile.encoding=UTF-8\n-Xmx4G\n-cp\n'+java_argument(os.pathsep.join(str(p) for p in classpath))+'\n'+program+'\n--width\n960\n--height\n540\n'
-    launch=workspace_path(game/'shader-client-java.args');launch.write_text(args,encoding='utf-8')
+    launch=workspace_path(game/'shader-client-java.args');write_java_argfile(launch,args)
     return runtime,launch,artifacts
 
 def run(pack,instance,timeout,smoke_only=False):

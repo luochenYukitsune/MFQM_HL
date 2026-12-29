@@ -5,6 +5,7 @@ import com.mfqm.morefunquicksandmod.block.StickyBoardBreakRules;
 import com.mfqm.morefunquicksandmod.gameplay.AdhesionController;
 import com.mfqm.morefunquicksandmod.gameplay.GlueColors;
 import com.mfqm.morefunquicksandmod.registry.ModItems;
+import com.mfqm.morefunquicksandmod.registry.ModSounds;
 import java.util.Map;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
@@ -90,11 +91,12 @@ public final class ItemGameplayHooks {
         BlockState state = level.getBlockState(pos);
         ResourceLocation id = ForgeRegistries.BLOCKS.getKey(state.getBlock());
         if (id == null || !id.getNamespace().equals("mfqm")) return false;
+        boolean glue = GlueColors.isGlueId(id.getPath());
         ItemStack filled;
         if (id.getPath().equals("brown_clay")) {
             String item = state.getValue(LegacyBlockItem.VARIANT) < 4 ? "brown_clay_bucket" : "mineral_clay_bucket";
             filled = new ItemStack(ModItems.byId(item));
-        } else if (GlueColors.isGlueId(id.getPath())) {
+        } else if (glue) {
             if (!state.hasProperty(LiquidBlock.LEVEL) || state.getValue(LiquidBlock.LEVEL) != 0) return false;
             filled = GlueColors.coloredBucket(GlueColors.colorOfBlockId(id.getPath()));
         } else {
@@ -105,7 +107,7 @@ public final class ItemGameplayHooks {
         if (!level.isClientSide()) {
             if (!level.setBlock(pos, Blocks.AIR.defaultBlockState(), 3)) return false;
             player.setItemInHand(hand, ItemUtils.createFilledResult(held, player, filled));
-            level.playSound(null, pos, SoundEvents.BUCKET_FILL, SoundSource.PLAYERS, 1, 1);
+            level.playSound(null, pos, glue ? ModSounds.GLUE_SCOOP.get() : SoundEvents.BUCKET_FILL, SoundSource.PLAYERS, 1.0F, 1.0F);
             level.gameEvent(player, GameEvent.FLUID_PICKUP, pos);
         }
         return true;
